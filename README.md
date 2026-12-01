@@ -83,7 +83,7 @@ The rule is two rows of switches, shown on the page. Count the live cells among 
 | Drag | draw cells (D), spray random cells (S), erase (E) |
 | `stamp` (T) | place a glider, spaceship, r-pentomino, acorn, glider gun or pulsar |
 | Right drag, two fingers, or the `move` tool | pan (the grid wraps) |
-| Wheel, pinch | zoom |
+| Wheel, pinch | zoom, out to where the grid fills the screen once |
 | 1 / 2 | colour by lineage, or by age |
 | Space or P, and `.` | pause, and one generation |
 | [ and ] | brush size |
@@ -93,4 +93,5 @@ The rule is two rows of switches, shown on the page. Count the live cells among 
 
 ```
 NODE_PATH=$(npm root -g) npm run life -- out n:512 fill:none stamp:r-pentomino,256,256 run:1103   # must print pop 116
+NODE_PATH=$(npm root -g) npm run life-ui   # every control, through real mouse, keyboard and touch input
 ```

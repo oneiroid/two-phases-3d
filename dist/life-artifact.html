@@ -386,9 +386,10 @@ function resize() {
   if (w === W && h === H) return;
   const k = first ? 1 : Math.max(w, h) / Math.max(W, H);
   W = canvas.width = w;H = canvas.height = h;
-  zoom = first ? home() : zoom * k;
+  zoom = first ? home() : zclamp(zoom * k);
 }
-const zclamp = z => Math.min(48 * dpr, Math.max(Math.min(W, H) / N * .5, z));
+// The grid wraps, so zooming out past the point where it spans the screen's longer side would show the same cells twice.
+const zmin = () => Math.max(W, H) / N, zclamp = z => Math.min(Math.max(48 * dpr, zmin()), Math.max(zmin(), z));
 const toWorld = (px, py) => [cx + (px * dpr - W / 2) / zoom, cy + (H / 2 - py * dpr) / zoom];
 const wrap = v => ((v % N) + N) % N;
 function zoomAt(px, py, k) {
@@ -585,6 +586,6 @@ reset(startOf());
 setTimeout(() => {if (!hintGone) {hintGone = true;$('hint').style.opacity = 0}}, 16000);
 window.__life = {N, step, count, reset, stamp, strokes, setRule: s => {const r = /B(\d*)\/S(\d*)/i.exec(s);setRule(mask(r[1]), mask(r[2]))},
   stats: () => ({gen, pop, alive: pop / (N * N), act, kin, phase: phase()[0]}), view: setView, pause: setPaused,
-  cam: (x, y, z) => {cx = x;cy = y;zoom = z * dpr}};
+  cam: (x, y, z) => {cx = x;cy = y;zoom = zclamp(z * dpr)}, camera: () => ({cx, cy, zoom, zmin: zmin(), W, H, dpr})};
 requestAnimationFrame(loop);
 </script>

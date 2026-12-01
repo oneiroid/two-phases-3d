@@ -87,8 +87,10 @@ A third piece, on the branch `claude/life-rules`: the Game of Life and its famil
 - One shader does both a generation (`run` 1) and a brush stroke (`run` 0), so drawing while paused does not advance time. Stamps are written with `texSubImage2D`.
 - The page counts on generations that are multiples of six, so blinkers and pulsars give the same numbers every time. "settled" means population and change held steady for eight counts.
 - `tools/life-shot.mjs` (`npm run life`) is the regression check. After a change to the step shader: an r-pentomino on an empty 512 grid must have exactly 116 cells at generation 1103, and a glider must keep 5.
+- The grid wraps, so zoom out stops where it spans the screen's longer side (`zmin`); below that the same cells would show twice. Every way of setting the zoom goes through `zclamp`, resizes included.
+- `tools/life-ui.mjs` (`npm run life-ui`) drives every control with real mouse, keyboard and touch input (pinch included) and checks the zoom limit. Run it after a change to the page, and on `dist/life.html` after a build.
 - The live page is https://claude.ai/artifact/EzDio9Bk2dEDBgn9UR6BWc. Republish `dist/life-artifact.html` there after a change.
-- It has only been seen in headless SwiftShader, where a 512 grid runs at about 40 generations a second. Rules other than Life were checked by eye for a few hundred generations.
+- It has only been seen in headless SwiftShader, where a 512 grid runs at about 40 generations a second. Rules other than Life were checked by eye for a few hundred generations. The controls are checked by `npm run life-ui`, but not yet by hand on a real touch screen.
 
 ## Known gaps
 
