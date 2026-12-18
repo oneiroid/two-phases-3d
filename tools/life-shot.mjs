@@ -3,9 +3,8 @@
 //   n:<size>            grid size for the run (default 256; must come first)
 //   rule:<B3/S23>       set the rule
 //   fill:<density>      restart with random cells (0 gives a single cell, -n a random n by n block, 'none' an empty grid)
-//   stamp:<name>,<x>,<y>[,<turns>]   place a pattern (glider, spaceship, r-pentomino, acorn, glider gun, pulsar)
+//   put:<name>,<x>,<y>  place a pattern centred on a cell (glider, spaceship, r-pentomino, acorn, glider gun, pulsar)
 //   run:<gens>          step, printing the census every 2000 generations
-//   view:<0|1>          colour by lineage, or by age
 //   cam:<x>,<y>,<zoom>  centre the view on a cell, at zoom CSS pixels per cell
 //   live:<ms>           unpause and let the page run its own loop in real time, then pause again
 //   snap:<name>         screenshot to <out-prefix>-<name>.png
@@ -28,6 +27,15 @@ const server = createServer(async (req, res) => {
   } catch { res.writeHead(404);res.end() }
 }).listen(0);
 
+const PATTERNS = {
+  glider: ['.O.', '..O', 'OOO'],
+  spaceship: ['.O..O', 'O....', 'O...O', 'OOOO.'],
+  'r-pentomino': ['.OO', 'OO.', '.O.'],
+  acorn: ['.O.....', '...O...', 'OO..OOO'],
+  'glider gun': ['........................O...........', '......................O.O...........', '............OO......OO............OO', '...........O...O....OO............OO',
+    'OO........O.....O...OO..............', 'OO........O...O.OO....O.O...........', '..........O.....O.......O...........', '...........O...O....................', '............OO......................'],
+  pulsar: ['..OOO...OOO..', '.............', 'O....O.O....O', 'O....O.O....O', 'O....O.O....O', '..OOO...OOO..', '.............', '..OOO...OOO..', 'O....O.O....O', 'O....O.O....O', 'O....O.O....O', '.............', '..OOO...OOO..'],
+};
 let [out = 'life', ...plan] = process.argv.slice(2);
 let n = 256;
 if (plan[0]?.startsWith('n:')) n = +plan.shift().slice(2);
@@ -49,9 +57,8 @@ for (const it of plan.length ? plan : ['run:2000', 'snap:start']) {
   }
   else if (k === 'rule') await page.evaluate(r => window.__life.setRule(r), v);
   else if (k === 'fill') await page.evaluate(d => window.__life.reset(d), v === 'none' ? null : +v);
-  else if (k === 'stamp') {const [name, x, y, t = 0] = v.split(',');await page.evaluate(a => window.__life.stamp(...a), [name, +x, +y, +t])}
+  else if (k === 'put') {const [name, x, y] = v.split(',');await page.evaluate(a => window.__life.put(...a), [+x, +y, PATTERNS[name]])}
   else if (k === 'live') {await page.evaluate(() => window.__life.pause(false));await page.waitForTimeout(+v);await page.evaluate(() => window.__life.pause(true));console.log(JSON.stringify(await census()))}
-  else if (k === 'view') await page.evaluate(m => window.__life.view(m), +v);
   else if (k === 'cam') await page.evaluate(a => window.__life.cam(...a), v.split(',').map(Number));
   else if (k === 'snap') {await page.waitForTimeout(400);await page.screenshot({path: `${out}-${v}.png`})}
   else throw new Error('unknown step ' + it);

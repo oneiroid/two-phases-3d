@@ -82,13 +82,13 @@ A separate piece: an evolving Gray-Scott automaton in raw WebGL 2, with no three
 A third piece, on the branch `claude/life-rules`: the Game of Life and its family (outer-totalistic rules on eight neighbours), in raw WebGL 2. It shares no code with `src/` or `petri/`. It was written because Petri had too many rules to read as a cellular automaton, so keep it to the one rule.
 
 - The rule is two bit masks over the neighbour count, `born` and `surv`. Birth on zero neighbours is disabled, because it makes the whole grid flash every generation.
-- State is one RGBA8 texture: `r` alive, `g` generations in the current state (capped at 255), `b` lineage hue. Age and hue never feed back into the rule. A newborn takes the hue of one live neighbour at random.
-- `noise` (random flips) is the only departure from the exact rule, and it is zero by default.
-- One shader does both a generation (`run` 1) and a brush stroke (`run` 0), so drawing while paused does not advance time. Stamps are written with `texSubImage2D`.
+- State is one RG8 texture: `r` alive, `g` generations in the current state (capped at 255). Age never feeds back into the rule; it drives the display (birth flash, cooling, dead trails) and the "changing" count. The step shader reads the eight neighbours with `textureOffset` on a `REPEAT` texture, which wraps the grid.
+- The page has no editing tools: drag pans, wheel and pinch zoom. Tests write cells through `__life.put(x, y, rows)` (`texSubImage2D`).
+- The census reads the grid back as `RG` when `IMPLEMENTATION_COLOR_READ_FORMAT` allows it, because converting RG8 to RGBA on readback cost more than the read. It adds to the history only when the generation has moved, so a paused grid is not called settled.
 - The page counts on generations that are multiples of six, so blinkers and pulsars give the same numbers every time. "settled" means population and change held steady for eight counts.
-- `tools/life-shot.mjs` (`npm run life`) is the regression check. After a change to the step shader: an r-pentomino on an empty 512 grid must have exactly 116 cells at generation 1103, and a glider must keep 5.
+- `tools/life-shot.mjs` (`npm run life`) is the regression check. After a change to the step shader: an r-pentomino on an empty 512 grid must have exactly 116 cells at generation 1103 (`n:512 fill:none put:r-pentomino,256,256 run:1103`), and a glider must keep 5.
 - The grid wraps, so zoom out stops where it spans the screen's longer side (`zmin`); below that the same cells would show twice. Every way of setting the zoom goes through `zclamp`, resizes included.
-- `tools/life-ui.mjs` (`npm run life-ui`) drives every control with real mouse, keyboard and touch input (pinch included) and checks the zoom limit. Run it after a change to the page, and on `dist/life.html` after a build.
+- `tools/life-ui.mjs` (`npm run life-ui`) drives every control with real mouse, keyboard and touch input (pinch included) and checks the zoom limit and panning. Run it after a change to the page, and on `dist/life.html` after a build.
 - The live page is https://claude.ai/artifact/EzDio9Bk2dEDBgn9UR6BWc. Republish `dist/life-artifact.html` there after a change.
 - It has only been seen in headless SwiftShader, where a 512 grid runs at about 40 generations a second. Rules other than Life were checked by eye for a few hundred generations. The controls are checked by `npm run life-ui`, but not yet by hand on a real touch screen.
 

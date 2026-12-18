@@ -30,8 +30,6 @@ async function open(ctxOpt, hash = '') {
 const st = page => page.evaluate(() => {window.__life.count();return window.__life.stats()});
 const cam = page => page.evaluate(() => window.__life.camera());
 const txt = (page, id) => page.$eval('#' + id, e => e.textContent);
-// screen position of the centre of a cell
-const at = async (page, x, y) => {const c = await cam(page);return [((x + .5 - c.cx) * c.zoom + c.W / 2) / c.dpr, (c.H / 2 - (y + .5 - c.cy) * c.zoom) / c.dpr]};
 const frames = (page, n = 3) => page.evaluate(n => new Promise(r => {const f = () => --n ? requestAnimationFrame(f) : r();requestAnimationFrame(f)}), n);
 
 // ---------- desktop ----------
@@ -54,7 +52,7 @@ const frames = (page, n = 3) => page.evaluate(n => new Promise(r => {const f = (
   await page.evaluate(() => window.__life.cam(64, 64, .01));c = await cam(page);
   ok('a programmatic zoom is clamped too', c.zoom >= c.zmin);
 
-  // pause, clear, then draw with the mouse
+  // pause, clear, step
   await page.keyboard.press('p');
   ok('P pauses', (await txt(page, 'pause')) === 'play');
   const gp = (await st(page)).gen;await page.waitForTimeout(500);
@@ -62,47 +60,12 @@ const frames = (page, n = 3) => page.evaluate(n => new Promise(r => {const f = (
   await page.click('#clear');await frames(page);
   ok('clear empties the grid', (await st(page)).pop === 0);
   const gc = (await st(page)).gen;
-  await page.evaluate(() => window.__life.cam(64, 64, 12));
-  for (const [x, y] of [[60, 60], [61, 60], [62, 60]]) {const [sx, sy] = await at(page, x, y);await page.mouse.click(sx, sy)}
-  await frames(page);
-  ok('drawing places single cells', (await st(page)).pop === 3, 'pop ' + (await st(page)).pop);
-  ok('drawing while paused does not advance time', (await st(page)).gen === gc);
+  await page.evaluate(() => window.__life.put(64, 64, ['OOO']));
   await page.click('#one');await frames(page);
   let s = await st(page);
   ok('step advances one generation, and a blinker turns', s.gen === gc + 1 && s.pop === 3);
   await page.keyboard.press('.');await frames(page);
   ok('"." steps too', (await st(page)).gen === gc + 2);
-  {const [sx, sy] = await at(page, 61, 60);await page.mouse.click(sx, sy)}
-  await frames(page);
-  ok('clicking a live cell erases it', (await st(page)).pop === 2, 'pop ' + (await st(page)).pop);
-  // a drag draws a line of cells
-  {const [ax, ay] = await at(page, 40, 80), [bx, by] = await at(page, 49, 80);await page.mouse.move(ax, ay);await page.mouse.down();await page.mouse.move(bx, by, {steps: 6});await page.mouse.up()}
-  await frames(page);
-  ok('dragging draws a line', (await st(page)).pop === 12, 'pop ' + (await st(page)).pop);
-
-  // spray and erase
-  await page.keyboard.press('c');await frames(page);
-  await page.evaluate(() => window.__life.cam(64, 64, 4));
-  await page.keyboard.press('s');
-  ok('S selects spray', await page.$eval('#tSpray', e => e.getAttribute('aria-pressed')) === 'true');
-  await page.mouse.move(600, 400);await page.mouse.down();await page.mouse.move(700, 420, {steps: 8});await page.mouse.up();await frames(page);
-  const sprayed = (await st(page)).pop;
-  ok('spray scatters cells', sprayed > 30, 'pop ' + sprayed);
-  await page.click('#tErase');
-  await page.mouse.move(590, 400);await page.mouse.down();await page.mouse.move(710, 420, {steps: 10});await page.mouse.up();await frames(page);
-  ok('erase removes them', (await st(page)).pop < sprayed / 4, 'pop ' + (await st(page)).pop);
-  await page.keyboard.press(']');await page.keyboard.press('[');
-
-  // stamps: a glider keeps 5 cells and moves
-  await page.keyboard.press('c');await page.selectOption('#pat', 'glider');
-  ok('choosing a pattern selects the stamp tool', await page.$eval('#tStamp', e => e.getAttribute('aria-pressed')) === 'true');
-  await page.mouse.click(640, 400);await frames(page);
-  ok('stamp places a glider', (await st(page)).pop === 5);
-  await page.evaluate(() => window.__life.step(40));
-  ok('the glider survives 40 generations', (await st(page)).pop === 5);
-  await page.keyboard.press('c');await page.selectOption('#pat', 'glider gun');await page.mouse.click(640, 400);
-  await page.evaluate(() => window.__life.step(120));
-  ok('the glider gun fires', (await st(page)).pop > 36, 'pop ' + (await st(page)).pop);
 
   // the rule panel
   await page.click('#bB button:nth-child(7)');           // born on 6
@@ -110,44 +73,32 @@ const frames = (page, n = 3) => page.evaluate(n => new Promise(r => {const f = (
   ok('the address keeps the rule', (await page.evaluate(() => decodeURIComponent(location.hash))) === '#B36/S23');
   await page.click('#bS button:nth-child(1)');           // stays on 0
   ok('a stays switch changes the rule', (await txt(page, 'rname')) === 'B36/S023', await txt(page, 'rname'));
-  await page.click('#back');await page.click('#back');
-  ok('back undoes both', (await txt(page, 'rname')) === 'B3/S23 · Life');
-  ok('back is disabled with nothing to undo', await page.$eval('#back', e => e.disabled));
+  await page.click('#bS button:nth-child(1)');await page.click('#bB button:nth-child(7)');
+  ok('switching them back restores Life', (await txt(page, 'rname')) === 'B3/S23 · Life');
   ok('born on 0 cannot be switched on', await page.$eval('#bB button:nth-child(1)', e => e.disabled));
-  await page.keyboard.press('x');
-  const mut = await txt(page, 'rname');
-  ok('X mutates one switch', mut !== 'B3/S23 · Life', mut);
-  await page.keyboard.press('z');
-  ok('Z goes back', (await txt(page, 'rname')) === 'B3/S23 · Life');
-  await page.selectOption('#preset', {label: 'Day & Night  B3678/S34678'});await frames(page);
+  await page.selectOption('#preset', '2');await frames(page);
   s = await st(page);
   ok('a preset loads its rule and start', (await txt(page, 'rname')) === 'B3678/S34678 · Day & Night' && s.alive > .4, 'alive ' + s.alive.toFixed(2));
-  await page.selectOption('#preset', {label: 'Replicator  B1357/S1357'});await frames(page);
+  await page.selectOption('#preset', '10');await frames(page);
   ok('Replicator starts from a single cell', (await st(page)).pop === 1);
-  await page.selectOption('#preset', {label: 'Life  B3/S23'});
+  await page.selectOption('#preset', '0');
 
-  // views, noise, speed, soup, unpause
-  await page.keyboard.press('2');
-  ok('2 colours by age', await page.$eval('#v1', e => e.getAttribute('aria-pressed')) === 'true');
-  await page.keyboard.press('1');
-  await page.keyboard.press('n');await frames(page);
+  // speed, soup, unpause
+  await page.keyboard.press('c');await page.keyboard.press('n');await frames(page);
   ok('N makes a new soup', (await st(page)).alive > .25);
-  await page.$eval('#noise', e => {e.value = 100;e.dispatchEvent(new Event('input'))});
-  await page.keyboard.press('c');await page.evaluate(() => window.__life.step(30));
-  ok('noise flips cells on an empty grid', (await st(page)).pop > 0, 'pop ' + (await st(page)).pop);
-  await page.$eval('#noise', e => {e.value = 0;e.dispatchEvent(new Event('input'))});
-  await page.keyboard.press('c');await page.evaluate(() => window.__life.step(30));
-  ok('at zero noise an empty grid stays empty', (await st(page)).pop === 0);
-  await page.keyboard.press('n');
   await page.$eval('#spd', e => {e.value = 9;e.dispatchEvent(new Event('input'))});
   await page.focus('#c');await page.keyboard.press(' ');
   ok('Space resumes', (await txt(page, 'pause')) === 'pause');
   const g1 = (await st(page)).gen;await page.waitForTimeout(2000);
   ok('runs at top speed', (await st(page)).gen - g1 > 20, `${(await st(page)).gen - g1} generations in 2 s (software rendering)`);
-  // right drag pans
-  c = await cam(page);await page.mouse.move(640, 400);await page.mouse.down({button: 'right'});await page.mouse.move(540, 400, {steps: 4});await page.mouse.up({button: 'right'});
-  const c2 = await cam(page);
-  ok('right drag pans', c2.cx > c.cx && c2.cy === c.cy);
+  // left and right drag both pan, and leave the grid alone
+  for (const button of ['left', 'right']) {
+    await page.evaluate(() => window.__life.pause(true));
+    const p0 = (await st(page)).pop;
+    c = await cam(page);await page.mouse.move(640, 400);await page.mouse.down({button});await page.mouse.move(540, 400, {steps: 4});await page.mouse.up({button});
+    const c2 = await cam(page);
+    ok(`${button} drag pans`, Math.abs(c2.cx - c.cx - 100 * c.dpr / c.zoom) < 1e-6 && c2.cy === c.cy && (await st(page)).pop === p0);
+  }
   await page.evaluate(() => window.__life.pause(true));
   await page.setViewportSize({width: 1600, height: 700});await frames(page);
   c = await cam(page);
@@ -156,7 +107,7 @@ const frames = (page, n = 3) => page.evaluate(n => new Promise(r => {const f = (
   await ctx.close();
 }
 
-// ---------- phone: touch drawing and pinch ----------
+// ---------- phone: touch pan and pinch ----------
 {
   const {page, errs, ctx} = await open({viewport: {width: 390, height: 800}, deviceScaleFactor: 2, hasTouch: true, isMobile: true});
   await page.evaluate(() => window.__life.pause(true));
@@ -176,12 +127,13 @@ const frames = (page, n = 3) => page.evaluate(n => new Promise(r => {const f = (
   for (let i = 0; i < 4; i++) await pinch(170, 10);
   const c = await cam(page);
   ok('pinch in stops at one copy of the grid', Math.abs(c.zoom - c.zmin) < 1e-6, `zoom ${c.zoom.toFixed(3)}, grid ${Math.round(c.zoom * 128)}px tall on ${c.H}px`);
-  ok('pinching drew nothing', (await st(page)).pop === (await page.evaluate(() => {window.__life.count();return window.__life.stats().pop})));
-  await page.click('#clear');
-  await page.evaluate(() => window.__life.cam(64, 64, 12));
-  const [sx, sy] = await at(page, 64, 64);
-  await page.touchscreen.tap(sx, sy);await frames(page);
-  ok('a tap draws a cell', (await st(page)).pop === 1, 'pop ' + (await st(page)).pop);
+  const p0 = (await st(page)).pop;
+  await touch('touchStart', [[200, 400]]);
+  for (let k = 1; k <= 6; k++) await touch('touchMove', [[200 - 10 * k, 400 + 5 * k]]);
+  await touch('touchEnd', []);
+  const c2 = await cam(page);
+  ok('one finger pans', c2.cx > c.cx && c2.cy > c.cy, `(${c.cx.toFixed(1)}, ${c.cy.toFixed(1)}) -> (${c2.cx.toFixed(1)}, ${c2.cy.toFixed(1)})`);
+  ok('touch leaves the grid alone', (await st(page)).pop === p0);
   await page.click('#tr summary');
   ok('the rule panel opens', await page.$eval('#tr', e => e.open));
   await page.screenshot({path: (process.env.OUT || 'life-ui') + '-phone.png'});
