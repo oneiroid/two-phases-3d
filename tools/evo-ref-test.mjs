@@ -283,5 +283,117 @@ for (const k of [1, 2, 3, 5, 8]) {
   report('(e) kin 2 and kin 0 give different results on a mutating world', key(a) !== key(c));
 }
 
+// ---- Phase 2c: age and lifespan L ----
+const setA = (st, x, y, g, a) => {set(st, x, y, g);st.age = st.age || new Uint8Array(st.N * st.N);st.age[y * st.N + x] = a};
+const ageAt = (st, x, y) => st.alive[y * st.N + x] ? st.age[y * st.N + x] : null;   // null: dead
+// (f) L 0 (and L absent) equals the 2b reference as committed in 641c796, on mutating multi-species worlds with kin 0 and 2.
+{
+  let old = null;
+  try {
+    const dir = mkdtempSync(join(tmpdir(), 'evo-ref-')), f = join(dir, 'evo-ref-2b.mjs');
+    writeFileSync(f, execSync('git show 641c796:tools/evo-ref.mjs', {cwd: dirname(fileURLToPath(import.meta.url))}));
+    old = await import(f);
+  } catch (e) {report('(f) L 0 equals the 2b reference (641c796)', false, 'could not load it from git: ' + e.message)}
+  if (old) for (const [label, Lv, kinv] of [['L 0, kin 0', 0, 0], ['L 0, kin 2', 0, 2], ['L absent, kin 2', undefined, 2]]) {
+    const N = 64, rand = prng(33), meta = {mu32: 2 ** 29, rlo: 1, rhi: 8, wlo: -2, whi: 2, seed: 4321, kin: kinv};
+    if (Lv !== undefined) meta.L = Lv;
+    const sp = [{r: 1, b0: 3, b1: 3, s0: 2, s1: 3, w: -1}, {r: 3, b0: 7, b1: 11, s0: 5, s1: 9, w: 1}, {r: 5, b0: 34, b1: 45, s0: 33, s1: 57, w: 0}, {r: 8, b0: 80, b1: 150, s0: 70, s1: 170, w: 2}];
+    let a = world(N, meta);a.age = new Uint8Array(N * N);
+    for (let p = 0; p < N * N; p++) if (rand() < 0.35) {a.alive[p] = 1;a.genome.set(pack(sp[Math.floor(rand() * 4)]), 4 * p);a.age[p] = Math.floor(rand() * 256)}
+    let b = {...a, meta: {...a.meta}}, bad = -1, muts = 0;
+    for (let t = 1; t <= 60 && bad < 0; t++) {
+      a = step(a);b = old.step(b);muts += a.mutations;
+      if (Buffer.compare(Buffer.from(a.alive), Buffer.from(b.alive)) || Buffer.compare(Buffer.from(a.genome.buffer), Buffer.from(b.genome.buffer))) bad = t;
+    }
+    report(`(f) ${label} equals the 2b reference (641c796): 4 species, mu32 2^29, random ages, 60 generations`, bad < 0, bad < 0 ? `${muts} mutations` : `differs at generation ${bad}`);
+  }
+}
+// An immortal-by-rule genome: survives on any count, never births (empty birth interval), so only age can kill it.
+const IMM = {r: 1, b0: 2, b1: 1, s0: 0, s1: 8, w: 0};
+// (f) a cell born at age 0 lives exactly L generations: ages 0 .. L-1, then dead (it dies on the step from age L-1).
+for (const Lv of [1, 2, 5]) {
+  let st = world(8, {rhi: 1, L: Lv});setA(st, 3, 3, IMM, 0);
+  const seq = [ageAt(st, 3, 3)];
+  for (let t = 0; t < Lv + 2; t++) {st = step(st);seq.push(ageAt(st, 3, 3))}
+  const want = [...Array(Lv).keys(), null, null, null];
+  report(`(f) L ${Lv}: age by generation from birth is ${want.map(v => v ?? '-').join(' ')}`, seq.join() === want.join(), `got ${seq.map(v => v ?? '-').join(' ')}`);
+}
+// (f) table: one step from age a under L (survive iff a + 1 < L), including ages above L (L lowered by setMeta).
+{
+  let ok = true;const rows = [];
+  for (const Lv of [1, 2, 5]) {
+    const row = [];
+    for (const a of [0, 1, 2, 3, 4, 5, 9, 255]) {
+      const st = world(8, {rhi: 1, L: Lv});setA(st, 3, 3, IMM, a);
+      const lives = !!step(st).alive[3 * 8 + 3];
+      if (lives !== (a + 1 < Lv)) ok = false;
+      row.push(`${a}${lives ? '+' : 'x'}`);
+    }
+    rows.push(`L ${Lv}: ${row.join(' ')}`);
+  }
+  report('(f) one step from age a: survives iff a + 1 < L (+ lives, x dies)', ok, rows.join('; '));
+}
+// (f) age caps at 255 with L 0; with L 255 a cell dies on the step from 254 and never shows 255.
+{
+  let st = world(8, {rhi: 1, L: 0});setA(st, 3, 3, IMM, 250);const seq = [];
+  for (let t = 0; t < 8; t++) {st = step(st);seq.push(ageAt(st, 3, 3))}
+  report('(f) L 0: age 250 counts up to 255 and stays', seq.join() === '251,252,253,254,255,255,255,255', seq.join(' '));
+  st = world(8, {rhi: 1, L: 255});setA(st, 3, 3, IMM, 0);let last = 0, t = 0;
+  while (st.alive[27] && t < 300) {last = st.age[27];st = step(st);t++}
+  report('(f) L 255: born at 0, last age 254, dead after 255 generations', last === 254 && t === 255, `last age ${last}, dead after ${t}`);
+}
+// (f) newborns start at 0 under any L, and age 1 one generation later; mutation does not change that.
+{
+  let ok = true;const rows = [];
+  for (const [Lv, mu32] of [[0, 0], [5, 0], [5, 0xffffffff], [2, 0]]) {
+    const P = {r: 1, b0: 1, b1: 8, s0: 0, s1: 8, w: 2};
+    let st = world(8, {rhi: 1, L: Lv, mu32});setA(st, 3, 3, P, 0);
+    st = step(st);
+    const born = [[2, 2], [4, 4], [3, 4]].map(([x, y]) => ageAt(st, x, y)), st2 = step(st), next = ageAt(st2, 2, 2);
+    const want1 = Lv === 0 || 1 < Lv ? 1 : null;   // a newborn reaches age 1 unless L <= 1
+    if (born.some(a => a !== 0) || next !== want1) ok = false;
+    rows.push(`L ${Lv} mu32 ${mu32 ? 'max' : 0}: newborn ages ${born.join(',')}, next ${next ?? '-'}`);
+  }
+  report('(f) newborns start at age 0', ok, rows.join('; '));
+}
+// (f) rule failure and age death: only a cell whose rule holds and whose age allows it survives; both deaths leave a plain empty cell.
+{
+  const A1 = {r: 1, b0: 2, b1: 1, s0: 1, s1: 1, w: 0};   // survive iff exactly one like neighbour; never births
+  const Lv = 4, rows = [];let ok = true;
+  for (const [pair, a] of [[true, 0], [true, 3], [false, 0], [false, 3]]) {
+    const st = world(8, {rhi: 1, L: Lv});setA(st, 3, 3, A1, a);if (pair) setA(st, 4, 3, A1, 0);
+    const lives = !!step(st).alive[3 * 8 + 3], want = pair && a + 1 < Lv;
+    if (lives !== want) ok = false;
+    rows.push(`rule ${pair ? 'holds' : 'fails'}, age ${a}: ${lives ? 'lives' : 'dies'}`);
+  }
+  // a cell that died of age is an empty cell next generation and can be born again (age 0)
+  const B = {r: 1, b0: 1, b1: 8, s0: 0, s1: 8, w: 2};
+  let st = world(9, {rhi: 1, L: 3});setA(st, 4, 4, B, 0);const seq = [ageAt(st, 4, 4)];
+  for (let t = 0; t < 4; t++) {st = step(st);seq.push(ageAt(st, 4, 4))}
+  if (seq.map(v => v ?? '-').join(' ') !== '0 1 2 - 0') ok = false;
+  rows.push(`L 3, centre age by generation: ${seq.map(v => v ?? '-').join(' ')} (dies of age, then reborn)`);
+  report('(f) rule failure versus age death', ok, rows.join('; '));
+}
+// (f) the aged count: cells whose rule held but whose age ran out
+{
+  const st = world(8, {rhi: 1, L: 3});
+  setA(st, 1, 1, IMM, 2);setA(st, 5, 5, IMM, 1);setA(st, 1, 5, IMM, 7);
+  const nx = step(st);
+  report('(f) aged count: 2 of 3 immortal-by-rule cells reach L', nx.aged === 2 && nx.alive[5 * 8 + 5] === 1, `aged ${nx.aged}`);
+}
+// (f) determinism with L; L and starting ages change the outcome.
+{
+  const N = 64, rand = prng(9), meta = {mu32: 2 ** 29, rlo: 1, rhi: 6, wlo: -2, whi: 2, seed: 5, kin: 2, L: 5};
+  const st = world(N, meta);st.age = new Uint8Array(N * N);
+  const sp = [{r: 2, b0: 4, b1: 9, s0: 3, s1: 12, w: -1}, {r: 3, b0: 8, b1: 20, s0: 6, s1: 26, w: 0}];
+  for (let p = 0; p < N * N; p++) if (rand() < 0.3) {set(st, p % N, Math.floor(p / N), sp[p % N < N / 2 ? 0 : 1]);st.age[p] = Math.floor(rand() * 5)}
+  const run = (s, n) => {for (let i = 0; i < n; i++) s = step(s);return s};
+  const key = s => Buffer.from(s.alive).toString('hex') + Buffer.from(s.genome.buffer).toString('hex') + Buffer.from(s.age).toString('hex');
+  const a = run(st, 15), b = run(st, 15), c = run({...st, meta: {...meta, L: 0}}, 15), d = run({...st, age: new Uint8Array(N * N)}, 15);
+  report('(f) L 5: same state and seed give the same 15 generations, ages included', key(a) === key(b));
+  report('(f) L 5 and L 0 give different results', key(a) !== key(c));
+  report('(f) different starting ages give different results under L 5', key(a) !== key(d));
+}
+
 console.log(fails ? `${fails} test(s) failed` : 'all tests passed');
 process.exit(fails ? 1 : 0);
