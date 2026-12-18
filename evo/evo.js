@@ -35,6 +35,7 @@ uniform int N;
 uniform int RS;           // scan radius for parents: rhi, or less when no genome on the grid reaches that far (same result)
 uniform ivec4 rng;        // rlo, rhi, wlo, whi
 uniform uint mu32;
+uniform int kin;          // phase 2b: neighbours within kin mutation notches count as the counting genome's own kind
 // T[k] = pcg(gen ^ pcg(seed ^ pcg(8k))) for k = 0..440, T[441] and T[442] the same with k = 0 and salts 1 and 2,
 // so that rnd(x, y, gen, k, salt) = pcg(x ^ pcg(y ^ T[...])). Filled on the CPU every generation.
 uniform uvec4 T[111];
@@ -43,14 +44,36 @@ layout(location = 1) out uvec4 og;
 ${GLSL_COMMON}
 uint tab(uint k){return T[int(k >> 2u)][int(k & 3u)];}
 // Twice the weighted count over the square of radius g.r around p, the centre included (the caller takes it out):
-// 2 for a live cell with genome g, w for a live cell with any other genome.
+// 2 for a live cell of g's kin, w for any other live cell. Kin (phase 2b): d(g, q) <= kin, where d counts mutation notches
+// as g sees them; kin = 0 is the same genome, the phase 2 rule, and keeps its own cheaper loop.
 int count2(ivec2 p, uvec4 g){
   int r = int(g.x >> 9u), w = int(g.y >> 9u) - 2, c = 0;
+  if(kin == 0){
+    for(int j = -r; j <= r; j++){
+      int y = p.y + j; y += y < 0 ? N : y >= N ? -N : 0;
+      for(int i = -r; i <= r; i++){
+        uvec4 q = texelFetch(G, ivec2(wx(p.x + i), y), 0);
+        if(q.x != 0u) c += q == g ? 2 : w;
+      }
+    }
+    return c;
+  }
+  // ceil(a/st) = floor((a + st - 1)/st), here with a float reciprocal: a + st - 1 <= 452 and st <= 13, so the true quotient's
+  // fraction is a multiple of 1/st, at most 12/13, and 1e-3 covers the rounding without reaching the next integer.
+  int st = max(1, M(r)/32);
+  float ist = 1./float(st);
+  ivec4 lim = ivec4(uvec4(g.x & 511u, g.y & 511u, g.z, g.w));
   for(int j = -r; j <= r; j++){
     int y = p.y + j; y += y < 0 ? N : y >= N ? -N : 0;
     for(int i = -r; i <= r; i++){
       uvec4 q = texelFetch(G, ivec2(wx(p.x + i), y), 0);
-      if(q.x != 0u) c += q == g ? 2 : w;
+      if(q.x == 0u) continue;
+      int d = 0;
+      if(q != g){
+        vec4 n = floor(vec4(abs(ivec4(uvec4(q.x & 511u, q.y & 511u, q.z, q.w)) - lim) + (st - 1))*ist + 1e-3);
+        d = abs(int(q.x >> 9u) - r) + abs(int(q.y >> 9u) - 2 - w) + int(n.x + n.y + n.z + n.w);
+      }
+      c += d <= kin ? 2 : w;
     }
   }
   return c;
@@ -80,8 +103,9 @@ void main(){
     // reservoir pick over the live cells whose own square reaches p, rows from the bottom, cells left to right
     // While every candidate so far has the same genome, which of them holds the pick does not matter, so the draws start
     // at the first candidate that differs; from there on every candidate draws, exactly as the rule says.
-    // And while every live cell in the square has one genome (uni), the candidates are exactly the live cells in that genome's
-    // own square, so its weighted count is 2k and needs no second pass.
+    // And while every live cell in the scanned square has one genome (uni), the candidates are exactly the live cells in that
+    // genome's own square (if its radius is within the scan), so its weighted count is 2k and needs no second pass
+    // (with any kin, since a genome is at distance 0 from itself).
     uvec4 par = uvec4(0u), first = uvec4(0u), seen = uvec4(0u);
     uint k = 0u;
     bool mixed = false, uni = true;
@@ -247,7 +271,7 @@ function gcol(q) {
 }
 
 // ---- meta-rules and the world's starting settings ----
-const meta = {seed: 1, mu32: 0, rlo: 1, rhi: RMAX, wlo: -2, whi: 2};
+const meta = {seed: 1, mu32: 0, rlo: 1, rhi: RMAX, wlo: -2, whi: 2, kin: 0};
 const DEFAULT = ['R5,B31..45,S30..57,W0', 'R3,B11..17,S8..18,W0'];   // they coexist: the first holds about 90% of the grid, the second keeps moving pockets
 let species = DEFAULT.map(parseRule), start = {density: .5, layout: 'patches'};
 function setMeta(o = {}) {
@@ -260,6 +284,7 @@ function setMeta(o = {}) {
   if (o.wlo !== undefined) meta.wlo = lim(o.wlo, -2, 2);
   if (o.whi !== undefined) meta.whi = lim(o.whi, -2, 2);
   if (meta.wlo > meta.whi) o.whi !== undefined ? meta.wlo = meta.whi : meta.whi = meta.wlo;
+  if (o.kin !== undefined) meta.kin = lim(o.kin, 0, 15);
   showWorld();
 }
 
@@ -361,6 +386,7 @@ function step(n) {
   gl.uniform1i(sim.u.RS, Math.min(meta.rhi, rcap));
   gl.uniform4i(sim.u.rng, meta.rlo, meta.rhi, meta.wlo, meta.whi);
   gl.uniform1ui(sim.u.mu32, meta.mu32);
+  gl.uniform1i(sim.u.kin, meta.kin);
   for (let i = 0; i < n; i++) {
     table(gen >>> 0);gl.uniform4uiv(sim.u.T, T);
     gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
@@ -486,14 +512,14 @@ function speciesRows() {
   $('add').disabled = species.length >= 6;
 }
 function address() {
-  return `sp=${species.map(gText).join(';')}&mu32=${meta.mu32}&r=${meta.rlo}..${meta.rhi}&w=${meta.wlo}..${meta.whi}&start=${start.layout},${start.density}&seed=${meta.seed}`;
+  return `sp=${species.map(gText).join(';')}&mu32=${meta.mu32}&r=${meta.rlo}..${meta.rhi}&w=${meta.wlo}..${meta.whi}&kin=${meta.kin}&start=${start.layout},${start.density}&seed=${meta.seed}`;
 }
 function readAddress(h) {
   h = decodeURIComponent(h.replace(/^#/, ''));
   if (!h.includes('=')) {const q = parseRule(h);if (q) species = [q];return}     // a phase 1 address: one rule
   const a = Object.fromEntries(h.split('&').map(kv => {const i = kv.indexOf('=');return [kv.slice(0, i), kv.slice(i + 1)]}));
   const two = (t, lo, hi) => {const m = /(-?\d+)\.\.(-?\d+)/.exec(t || '');return m ? {[lo]: +m[1], [hi]: +m[2]} : {}};
-  setMeta({...two(a.r, 'rlo', 'rhi'), ...two(a.w, 'wlo', 'whi'), ...(a.mu32 ? {mu32: +a.mu32} : {}), ...(a.seed ? {seed: +a.seed} : {})});
+  setMeta({...two(a.r, 'rlo', 'rhi'), ...two(a.w, 'wlo', 'whi'), ...(a.mu32 ? {mu32: +a.mu32} : {}), kin: +a.kin || 0, ...(a.seed ? {seed: +a.seed} : {})});
   const sp = (a.sp || '').split(';').map(parseRule).filter(Boolean);
   if (sp.length) species = sp;
   const [lay, d] = (a.start || '').split(',');
