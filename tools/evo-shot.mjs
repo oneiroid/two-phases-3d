@@ -62,6 +62,7 @@ const grid = () => page.evaluate(() => window.__evo.grid());
 const state = () => page.evaluate(() => {const s = window.__evo.state();return {...s, meta: {...s.meta}, alive: Array.from(s.alive), genome: Array.from(s.genome)}});
 // a decision trace with many candidates: keep the taken ones and the last three
 const trim = log => {const c = log.filter(l => l.startsWith('candidate'));return c.length <= 12 ? log : [`${c.length} candidates; taken ones and the last three:`, ...c.filter((l, i) => l.endsWith('taken') || i >= c.length - 3), ...log.filter(l => !l.startsWith('candidate'))]};
+const radii = st => {let a = 99, b = 0;for (const k of kinds(st)) {const r = +k.split(',')[0] >> 9;a = Math.min(a, r);b = Math.max(b, r)}return b ? `radii ${a}..${b}` : 'no live cells'};
 const kinds = st => {const k = new Set();for (let p = 0; p < st.N * st.N; p++) if (st.alive[p]) k.add(Array.from(st.genome.slice(4 * p, 4 * p + 4)).join());return k};
 let fails = 0;
 for (const it of plan.length ? plan : ['run:2000', 'snap:start']) {
@@ -90,7 +91,7 @@ for (const it of plan.length ? plan : ['run:2000', 'snap:start']) {
     const k0 = kinds(ref), one = k0.size === 1 && !m.mu32 ? unpack(...[...k0][0].split(',').map(Number)) : null;
     let plain = one ? Uint8Array.from(ref.alive) : null, bad = null, births = 0, muts = 0, plainOk = !!one;
     const pop = st => st.alive.reduce((a, c) => a + c, 0), pop0 = pop(ref), t0 = Date.now();
-    console.log(`check2 n ${N} gen ${s0.gen} meta ${JSON.stringify(m)}: ${pop0} live, ${k0.size} genome${k0.size === 1 ? '' : 's'}${one ? ` (${fmt(one)}; also checked against phase 1)` : ''}`);
+    console.log(`check2 n ${N} gen ${s0.gen} meta ${JSON.stringify(m)}: ${pop0} live, ${k0.size} genome${k0.size === 1 ? '' : 's'}, ${radii(ref)}${one ? ` (${fmt(one)}; also checked against phase 1)` : ''}`);
     for (let t = 1; t <= +v && !bad; t++) {
       const prev = ref;
       ref = refStep(prev);births += ref.births;muts += ref.mutations;
@@ -117,10 +118,10 @@ for (const it of plan.length ? plan : ['run:2000', 'snap:start']) {
           (was ? `\n  before: genome [${ch(prev)}] ${fmt(unpack(...ch(prev)))}` : '') +
           `\n  reference decision at generation ${prev.gen}:\n    ` + trim(tr.log || []).join('\n    ')};
       }
-      if (t % 50 === 0 || t === +v) console.log(`  gen ${ref.gen}: ${pop(ref)} live, ${kinds(ref).size} genomes, ${births} births, ${muts} mutations so far, ${((Date.now() - t0) / t).toFixed(0)} ms per generation`);
+      if (t % 50 === 0 || t === +v) console.log(`  gen ${ref.gen}: ${pop(ref)} live, ${kinds(ref).size} genomes, ${radii(ref)}, ${births} births, ${muts} mutations so far, ${((Date.now() - t0) / t).toFixed(0)} ms per generation`);
     }
     if (bad || (one && !plainOk)) fails++;
-    console.log(bad ? `check2 FAIL: ${bad.msg}` : `check2: GPU and reference agree on alive and genome of every cell for ${v} generations (live ${pop0} -> ${pop(ref)}, ${kinds(ref).size} genomes, ${births} births, ${muts} mutations)${one ? (plainOk ? '; equal to phase 1 throughout' : '; but NOT equal to phase 1') : ''}`);
+    console.log(bad ? `check2 FAIL: ${bad.msg}` : `check2: GPU and reference agree on alive and genome of every cell for ${v} generations (live ${pop0} -> ${pop(ref)}, ${kinds(ref).size} genomes, ${radii(ref)}, ${births} births, ${muts} mutations)${one ? (plainOk ? '; equal to phase 1 throughout' : '; but NOT equal to phase 1') : ''}`);
   }
   else if (k === 'meta') await page.evaluate(m => window.__evo.setMeta(m), JSON.parse(v));
   else if (k === 'world') await page.evaluate(o => window.__evo.seedWorld(o), JSON.parse(v));
