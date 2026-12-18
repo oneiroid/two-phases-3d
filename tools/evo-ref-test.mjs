@@ -1,0 +1,192 @@
+// Self-test of the Evo CPU reference (tools/evo-ref.mjs) against evo/PLAN.md, "Phase 2 rule, exact". Node only.
+// Usage: node tools/evo-ref-test.mjs   (npm run evo-ref). Prints pass/fail per test; exits non-zero on any failure.
+import {pcg, rnd, M, pack, unpack, fmt, step, stepPlain} from './evo-ref.mjs';
+
+let fails = 0;
+const report = (name, ok, detail = '') => {console.log(`${ok ? 'pass' : 'FAIL'}  ${name}${detail ? ': ' + detail : ''}`);if (!ok) fails++};
+
+// Test-side PRNG for building soups (unrelated to the rule's hash).
+const prng = s => () => {s = (s + 0x6D2B79F5) | 0;let t = Math.imul(s ^ (s >>> 15), 1 | s);t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;return ((t ^ (t >>> 14)) >>> 0) / 4294967296};
+const META = {seed: 12345, mu32: 0, rlo: 1, rhi: 10, wlo: -2, whi: 2};
+const world = (N, meta, gen = 0) => ({N, gen, meta: {...META, ...meta}, alive: new Uint8Array(N * N), genome: new Uint16Array(4 * N * N)});
+const set = (st, x, y, g) => {const p = y * st.N + x;st.alive[p] = 1;st.genome.set(pack(g), 4 * p)};
+const get = (st, x, y) => {const p = y * st.N + x;return st.alive[p] ? unpack(...st.genome.subarray(4 * p, 4 * p + 4)) : null};
+const soup = (N, meta, g, d, rand) => {const st = world(N, meta);for (let p = 0; p < N * N; p++) if (rand() < d) {st.alive[p] = 1;st.genome.set(pack(g), 4 * p)}return st};
+const same = (a, b) => a && b && ['r', 'b0', 'b1', 's0', 's1', 'w'].every(k => a[k] === b[k]);
+
+// 0. Hash values computed independently (Python integers, mask 2^32 - 1).
+{
+  const pv = [0, 1, 2, 12345, 0xffffffff, 0x80000000].map(pcg), pw = [129708002, 2831084092, 2055130248, 4099845390, 3861530882, 566699590];
+  const rv = [rnd(1, 0, 0, 0, 0, 0), rnd(7, 3, 5, 11, 2, 0), rnd(0xdeadbeef, 255, 17, 100000, 0, 1), rnd(42, 1, 2, 3, 0, 2)], rw = [3842895649, 2980694390, 1258611838, 3059297307];
+  report('hash: pcg and rnd match Python big-integer values', pv.every((v, i) => v === pw[i]) && rv.every((v, i) => v === rw[i]), `pcg ${pv.join(' ')}; rnd ${rv.join(' ')}`);
+}
+// 0b. pack/unpack round trip over the whole genome space corners.
+{
+  let ok = true;
+  for (let r = 1; r <= 10; r++) for (const w of [-2, -1, 0, 1, 2]) for (const v of [0, 1, M(r)]) {
+    const g = {r, b0: Math.max(1, v), b1: v, s0: v, s1: M(r) - v, w};
+    if (!same(unpack(...pack(g)), g) || pack(g).some(c => c < 0 || c > 65535)) ok = false;
+  }
+  report('pack/unpack: round trip, channels within uint16', ok && pack({r: 0, b0: 0, b1: 0, s0: 0, s1: 0, w: -2}).join() === '0,0,0,0');
+}
+
+// (a) mu32 = 0, one genome: equal to the phase 1 rule.
+for (const [rule, N, d, gens, rhi] of [
+  [{r: 1, b0: 3, b1: 3, s0: 2, s1: 3, w: 1}, 64, 0.35, 120, 10],        // Life
+  [{r: 5, b0: 34, b1: 45, s0: 33, s1: 57, w: -2}, 64, 0.4, 80, 5],      // Bosco's rule, rhi exactly r
+  [{r: 10, b0: 150, b1: 250, s0: 120, s1: 280, w: 0}, 64, 0.3, 60, 10],
+  [{r: 7, b0: 75, b1: 110, s0: 75, s1: 140, w: 2}, 64, 0.5, 60, 7],
+  [{r: 3, b0: 7, b1: 11, s0: 5, s1: 6, w: 2}, 64, 0.25, 60, 7],         // narrow survival interval
+  [{r: 4, b0: 9, b1: 30, s0: 25, s1: 60, w: -1}, 64, 0.3, 60, 6],      // wide, overlapping intervals
+  [{r: 2, b0: 6, b1: 5, s0: 3, s1: 10, w: 1}, 48, 0.5, 30, 3],         // empty birth interval: only dies out
+]) {
+  const rand = prng(1);
+  let st = soup(N, {seed: 99 + rule.r, rhi}, rule, d, rand), plain = Uint8Array.from(st.alive), bad = -1, why = '';
+  const pk = pack(rule).join(), pop0 = plain.reduce((a, c) => a + c, 0);
+  for (let t = 1; t <= gens && bad < 0; t++) {
+    st = step(st);plain = stepPlain(plain, N, rule);
+    for (let p = 0; p < N * N && bad < 0; p++) {
+      const gs = Array.from(st.genome.subarray(4 * p, 4 * p + 4)).join();
+      if (st.alive[p] !== plain[p]) {bad = t;why = `cell ${p % N},${Math.floor(p / N)}: step ${st.alive[p]}, plain ${plain[p]}`}
+      else if (gs !== (st.alive[p] ? pk : '0,0,0,0')) {bad = t;why = `cell ${p % N},${Math.floor(p / N)} genome ${gs}`}
+    }
+  }
+  const live = plain.reduce((a, c) => a + c, 0), dies = rule.b0 > rule.b1;   // the empty birth interval case may die out; the others must not
+  report(`(a) one genome, mu32 0, ${fmt(rule)} n ${N} rhi ${rhi}: equals phase 1 for ${gens} generations`, bad < 0 && (dies || live > 0),
+    bad < 0 ? `live ${pop0} -> ${live}` : `generation ${bad}, ${why}`);
+}
+
+// (b) mutation share, genes and directions, from many births of one interior genome (no clamp can undo a step).
+for (const mu of [0.25, 1 / 16]) {
+  const mu32 = Math.round(mu * 2 ** 32), meta = {mu32, rlo: 1, rhi: 6, wlo: -2, whi: 2};
+  const G0 = {r: 3, b0: 10, b1: 25, s0: 8, s1: 30, w: 0}, N = 64, rand = prng(7);
+  let births = 0, mutated = 0, other = 0;const seen = {};
+  for (let rep = 0; rep < 24; rep++) {
+    const st = soup(N, {...meta, seed: 1000 + rep}, G0, 0.3, rand);st.gen = rep * 37;
+    const nx = step(st);
+    for (let p = 0; p < N * N; p++) if (!st.alive[p] && nx.alive[p]) {
+      births++;
+      const g = unpack(...nx.genome.subarray(4 * p, 4 * p + 4));
+      if (same(g, G0)) continue;
+      mutated++;
+      // which gene moved: r first (a change of r may clamp limits), else the one gene that differs
+      const diff = g.r !== G0.r ? ['r'] : ['b0', 'b1', 's0', 's1', 'w'].filter(k => g[k] !== G0[k]);
+      if (diff.length !== 1) {other++;continue}
+      const k = diff[0], dv = g[k] - G0[k], stepv = k === 'r' || k === 'w' ? 1 : Math.max(1, Math.floor(M(G0.r) / 32));
+      if (Math.abs(dv) !== stepv) {other++;continue}
+      seen[k + (dv > 0 ? '+' : '-')] = (seen[k + (dv > 0 ? '+' : '-')] || 0) + 1;
+    }
+  }
+  const share = mutated / births, sd = Math.sqrt(mu * (1 - mu) / births);
+  report(`(b) mutated share at mu ${mu.toFixed(4)} over ${births} births`, Math.abs(share - mu) < 5 * sd, `${share.toFixed(4)} (expected ${mu.toFixed(4)} ± ${(5 * sd).toFixed(4)})`);
+  const keys = ['r', 'b0', 'b1', 's0', 's1', 'w'].flatMap(k => [k + '+', k + '-']), exp = mutated / 12;
+  const even = keys.every(k => seen[k] && Math.abs(seen[k] - exp) < 5 * Math.sqrt(exp));
+  report(`(b) all six genes in both directions, about evenly, one notch each`, other === 0 && even, keys.map(k => `${k} ${seen[k] || 0}`).join(', ') + (other ? `; ${other} unexplained` : ''));
+}
+// (b) clamps: genomes on the edges of every range, mutation on almost every birth.
+for (const [G0, meta] of [
+  [{r: 5, b0: 1, b1: 120, s0: 0, s1: 120, w: 1}, {rlo: 2, rhi: 5, wlo: -1, whi: 1}],
+  [{r: 2, b0: 1, b1: 24, s0: 0, s1: 24, w: -2}, {rlo: 2, rhi: 4, wlo: -2, whi: 0}],
+  [{r: 10, b0: 1, b1: 440, s0: 0, s1: 440, w: 2}, {rlo: 9, rhi: 10, wlo: 2, whi: 2}],
+  [{r: 1, b0: 1, b1: 8, s0: 0, s1: 8, w: 0}, {rlo: 1, rhi: 1, wlo: 0, whi: 0}],
+]) {
+  const N = 48, rand = prng(G0.r);let births = 0, badg = null;const kinds = new Set();
+  for (let rep = 0; rep < 6; rep++) {
+    let st = soup(N, {...meta, mu32: 0xffffffff, seed: 77 + rep}, G0, 0.2, rand);
+    for (let t = 0; t < 3; t++) {
+      const nx = step(st);
+      for (let p = 0; p < N * N; p++) if (!st.alive[p] && nx.alive[p]) {
+        births++;
+        const g = unpack(...nx.genome.subarray(4 * p, 4 * p + 4));kinds.add(fmt(g));
+        const m = M(g.r);
+        if (!(g.r >= meta.rlo && g.r <= meta.rhi && g.b0 >= 1 && [g.b0, g.b1, g.s0, g.s1].every(v => v >= 0 && v <= m) && g.w >= meta.wlo && g.w <= meta.whi)) badg = g;
+      }
+      st = nx;
+    }
+  }
+  report(`(b) clamps from ${fmt(G0)} r ${meta.rlo}..${meta.rhi} w ${meta.wlo}..${meta.whi}`, !badg && births > 1000, badg ? `out of range: ${fmt(badg)}` : `${births} births, ${kinds.size} genomes, all within range`);
+}
+// (b) the clamp of the limits uses the new r: from r 5 with b1 = s1 = 120, a step of r down must give b1 = s1 = 80.
+{
+  const G0 = {r: 5, b0: 1, b1: 120, s0: 0, s1: 120, w: 0}, meta = {mu32: 0xffffffff, rlo: 1, rhi: 5, wlo: 0, whi: 0, seed: 5};
+  const st = soup(48, meta, G0, 0.2, prng(3)), nx = step(st);let down = 0, ok = true;
+  for (let p = 0; p < 48 * 48; p++) if (!st.alive[p] && nx.alive[p]) {
+    const g = unpack(...nx.genome.subarray(4 * p, 4 * p + 4));
+    if (g.r === 4) {down++;if (g.b1 !== 80 || g.s1 !== 80 || g.b0 !== 1 || g.s0 !== 0) ok = false}
+  }
+  report('(b) limits clamp to M(new r) after r steps down', ok && down > 0, `${down} newborns at r 4, all with B1..80, S0..80`);
+}
+
+// (c) kin weight: live A at (5,5) with one A and one B neighbour; c2 = 2 + A.w. B's own w must not matter.
+{
+  const rows = [];let ok = true;
+  for (const [s, wins] of [[0, -2], [1, 0], [2, 2]]) for (const wA of [-2, 0, 2]) for (const wB of [-2, 0, 2]) {
+    const st = world(16, {rhi: 1});
+    const A = {r: 1, b0: 8, b1: 8, s0: s, s1: s, w: wA}, B = {r: 1, b0: 8, b1: 8, s0: 0, s1: 8, w: wB};
+    set(st, 5, 5, A);set(st, 6, 5, A);set(st, 5, 6, B);
+    const lives = !!step(st).alive[5 * 16 + 5], want = wA === wins;
+    if (lives !== want) ok = false;
+    if (wB === 0) rows.push(`S${s}..${s} w ${wA}: ${lives ? 'lives' : 'dies'}`);
+  }
+  report('(c) kin weight decides survival (c2 = 2 + w, survive iff 2·s0 <= c2 <= 2·s1)', ok, rows.join('; '));
+}
+// (c) kin weight in birth: empty p, one candidate parent P (r 2, distance 1) and a foreign F (r 1, distance 2: not a candidate, but within P's r). c2 = 2 + P.w.
+{
+  let ok = true;const rows = [];
+  for (const wP of [-2, -1, 0, 1, 2]) {
+    const st = world(16, {rhi: 2});
+    const P = {r: 2, b0: 1, b1: 1, s0: 0, s1: 24, w: wP}, F = {r: 1, b0: 1, b1: 8, s0: 0, s1: 8, w: 2};
+    set(st, 7, 8, P);set(st, 10, 8, F);
+    const g = get(step(st), 8, 8), want = 2 * 1 <= 2 + wP && 2 + wP <= 2 * 1;
+    if (!!g !== want || (g && !same(g, P))) ok = false;
+    rows.push(`w ${wP}: ${g ? 'born' : 'empty'}`);
+  }
+  report('(c) kin weight decides birth under the parent genome (born iff 2·b0 <= 2 + w <= 2·b1)', ok, rows.join('; '));
+}
+// (c) candidate rule: a live cell at distance d is a candidate only if its own r >= d; non-candidates still count.
+{
+  const A = {r: 1, b0: 1, b1: 8, s0: 0, s1: 8, w: 2}, B0 = {r: 2, b0: 1, b1: 1, s0: 0, s1: 24, w: 0}, B2 = {...B0, w: 2};
+  const res = [];let ok = true;
+  for (let seed = 0; seed < 40; seed++) {
+    const s1 = world(16, {rhi: 2, seed});set(s1, 10, 8, A);                    // A at distance 2, r 1
+    const s2 = world(16, {rhi: 2, seed});set(s2, 10, 8, B0);                   // B at distance 2, r 2
+    const s3 = world(16, {rhi: 2, seed});set(s3, 10, 8, B0);set(s3, 8, 10, A); // both: only B is a candidate, A counts 0
+    const s4 = world(16, {rhi: 2, seed});set(s4, 10, 8, B2);set(s4, 8, 10, A); // as s3 with B.w 2: A counts 2, c2 4 > 2
+    const g1 = get(step(s1), 8, 8), g2 = get(step(s2), 8, 8), g3 = get(step(s3), 8, 8), g4 = get(step(s4), 8, 8);
+    if (g1 || !same(g2, B0) || !same(g3, B0) || g4) ok = false;
+    if (seed === 0) res.push(`A(r1) alone at d2: ${g1 ? 'born' : 'empty'}`, `B(r2) alone at d2: ${g2 ? fmt(g2) : 'empty'}`, `A+B: ${g3 ? fmt(g3) : 'empty'}`, `A+B with B.w 2: ${g4 ? 'born' : 'empty'}`);
+  }
+  report('(c) candidates are the cells whose own neighbourhood holds p (40 seeds)', ok, res.join('; '));
+}
+// (c) reservoir: with k candidates each is picked about 1/k of the time; with one it is always picked.
+for (const k of [1, 2, 3, 5, 8]) {
+  const offs = [[-1, 0], [1, 0], [0, 1], [0, -1], [-1, -1], [1, 1], [-1, 1], [1, -1]].slice(0, k);
+  const gs = offs.map((_, i) => ({r: 1, b0: k, b1: k, s0: i, s1: 8, w: 2}));   // c2 = 2k under any parent; distinct by s0
+  const cnt = new Array(k).fill(0), T = 4000;let none = 0;
+  for (let t = 0; t < T; t++) {
+    const st = world(16, {rhi: 1, seed: 31337}, t);
+    offs.forEach(([i, j], n) => set(st, 8 + i, 8 + j, gs[n]));
+    const g = get(step(st), 8, 8);
+    if (!g) none++;else cnt[g.s0]++;
+  }
+  const exp = T / k, ok = none === 0 && cnt.every(c => (k === 1 ? c === T : Math.abs(c - exp) < 5 * Math.sqrt(exp * (1 - 1 / k))));
+  report(`(c) reservoir with ${k} candidate${k > 1 ? 's' : ''} over ${T} generations`, ok, `picks ${cnt.join(' ')}${none ? `, ${none} not born` : ''}`);
+}
+
+// (d) determinism: same state and seed -> same result; another seed or generation -> another result.
+{
+  const N = 64, rand = prng(11), meta = {mu32: 2 ** 30, rlo: 1, rhi: 6, wlo: -2, whi: 2, seed: 4242};
+  const st = world(N, meta);const gA = {r: 2, b0: 4, b1: 9, s0: 3, s1: 12, w: -1}, gB = {r: 3, b0: 8, b1: 20, s0: 6, s1: 26, w: 1};
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (rand() < 0.3) set(st, x, y, x < N / 2 ? gA : gB);
+  const run = (s, n) => {for (let i = 0; i < n; i++) s = step(s);return s};
+  const key = s => Buffer.from(s.alive).toString('hex') + Buffer.from(s.genome.buffer).toString('hex');
+  const a = run(st, 10), b = run(st, 10), c = run({...st, meta: {...meta, seed: 4243}}, 10), d = run({...st, gen: 1}, 10);
+  report('(d) same state and seed give the same 10 generations', key(a) === key(b));
+  report('(d) another seed gives another result', key(a) !== key(c));
+  report('(d) another start generation gives another result', key(a) !== key(d));
+  const k0 = key(st);run(st, 3);
+  report('(d) step leaves its input unchanged', key(st) === k0 && st.gen === 0);
+}
+
+console.log(fails ? `${fails} test(s) failed` : 'all tests passed');
+process.exit(fails ? 1 : 0);

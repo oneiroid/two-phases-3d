@@ -6,6 +6,11 @@
 //   put:<name>,<x>,<y>  place a pattern centred on a cell (glider, r-pentomino, bosco: Bosco's rule period-166 oscillator)
 //   run:<gens>          step, printing the census every 2000 generations
 //   check:<gens>        step one at a time on the GPU and on a CPU reference from the same cells; print the first generation that differs
+//   meta:<json>         __evo.setMeta(json), e.g. meta:{"seed":7,"mu32":42949673,"rlo":1,"rhi":10,"wlo":-2,"whi":2}
+//   world:<json>        __evo.seedWorld(json): start a phase 2 world (options as the page defines them)
+//   check2:<gens>       phase 2: from __evo.state(), step the GPU and the CPU reference (tools/evo-ref.mjs) one generation at a time and compare
+//                       alive and genome on every cell; on the first difference print the generation, the cell, both values and how the
+//                       reference decided that cell. With one genome and mu32 0 it also compares with the phase 1 rule.
 //   period:<max>        step one at a time until the grid repeats the current one; print the period
 //   bench:<gens>        time the steps (ms per generation)
 //   cam:<x>,<y>,<zoom>  centre the view on a cell, at zoom CSS pixels per cell
@@ -17,10 +22,11 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {join, extname, dirname, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {step as refStep, stepPlain, unpack, fmt} from './evo-ref.mjs';
 
 const {chromium} = createRequire(import.meta.url)('playwright');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css'};
+const types = {'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css'};
 const server = createServer(async (req, res) => {
   try {
     const p = join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
@@ -37,26 +43,6 @@ const PATTERNS = {
   'r-pentomino': ['.OO', 'OO.', '.O.'],
   bosco: rle('6bo$4b5o$2b5ob2o$b5o3b2o$b4o5bo$4o5b3o$b4o3b3o$b5ob4o$2b8o$3b7o$4b5o!'),   // LifeWiki, Bosco's rule
 };
-// One generation of the rule on the CPU: sliding window sums along rows, then along columns, on the torus.
-function cpuStep(g, N, {r, b0, b1, s0, s1}) {
-  const h = new Int32Array(N * N), out = new Uint8Array(N * N), w = v => (v % N + N) % N;
-  for (let y = 0; y < N; y++) {
-    const o = y * N;let s = 0;
-    for (let i = -r; i <= r; i++) s += g[o + w(i)];
-    for (let x = 0; x < N; x++) {h[o + x] = s;s += g[o + w(x + r + 1)] - g[o + w(x - r)]}
-  }
-  for (let x = 0; x < N; x++) {
-    let s = 0;
-    for (let j = -r; j <= r; j++) s += h[w(j) * N + x];
-    for (let y = 0; y < N; y++) {
-      const i = y * N + x, n = s - g[i];
-      out[i] = g[i] ? +(n >= s0 && n <= s1) : +(n >= b0 && n <= b1);
-      s += h[w(y + r + 1) * N + x] - h[w(y - r) * N + x];
-    }
-  }
-  return out;
-}
-
 let [out = 'evo', ...plan] = process.argv.slice(2);
 let n = 256;
 if (plan[0]?.startsWith('n:')) n = +plan.shift().slice(2);
@@ -73,6 +59,10 @@ console.log('renderer:', await page.evaluate(() => {const g = document.createEle
 await page.evaluate(() => window.__evo.pause(true));
 const census = () => page.evaluate(() => {const p = window.__evo;p.count();const s = p.stats();s.alive = +s.alive.toFixed(4);return s});
 const grid = () => page.evaluate(() => window.__evo.grid());
+const state = () => page.evaluate(() => {const s = window.__evo.state();return {...s, meta: {...s.meta}, alive: Array.from(s.alive), genome: Array.from(s.genome)}});
+// a decision trace with many candidates: keep the taken ones and the last three
+const trim = log => {const c = log.filter(l => l.startsWith('candidate'));return c.length <= 12 ? log : [`${c.length} candidates; taken ones and the last three:`, ...c.filter((l, i) => l.endsWith('taken') || i >= c.length - 3), ...log.filter(l => !l.startsWith('candidate'))]};
+const kinds = st => {const k = new Set();for (let p = 0; p < st.N * st.N; p++) if (st.alive[p]) k.add(Array.from(st.genome.slice(4 * p, 4 * p + 4)).join());return k};
 let fails = 0;
 for (const it of plan.length ? plan : ['run:2000', 'snap:start']) {
   const at = it.indexOf(':'), k = it.slice(0, at), v = it.slice(at + 1);
@@ -85,7 +75,7 @@ for (const it of plan.length ? plan : ['run:2000', 'snap:start']) {
     let g = Uint8Array.from(await grid()), bad = -1, diff = 0;
     const pop0 = g.reduce((a, c) => a + c, 0);
     for (let t = 1; t <= +v && bad < 0; t++) {
-      g = cpuStep(g, n, q);
+      g = stepPlain(g, n, q);
       await page.evaluate(() => window.__evo.step(1));
       const gpu = await grid();
       diff = gpu.reduce((d, c, i) => d + (c !== g[i]), 0);
@@ -94,6 +84,46 @@ for (const it of plan.length ? plan : ['run:2000', 'snap:start']) {
     if (bad >= 0) fails++;
     console.log(`check R${q.r},B${q.b0}..${q.b1},S${q.s0}..${q.s1}: ${bad < 0 ? `GPU and CPU agree on every cell for ${v} generations (live cells ${pop0} -> ${g.reduce((a, c) => a + c, 0)})` : `FAIL: ${diff} cells differ at generation ${bad}`}`);
   }
+  else if (k === 'check2') {
+    const s0 = await state(), N = s0.N, m = s0.meta;
+    let ref = {N, gen: s0.gen, meta: m, alive: Uint8Array.from(s0.alive), genome: Uint16Array.from(s0.genome)};
+    const k0 = kinds(ref), one = k0.size === 1 && !m.mu32 ? unpack(...[...k0][0].split(',').map(Number)) : null;
+    let plain = one ? Uint8Array.from(ref.alive) : null, bad = null, births = 0, muts = 0, plainOk = !!one;
+    const pop = st => st.alive.reduce((a, c) => a + c, 0), pop0 = pop(ref), t0 = Date.now();
+    console.log(`check2 n ${N} gen ${s0.gen} meta ${JSON.stringify(m)}: ${pop0} live, ${k0.size} genome${k0.size === 1 ? '' : 's'}${one ? ` (${fmt(one)}; also checked against phase 1)` : ''}`);
+    for (let t = 1; t <= +v && !bad; t++) {
+      const prev = ref;
+      ref = refStep(prev);births += ref.births;muts += ref.mutations;
+      await page.evaluate(() => window.__evo.step(1));
+      const g = await state();
+      if (g.gen !== ref.gen) {bad = {t, msg: `GPU reports gen ${g.gen}, reference ${ref.gen}`};break}
+      let first = -1, diff = 0;
+      for (let p = 0; p < N * N; p++) {
+        let d = g.alive[p] !== ref.alive[p];
+        for (let c = 0; c < 4 && !d; c++) d = g.genome[4 * p + c] !== ref.genome[4 * p + c];
+        if (d) {diff++;if (first < 0) first = p}
+      }
+      if (plain) {
+        plain = stepPlain(plain, N, one);
+        if (plainOk && plain.some((a, p) => a !== ref.alive[p])) {plainOk = false;console.log(`  reference differs from the phase 1 rule at generation ${ref.gen}`)}
+      }
+      if (first >= 0) {
+        const x = first % N, y = Math.floor(first / N), ch = st => Array.from(st.genome.slice(4 * first, 4 * first + 4));
+        const gg = ch(g), rg = ch(ref), was = prev.alive[first], tr = {x, y};
+        refStep(prev, tr);
+        bad = {t, msg: `${diff} cells differ at generation ${ref.gen} (step ${t}); first at cell (${x}, ${y}), index ${first}, alive before ${was}` +
+          `\n  GPU:       alive ${g.alive[first]}, genome [${gg}]${g.alive[first] ? ' ' + fmt(unpack(...gg)) : ''}` +
+          `\n  reference: alive ${ref.alive[first]}, genome [${rg}]${ref.alive[first] ? ' ' + fmt(unpack(...rg)) : ''}` +
+          (was ? `\n  before: genome [${ch(prev)}] ${fmt(unpack(...ch(prev)))}` : '') +
+          `\n  reference decision at generation ${prev.gen}:\n    ` + trim(tr.log || []).join('\n    ')};
+      }
+      if (t % 50 === 0 || t === +v) console.log(`  gen ${ref.gen}: ${pop(ref)} live, ${kinds(ref).size} genomes, ${births} births, ${muts} mutations so far, ${((Date.now() - t0) / t).toFixed(0)} ms per generation`);
+    }
+    if (bad || (one && !plainOk)) fails++;
+    console.log(bad ? `check2 FAIL: ${bad.msg}` : `check2: GPU and reference agree on alive and genome of every cell for ${v} generations (live ${pop0} -> ${pop(ref)}, ${kinds(ref).size} genomes, ${births} births, ${muts} mutations)${one ? (plainOk ? '; equal to phase 1 throughout' : '; but NOT equal to phase 1') : ''}`);
+  }
+  else if (k === 'meta') await page.evaluate(m => window.__evo.setMeta(m), JSON.parse(v));
+  else if (k === 'world') await page.evaluate(o => window.__evo.seedWorld(o), JSON.parse(v));
   else if (k === 'period') {
     const g0 = (await grid()).join('');let p = -1;
     for (let t = 1; t <= +v; t++) {await page.evaluate(() => window.__evo.step(1));if ((await grid()).join('') === g0) {p = t;break}}

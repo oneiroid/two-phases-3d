@@ -13,6 +13,7 @@
     "life": "node tools/life-shot.mjs",
     "life-ui": "node tools/life-ui.mjs",
     "evo": "node tools/evo-shot.mjs",
-    "evo-ui": "node tools/evo-ui.mjs"
+    "evo-ui": "node tools/evo-ui.mjs",
+    "evo-ref": "node tools/evo-ref-test.mjs"
   }
 }

@@ -1,0 +1,122 @@
+// CPU reference for Evo. No DOM, runs in Node.
+// step() follows evo/PLAN.md, section "Phase 2 rule, exact", written from that text alone (not from evo/evo.js),
+// so that comparing it with the GPU world cell for cell catches bugs on either side.
+// stepPlain() is the phase 1 rule (one rule, no genomes) used by `check:` in tools/evo-shot.mjs.
+
+// uint32 hash (PCG output function). All arithmetic wraps at 2^32.
+export function pcg(v) {
+  const s = (Math.imul(v, 747796405) + 2891336453) >>> 0;
+  const t = Math.imul((s >>> ((s >>> 28) + 4)) ^ s, 277803737) >>> 0;
+  return ((t >>> 22) ^ t) >>> 0;
+}
+// rnd(x, y, gen, k, salt) of the spec, with the seed meta-rule passed first.
+export const rnd = (seed, x, y, gen, k, salt) =>
+  pcg(x ^ pcg(y ^ pcg(gen ^ pcg(seed ^ pcg((Math.imul(k, 8) + salt) >>> 0)))));
+
+// Number of cells in the neighbourhood of radius r, the cell itself excluded.
+export const M = r => (2 * r + 1) ** 2 - 1;
+
+// Genome {r, b0, b1, s0, s1, w} <-> one RGBA16UI texel [X, Y, Z, W].
+export const pack = g => [g.b0 + 512 * g.r, g.b1 + 512 * (g.w + 2), g.s0, g.s1];
+export const unpack = (X, Y, Z, W) => ({r: Math.floor(X / 512), b0: X % 512, b1: Y % 512, s0: Z, s1: W, w: Math.floor(Y / 512) - 2});
+export const fmt = g => `R${g.r},B${g.b0}..${g.b1},S${g.s0}..${g.s1},W${g.w}`;
+
+const GENES = ['r', 'b0', 'b1', 's0', 's1', 'w'];
+
+// Mutation of a newborn genome g, given h = rnd(x, y, gen, 0, 2). Returns a new genome.
+export function mutate(g, h, {rlo, rhi, wlo, whi}) {
+  const n = {...g}, gene = GENES[h % 6], d = (h >>> 8) & 1 ? 1 : -1;
+  const step = gene === 'r' || gene === 'w' ? 1 : Math.max(1, Math.floor(M(g.r) / 32));
+  n[gene] += d * step;
+  const cl = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  n.r = cl(n.r, rlo, rhi);
+  const m = M(n.r);
+  for (const k of ['b0', 'b1', 's0', 's1']) n[k] = cl(n[k], 0, m);
+  n.b0 = Math.max(1, n.b0);
+  n.w = cl(n.w, wlo, whi);
+  return n;
+}
+
+// One generation. state = {N, gen, meta: {seed, mu32, rlo, rhi, wlo, whi}, alive: [N·N 0/1], genome: [4·N·N]}
+// (arrays or typed arrays, index y·N + x). Returns the next state with typed arrays and gen + 1,
+// plus counts of this step: births, mutations (newborns whose mutation draw fired, a no-op after clamping included).
+// With trace = {x, y}, fills trace.log with how that cell was decided.
+export function step(state, trace) {
+  const {N, gen, meta} = state, {seed, mu32, rhi} = meta;
+  const A = state.alive, GN = state.genome, NN = N * N;
+  // Species id per live cell: equal ids exactly when all four channels are equal.
+  const sp = new Int32Array(NN).fill(-1), ids = new Map(), G = [];
+  for (let i = 0; i < NN; i++) if (A[i]) {
+    const key = `${GN[4 * i]},${GN[4 * i + 1]},${GN[4 * i + 2]},${GN[4 * i + 3]}`;
+    let id = ids.get(key);
+    if (id === undefined) {id = G.length;ids.set(key, id);G.push(unpack(GN[4 * i], GN[4 * i + 1], GN[4 * i + 2], GN[4 * i + 3]))}
+    sp[i] = id;
+  }
+  const wrap = v => ((v % N) + N) % N;
+  // c2(p, G): twice the weighted count of live neighbours of p within G.r.
+  const c2 = (x, y, id) => {
+    const g = G[id];let c = 0;
+    for (let j = -g.r; j <= g.r; j++) {
+      const row = wrap(y + j) * N;
+      for (let i = -g.r; i <= g.r; i++) {
+        if (i === 0 && j === 0) continue;
+        const q = row + wrap(x + i);
+        if (A[q]) c += sp[q] === id ? 2 : g.w;
+      }
+    }
+    return c;
+  };
+  const alive = new Uint8Array(NN), genome = new Uint16Array(4 * NN);let births = 0, mutations = 0;
+  const put = (p, g) => {alive[p] = 1;genome.set(pack(g), 4 * p)};
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const p = y * N + x, tr = trace && trace.x === x && trace.y === y ? (trace.log = []) : null;
+    if (A[p]) {
+      const g = G[sp[p]], c = c2(x, y, sp[p]);
+      if (tr) tr.push(`live ${fmt(g)}, c2 ${c}, survives iff ${2 * g.s0} <= c2 <= ${2 * g.s1}`);
+      if (2 * g.s0 <= c && c <= 2 * g.s1) put(p, g);
+      continue;
+    }
+    let k = 0, parent = -1;
+    for (let j = -rhi; j <= rhi; j++) for (let i = -rhi; i <= rhi; i++) {
+      if (i === 0 && j === 0) continue;
+      const q = wrap(y + j) * N + wrap(x + i);
+      if (!A[q] || Math.max(Math.abs(i), Math.abs(j)) > G[sp[q]].r) continue;
+      k++;
+      const h = rnd(seed, x, y, gen, k, 0);
+      if (h % k === 0) parent = q;
+      if (tr) tr.push(`candidate ${k} at (${i},${j}) ${fmt(G[sp[q]])}, rnd ${h}${h % k === 0 ? ' taken' : ''}`);
+    }
+    if (parent < 0) continue;
+    const g = G[sp[parent]], c = c2(x, y, sp[parent]);
+    if (tr) tr.push(`empty, parent ${fmt(g)}, c2 ${c}, born iff ${2 * g.b0} <= c2 <= ${2 * g.b1}`);
+    if (!(2 * g.b0 <= c && c <= 2 * g.b1)) continue;
+    births++;
+    const u = rnd(seed, x, y, gen, 0, 1);
+    if (u < mu32) {
+      const h = rnd(seed, x, y, gen, 0, 2), m = mutate(g, h, meta);
+      if (tr) tr.push(`mutates: rnd1 ${u} < mu32 ${mu32}, h ${h}, gene ${GENES[h % 6]}, dir ${(h >>> 8) & 1 ? '+' : '-'} -> ${fmt(m)}`);
+      put(p, m);mutations++;
+    } else put(p, g);
+  }
+  return {N, gen: gen + 1, meta: {...meta}, alive, genome, births, mutations};
+}
+
+// Phase 1: one generation of one rule {r, b0, b1, s0, s1}, alive cells only (sliding window sums along rows, then columns, on the torus).
+export function stepPlain(g, N, {r, b0, b1, s0, s1}) {
+  const h = new Int32Array(N * N), out = new Uint8Array(N * N), w = v => (v % N + N) % N;
+  for (let y = 0; y < N; y++) {
+    const o = y * N;let s = 0;
+    for (let i = -r; i <= r; i++) s += g[o + w(i)];
+    for (let x = 0; x < N; x++) {h[o + x] = s;s += g[o + w(x + r + 1)] - g[o + w(x - r)]}
+  }
+  for (let x = 0; x < N; x++) {
+    let s = 0;
+    for (let j = -r; j <= r; j++) s += h[w(j) * N + x];
+    for (let y = 0; y < N; y++) {
+      const i = y * N + x, n = s - g[i];
+      out[i] = g[i] ? +(n >= s0 && n <= s1) : +(n >= b0 && n <= b1);
+      s += h[w(y + r + 1) * N + x] - h[w(y - r) * N + x];
+    }
+  }
+  return out;
+}
