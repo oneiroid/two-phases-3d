@@ -100,7 +100,7 @@ Everything in "Phase 2 rule, exact" holds, with one change to the weighted count
 ```
 d(G, H) = |G.r − H.r| + |G.w − H.w| + ceil(|G.b0 − H.b0| / st) + ceil(|G.b1 − H.b1| / st) + ceil(|G.s0 − H.s0| / st) + ceil(|G.s1 − H.s1| / st)
 ```
-It counts mutation notches as seen from `G` (one notch per mutation, so a newborn that mutated once is at distance 1 from its parent). It is not symmetric when the radii differ; only `G`'s view is ever used.
+It counts mutation notches as seen from `G`: a newborn that mutated once is at distance 1 from its parent, except when `r` stepped down and the limits clamped to the smaller `M(r)` (for example `R3,B10..25,S8..30` → `R2,B10..24,S8..24` is at distance 8). It is not symmetric when the radii differ; only `G`'s view is ever used.
 
 **Weighted count.** Live `q` adds `2` if `d(G, genome(q)) ≤ kin`, else `G.w`. With `kin = 0` this is `genome(q) = G`, the phase 2 rule.
 
@@ -118,6 +118,9 @@ Each phase or session appends what it did, what it measured and what it decided,
   - Go/no-go (`tools/evo-census.mjs`, 512², patches at density 0.5, 10 000 generations, seeds 1 to 3, both species at the same `w`): at `w = 0` they coexist on all three seeds, the minority at 2 to 4% of cells and never below 1.8% in the second half; the grid stays about 33% alive with 44% of cells changing every 500 generations. At `w` = −2, −1, 1 and 2 one species is gone on every seed (R3 wins at −2; at the others the winner depends on the seed). So coexistence exists but is narrow.
   - Mutation (μ = 1e-4, `rhi` 6, 20 000 generations): with `w` held at 0, mutants appear (up to 7 genomes) and never reach 0.1% of cells. With `w` allowed in −1..1 or −2..2, mutants with `w = 1` spread from about generation 500, and by generation 1 500 the grid is frozen at 77% alive (21 to 24 genomes, 28% of cells mutant, no cell changing). Cause: kin is exact identity, so a one-notch mutant counts its parent's kind as foreign. With `w ≤ 0` that isolates it; with `w > 0` it raises the counts of every mixed area, and mixed areas jam into a dense still life. Neither is evolution.
   - Decision: phase 2b, kin by similarity, below. It keeps phase 2 as the case `kin = 0`.
+- Phase 2b (`52b7af9` spec; `e8bbfca`, `f21d666`, `a70aca9` GPU; `641c796` reference). The two implementations agree on every cell at kin 0 to 3: four species with radii 1 to 10, w −2 to 2, up to 18 000 mutations and 695 genomes, 100², 160 generations; `npm run evo-ref` has 38 tests. kin 0 costs the same as phase 2; kin 2 costs 17 to 58% more per step.
+  - Go/no-go (default pair, μ = 1e-4, `rhi` 6, 20 000 generations; kin 1, 2, 3 × w −1..1 on seeds 1 to 3 and w 0..0 on seed 1, 12 runs): mutants now take hold everywhere (74 to 91% of cells, 45 to 70 genomes), so kin did what it was for. But every run fills to 86 to 96% alive, and 10 of 12 freeze (under 0.1% of cells change per 1 000 generations) by generation 3 000 to 9 000; the other two change 0.1 to 0.2%. The leading genomes are the permissive ones: easier birth (`B28`, `B25` from `B31`) and wider survival (`S..60` from `S..57`).
+  - Reading: selection now works, and it selects the rule that fills space. Nothing in the model makes a permissive rule costly, so evolution runs straight into the freeze. No kin or w setting changes that, so the go/no-go fails as phase 2b is defined. The next step is a counter-pressure, not a search over the current settings.
 
 ## Prior work
 
