@@ -94,14 +94,20 @@ NODE_PATH=$(npm root -g) npm run life-ui   # every control, through real mouse, 
 
 ## Evo
 
-`evo/` is a fourth piece, on the way to rules that evolve. [evo/PLAN.md](evo/PLAN.md) has the goal and the phases. Open `http://localhost:8080/evo/` after `npm run serve`.
+`evo/` is a fourth piece, on the way to rules that evolve. [evo/PLAN.md](evo/PLAN.md) has the goal, the phases and the exact update rule. Open `http://localhost:8080/evo/` after `npm run serve`.
 
-Phase 1 is done: Larger than Life with one rule for the whole grid. A cell counts the live cells in the square of radius `r` around it, without itself. An empty cell is born when the count is in the born range, and a live cell stays when it is in the stays range. `R1,B3..3,S2..3` is Life. The rule list holds named rules from Golly (Bosco, Majority, Majorly, Waffle, Globe, Bugsmovie). The address keeps the rule as `#R5,B34..45,S33..57`, and Golly's own strings such as `R5,C0,M1,S34..58,B34..45,NM` are read too. Controls are as in Life Rules.
+Phase 2: every live cell carries a genome, a Larger than Life rule plus a kin weight, written `R5,B31..45,S30..57,W0`. A cell counts the live cells in the square of radius `r` around it, without itself. A neighbour with another genome counts `w/2`, with `w` from −2 to 2: `W2` counts it in full, `W0` ignores it, `W-2` subtracts it. A live cell stays when its own count is in the stays range. An empty cell takes a random live cell whose square reaches it as parent. It is born when the count by the parent's genome is in the born range, and inherits that genome; with chance μ one gene moves one notch. With one genome and μ = 0 this is phase 1. A cell's colour is a fixed smooth function of its genome, so related genomes look alike.
+
+The world panel (top right) holds the species (radius, w, born, stays; the menu adds a named Golly rule, × removes one), μ, the radius and w ranges that bound mutation, how the grid starts (Voronoi patches or mixed cells, and the density) and the seed. Every change restarts from the seed. The address carries all of it, so a link replays the same run: `#sp=R5,B31..45,S30..57,W0;R3,B11..17,S8..18,W0&mu32=0&r=1..10&w=-2..2&start=patches,0.5&seed=1`. A phase 1 address with one rule (`#R5,B34..45,S33..57`, or a Golly string such as `R5,C0,M1,S34..58,B34..45,NM`) still loads. Keys: Space or P pause, `.` one generation, N new seed, B restart, C clear, R recentre.
+
+The default world, `R5,B31..45,S30..57,W0` against `R3,B11..17,S8..18,W0`, keeps both species: after 10 000 generations the first holds about 90% of the live cells and the second lives on in moving pockets ([phase2-compete.png](evo/notes/phase2-compete.png), generations 300, 3 000 and 10 000). With μ = 1e-4, new genomes appear and spread within a few hundred generations, but `W1` mutants then freeze the grid at about 77% alive by generation 1 000 ([phase2-mutation.png](evo/notes/phase2-mutation.png), generations 200, 450, 700 and 1 200).
 
 ```
-NODE_PATH=$(npm root -g) npm run evo -- out n:512 fill:none put:r-pentomino,256,256 run:1103   # must print pop 116
+NODE_PATH=$(npm root -g) npm run evo -- out n:512 rule:R1,B3..3,S2..3 fill:none put:r-pentomino,256,256 run:1103   # must print pop 116
 NODE_PATH=$(npm root -g) npm run evo -- out n:128 rule:R5,B34..45,S33..57 fill:none put:bosco,64,64 period:400   # must print period 166
-NODE_PATH=$(npm root -g) npm run evo -- out n:128 rule:R10,B123..170,S122..211 fill:.5 check:30   # GPU against a CPU reference, cell for cell
+NODE_PATH=$(npm root -g) npm run evo -- out n:128 rule:R10,B123..170,S122..211 fill:.5 check:30   # one rule: GPU against the phase 1 CPU step, cell for cell
+GPU=1 NODE_PATH=$(npm root -g) npm run evo -- out n:128 'meta:{"seed":6,"mu32":1073741824}' 'world:{"seed":6,"species":["R1,B3..3,S2..3,W0","R4,B9..30,S25..60,W0","R7,B75..110,S75..140,W0","R10,B150..250,S120..280,W0"],"density":0.35,"layout":"mixed"}' check2:200   # phase 2: GPU against tools/evo-ref.mjs, alive and genome of every cell
+NODE_PATH=$(npm root -g) npm run evo-ref   # the CPU reference's own test
 GPU=1 NODE_PATH=$(npm root -g) npm run evo -- out n:512 rule:R5,B34..45,S33..57 bench:2000   # speed on the real GPU
-NODE_PATH=$(npm root -g) npm run evo-ui   # the rule panel and keys
+NODE_PATH=$(npm root -g) npm run evo-ui   # the world panel, the address and the keys
 ```

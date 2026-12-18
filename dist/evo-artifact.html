@@ -41,16 +41,25 @@ html,body{height:100%;margin:0;background:var(--void);color:var(--ink);overflow:
 #tr summary span:first-child::after{content:" +"}
 #tr[open] summary span:first-child::after{content:" −"}
 #tr:not([open]){width:auto}
-#rname{color:var(--ink);letter-spacing:.04em;text-transform:none;font-weight:500;font-size:11px}
+#wname{color:var(--ink);letter-spacing:.04em;text-transform:none;font-weight:500;font-size:11px}
 #tr .row{display:flex;align-items:center;gap:6px;margin-top:7px}
 #tr .lab{width:44px;font-size:9px;letter-spacing:.08em}
 #tr .row span{font-size:9px}
 input[type=number]{font:500 11px/1 var(--mono);width:52px;box-sizing:border-box;color:var(--ink);background:rgba(5,7,10,.55);border:1px solid var(--line);border-radius:3px;padding:5px 4px;font-variant-numeric:tabular-nums}
-#of{margin-left:auto}
+#tr .scroll{max-height:calc(100vh - 130px);overflow-y:auto;margin-right:-6px;padding-right:6px}
+#tr .sp{padding:4px 0 7px;border-bottom:1px solid var(--line)}
+#tr .sw{width:9px;height:9px;border-radius:2px;flex:none;margin-right:-2px}
+#tr .lab.w{width:auto;margin-left:6px}
+#tr .of{margin-left:auto}
+#tr button.x{margin-left:auto;padding:4px 7px;font-size:12px}
+#tr .wide{width:96px}
+#tr input[type=range]{flex:1;width:auto}
+#muv{width:46px;text-align:right;color:var(--ink)}
+#tr .meta{margin-top:10px}
 #tr p{margin:8px 0 0;font-size:9px;line-height:1.65;letter-spacing:.02em}
 #tr p b{color:var(--ink);font-weight:500}
 select{font:500 10px/1 var(--mono);letter-spacing:.04em;color:var(--ink);background:rgba(5,7,10,.55);border:1px solid var(--line);border-radius:3px;padding:6px 5px;cursor:pointer;max-width:100%}
-#preset{width:100%;margin-top:8px}
+#add{width:100%;margin-top:8px}
 #bar{left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;justify-content:center;gap:8px 18px;padding:26px max(16px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));
   background:linear-gradient(0deg,rgba(5,7,10,.92) calc(100% - 26px),rgba(5,7,10,0))}
 .grp{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px}
@@ -79,7 +88,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 }
 @media (prefers-reduced-motion:reduce){#hint,#ev{transition:none}}
 </style>
-<canvas id="c" tabindex="0" aria-label="A Larger than Life cellular automaton on a wrapping grid"></canvas>
+<canvas id="c" tabindex="0" aria-label="Larger than Life cellular automaton with heritable rules on a wrapping grid"></canvas>
 <div id="tl" class="hud">
   <div class="name">Evo</div>
   <div class="phase"><span class="dot" id="dot"></span><span id="ph">soup</span></div>
@@ -89,78 +98,173 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
   <div id="ev">&nbsp;</div>
 </div>
 <details id="tr" class="hud">
-  <summary><span>rule</span><span id="rname">R1,B3..3,S2..3</span></summary>
-  <select id="preset" aria-label="Known rules"></select>
-  <div class="row"><label class="lab" for="rr">radius</label><input id="rr" type="number" min="1" max="10" step="1"><span id="of"></span></div>
-  <div class="row"><label class="lab" for="b0">born</label><input id="b0" type="number" min="1" step="1"><span>to</span><input id="b1" type="number" min="1" step="1" aria-label="born up to"></div>
-  <div class="row"><label class="lab" for="s0">stays</label><input id="s0" type="number" min="0" step="1"><span>to</span><input id="s1" type="number" min="0" step="1" aria-label="stays up to"></div>
-  <p>Count the live cells in the square of the given radius around a cell, without the cell itself. An empty cell is <b>born</b> when the count is in the first range. A live cell <b>stays</b> when it is in the second and dies otherwise.</p>
+  <summary><span>world</span><span id="wname">&nbsp;</span></summary>
+  <div class="scroll">
+  <div id="sp"></div>
+  <select id="add" aria-label="Add a species"></select>
+  <div class="row meta"><label class="lab" for="mu">μ</label><input id="mu" type="range" min="0" max="25" step="1" value="0"><span id="muv">0</span></div>
+  <div class="row"><label class="lab" for="rlo">radius</label><input id="rlo" type="number" min="1" max="10" step="1"><span>to</span><input id="rhi" type="number" min="1" max="10" step="1" aria-label="radius up to"></div>
+  <div class="row"><label class="lab" for="wlo">w</label><input id="wlo" type="number" min="-2" max="2" step="1"><span>to</span><input id="whi" type="number" min="-2" max="2" step="1" aria-label="w up to"></div>
+  <div class="row"><label class="lab" for="lay">start</label><select id="lay"><option value="patches">patches</option><option value="mixed">mixed</option></select><input id="dens" type="number" min="0" max="1" step="0.05" aria-label="start density"></div>
+  <div class="row"><label class="lab" for="seed">seed</label><input id="seed" class="wide" type="number" min="0" step="1"><button id="reseed" type="button" title="New seed (N)">reseed</button></div>
+  <p>A cell counts the live cells within its radius, without itself; one with another genome counts <b>w</b>/2. A live cell <b>stays</b> by its own genome. An empty cell takes a random live cell that reaches it as parent, is <b>born</b> by the parent's genome and inherits it; with chance <b>μ</b> one gene moves a notch. Radius and w ranges bound mutation.</p>
+  </div>
 </details>
 <div id="bar" class="hud">
   <div class="grp"><label for="spd">speed</label><input id="spd" type="range" min="0" max="9" step="1" value="6"><button id="pause" type="button" aria-pressed="false" title="Space">pause</button><button id="one" type="button" title="One generation (.)">step</button></div>
   <div class="grp">
-    <button id="soup" type="button" title="Fill with random cells (N)">soup</button>
+    <button id="restart" type="button" title="Start again from the seed (B)">restart</button>
     <button id="clear" type="button" title="Empty the grid (C)">clear</button>
   </div>
 </div>
-<div id="hint"><b>wheel</b> or <b>pinch</b> to zoom · <b>drag</b> to move · the rule is top right</div>
+<div id="hint"><b>wheel</b> or <b>pinch</b> to zoom · <b>drag</b> to move · the world is top right</div>
 <div id="fail" hidden>This needs WebGL 2, and it could not start in this browser.</div>
 <script>setTimeout(()=>{if(!window.__evo)document.getElementById('fail').hidden=false},6000);</script>
 <script type="module">
-// Evo, phase 1: Larger than Life on a wrapping grid, one rule for every cell (see PLAN.md for where this is going).
-// A cell counts the live cells in the (2r+1)² square around it, without itself. An empty cell is born when the count is in [b0, b1];
-// a live cell stays when it is in [s0, s1], and dies otherwise. r = 1, B3..3, S2..3 is Conway's Life.
-// Each cell also counts the generations it has held its state; that feeds the display and the census, never the rule.
-// The grid is one RG8 texture stepped in a fragment shader. No libraries.
+// Evo, phase 2: Larger than Life where every live cell carries its own rule (its genome), inherited at birth and mutated now and then.
+// The update rule is written out exactly in PLAN.md, section "Phase 2 rule, exact"; this file follows that text, and so does the CPU
+// reference in tools/evo-ref.mjs, so the two can be compared cell for cell. In short:
+//   a genome is (r, b0, b1, s0, s1, w). A cell counts the live cells in the (2r+1)² square around it, without itself; a neighbour with
+//   another genome counts w/2 instead of 1 (all counts are kept doubled, so they stay integers).
+//   A live cell stays by its own genome when the count is in [s0, s1]. An empty cell picks one of the live cells whose square reaches it,
+//   at random, and is born by that cell's genome when the count is in [b0, b1]; it inherits the genome, which mutates with chance μ.
+// With one genome and μ = 0 this is the phase 1 rule. State: an RG8 texture (alive, age) and an RGBA16UI texture (the genome, zero when dead),
+// stepped together in one fragment shader with two outputs. Age feeds the display and the census, never the rule. No libraries.
 
 const $ = id => document.getElementById(id);
 const canvas = $('c');
 const N = Math.max(64, Math.min(2048, +(new URLSearchParams(location.search).get('n') || 512) | 0));
-const RMAX = 10;
+const RMAX = 10, KMAX = (2 * RMAX + 1) ** 2 - 1;    // most candidates an empty cell can have
 const gl = canvas.getContext('webgl2', {antialias: false, alpha: false, powerPreference: 'high-performance'});
 if (!gl) {$('fail').hidden = false;throw new Error('WebGL 2 unavailable')}
 
 const VS = `#version 300 es
 void main(){gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1)*4. - 1., 0., 1.);}`;
 
-// A texel: r alive (0 or 1), g generations in the current state /255 (capped at 255).
+// Genome texel: X = b0 + 512·r, Y = b1 + 512·(w + 2), Z = s0, W = s1; (0, 0, 0, 0) is a dead cell, so X != 0 means alive.
+const GLSL_COMMON = `
+uint pcg(uint v){uint s = v*747796405u + 2891336453u, t = ((s >> ((s >> 28u) + 4u)) ^ s)*277803737u; return (t >> 22u) ^ t;}
+int wx(int x){return x < 0 ? x + N : x >= N ? x - N : x;}   // offsets are at most 10 < N, so one fold wraps the torus (cheaper than %)
+int M(int r){return (2*r + 1)*(2*r + 1) - 1;}`;
+
 const SIM = `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
-uniform sampler2D A;     // REPEAT wrap, so offsets past the edge wrap the grid
-uniform int R;           // radius
-uniform ivec4 lim;       // born from, born to, stays from, stays to
-uniform float inv;       // 1/N
-out vec4 o;
-void main(){
-  vec2 uv = gl_FragCoord.xy*inv;
-  vec2 c = texture(A, uv).rg;
-  float s = -c.r;
-  for(int j = -R; j <= R; j++){
-    vec2 row = uv + vec2(0., float(j)*inv);
-    for(int i = -R; i <= R; i++) s += texture(A, row + vec2(float(i)*inv, 0.)).r;
+precision highp usampler2D;
+uniform sampler2D A;      // r alive, g generations in the current state /255
+uniform usampler2D G;     // genome
+uniform int N;
+uniform int RS;           // scan radius for parents: rhi, or less when no genome on the grid reaches that far (same result)
+uniform ivec4 rng;        // rlo, rhi, wlo, whi
+uniform uint mu32;
+// T[k] = pcg(gen ^ pcg(seed ^ pcg(8k))) for k = 0..440, T[441] and T[442] the same with k = 0 and salts 1 and 2,
+// so that rnd(x, y, gen, k, salt) = pcg(x ^ pcg(y ^ T[...])). Filled on the CPU every generation.
+uniform uvec4 T[111];
+layout(location = 0) out vec4 o;
+layout(location = 1) out uvec4 og;
+${GLSL_COMMON}
+uint tab(uint k){return T[int(k >> 2u)][int(k & 3u)];}
+// Twice the weighted count over the square of radius g.r around p, the centre included (the caller takes it out):
+// 2 for a live cell with genome g, w for a live cell with any other genome.
+int count2(ivec2 p, uvec4 g){
+  int r = int(g.x >> 9u), w = int(g.y >> 9u) - 2, c = 0;
+  for(int j = -r; j <= r; j++){
+    int y = p.y + j; y += y < 0 ? N : y >= N ? -N : 0;
+    for(int i = -r; i <= r; i++){
+      uvec4 q = texelFetch(G, ivec2(wx(p.x + i), y), 0);
+      if(q.x != 0u) c += q == g ? 2 : w;
+    }
   }
-  int n = int(s + .5);
-  bool live = c.r > .5, next = live ? n >= lim.z && n <= lim.w : n >= lim.x && n <= lim.y;
-  o = vec4(next ? 1. : 0., next == live ? min(floor(c.g*255. + .5) + 1., 255.)/255. : 0., 0., 1.);
+  return c;
+}
+uvec4 mutate(uvec4 g, uint h){
+  int r = int(g.x >> 9u), b0 = int(g.x & 511u), b1 = int(g.y & 511u), w = int(g.y >> 9u) - 2, s0 = int(g.z), s1 = int(g.w);
+  int gene = int(h % 6u), d = ((h >> 8u) & 1u) == 1u ? 1 : -1, st = max(1, M(r)/32);
+  if(gene == 0) r += d; else if(gene == 1) b0 += d*st; else if(gene == 2) b1 += d*st;
+  else if(gene == 3) s0 += d*st; else if(gene == 4) s1 += d*st; else w += d;
+  r = clamp(r, rng.x, rng.y);
+  int m = M(r);
+  b0 = max(clamp(b0, 0, m), 1); b1 = clamp(b1, 0, m); s0 = clamp(s0, 0, m); s1 = clamp(s1, 0, m);
+  w = clamp(w, rng.z, rng.w);
+  return uvec4(uint(b0 + 512*r), uint(b1 + 512*(w + 2)), uint(s0), uint(s1));
+}
+void main(){
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  uvec2 u = uvec2(p);
+  uvec4 g = texelFetch(G, p, 0), ng = uvec4(0u);
+  float age = texelFetch(A, p, 0).g;
+  bool live = g.x != 0u, next = false;
+  if(live){
+    int c = count2(p, g) - 2;                          // without itself
+    next = c >= 2*int(g.z) && c <= 2*int(g.w);
+    if(next) ng = g;
+  } else {
+    // reservoir pick over the live cells whose own square reaches p, rows from the bottom, cells left to right
+    // While every candidate so far has the same genome, which of them holds the pick does not matter, so the draws start
+    // at the first candidate that differs; from there on every candidate draws, exactly as the rule says.
+    // And while every live cell in the square has one genome (uni), the candidates are exactly the live cells in that genome's
+    // own square, so its weighted count is 2k and needs no second pass.
+    uvec4 par = uvec4(0u), first = uvec4(0u), seen = uvec4(0u);
+    uint k = 0u;
+    bool mixed = false, uni = true;
+    for(int j = -RS; j <= RS; j++){
+      int y = p.y + j, aj = abs(j); y += y < 0 ? N : y >= N ? -N : 0;
+      for(int i = -RS; i <= RS; i++){
+        uvec4 q = texelFetch(G, ivec2(wx(p.x + i), y), 0);   // the centre is dead, so it is never a candidate
+        if(q.x == 0u) continue;
+        if(seen.x == 0u) seen = q; else if(q != seen) uni = false;
+        if(max(abs(i), aj) <= int(q.x >> 9u)){
+          k++;
+          if(k == 1u) par = first = q;
+          else if(mixed || q != first){
+            mixed = true;
+            if(pcg(u.x ^ pcg(u.y ^ tab(k))) % k == 0u) par = q;
+          }
+        }
+      }
+    }
+    if(k > 0u){
+      int c = uni && int(par.x >> 9u) <= RS ? 2*int(k) : count2(p, par);   // the centre is dead and adds nothing
+      next = c >= 2*int(par.x & 511u) && c <= 2*int(par.y & 511u);
+      if(next){
+        ng = par;
+        if(mu32 != 0u && pcg(u.x ^ pcg(u.y ^ tab(441u))) < mu32) ng = mutate(par, pcg(u.x ^ pcg(u.y ^ tab(442u))));
+      }
+    }
+  }
+  o = vec4(next ? 1. : 0., next == live ? min(floor(age*255. + .5) + 1., 255.)/255. : 0., 0., 1.);
+  og = ng;
 }`;
 
 const SHOW = `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
+precision highp usampler2D;
 uniform sampler2D A;
+uniform usampler2D G;
 uniform int N;
 uniform vec2 res, ctr;
 uniform float zoom;      // device pixels per cell
 out vec4 o;
-// A cell that has just been born flashes white, then cools as it ages; a dead one leaves a short trail.
+${GLSL_COMMON}
+// Colour of a genome, a fixed smooth function of it, so related genomes look alike (kept in step with gcol() in the script):
+// hue from the centre of the birth range, then the survival range, radius and w; survival width sets saturation, survival centre lightness.
+vec3 gcol(uvec4 g){
+  float r = float(g.x >> 9u), m = float(M(int(r))), w = float(int(g.y >> 9u) - 2);
+  float bc = .5*(float(g.x & 511u) + float(g.y & 511u))/m, sc = .5*(float(g.z) + float(g.w))/m, sw = (float(g.w) - float(g.z))/m;
+  vec3 c = .5 + .5*cos(6.2832*(4.*bc + 2.*sc + .06*r + .16*w + vec3(0., -.3333, .3333)));
+  c = mix(vec3(dot(c, vec3(.3, .55, .15))), c, .55 + .45*smoothstep(.04, .3, sw));
+  return c*(.7 + .4*smoothstep(.1, .7, sc));
+}
+// A newborn flashes toward white for a few generations; a cell darkens as it ages; a dead cell leaves a short grey trail.
 vec3 cell(ivec2 p){
-  vec2 c = texelFetch(A, (p % N + N) % N, 0).rg;
+  p = (p % N + N) % N;
+  vec2 c = texelFetch(A, p, 0).rg;
   float age = c.g*255.;
-  return c.r > .5 ? mix(vec3(1.), vec3(1., .82, .4), smoothstep(0., 4., age))*mix(1., .5, smoothstep(10., 160., age))
-                  : vec3(.25, .72, .65)*.3*exp(-age/9.);
+  if(c.r < .5) return vec3(.15, .16, .18)*exp(-age/9.);
+  return mix(gcol(texelFetch(G, p, 0))*mix(1., .55, smoothstep(10., 160., age)), vec3(1.), .4*(1. - smoothstep(0., 3., age)));
 }
 void main(){
   vec2 x = ctr + (gl_FragCoord.xy - .5*res)/zoom;
@@ -191,104 +295,215 @@ function prog(fs) {
   const u = {};
   for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) {
     const name = gl.getActiveUniform(p, i).name;
-    u[name] = gl.getUniformLocation(p, name);
+    u[name.replace('[0]', '')] = gl.getUniformLocation(p, name);
   }
   return {p, u};
 }
 const sim = prog(SIM), show = prog(SHOW);
 gl.bindVertexArray(gl.createVertexArray());
 gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-gl.activeTexture(gl.TEXTURE0);              // the only texture unit in use
-gl.useProgram(sim.p);gl.uniform1f(sim.u.inv, 1 / N);
-gl.useProgram(show.p);gl.uniform1i(show.u.N, N);
-function target() {
+for (const q of [sim, show]) {gl.useProgram(q.p);gl.uniform1i(q.u.N, N);gl.uniform1i(q.u.A, 0);gl.uniform1i(q.u.G, 1)}
+function tex(format) {
   const t = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, t);
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG8, N, N);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, format, N, N);
   for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
-  for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.REPEAT);
-  const fbo = gl.createFramebuffer();
+  return t;
+}
+function target() {
+  const t = tex(gl.RG8), g = tex(gl.RGBA16UI), fbo = gl.createFramebuffer();
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
-  return {t, fbo};
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, g, 0);
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+  return {t, g, fbo};
 }
 let src = target(), dst = target();
+function bindState() {
+  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D, src.g);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D, src.t);
+}
 
-// ---- rules ----
-// A rule is {r, b0, b1, s0, s1}. Text form: R5,B34..45,S33..57 (outer totalistic, the centre never counts).
-// Named rules from Golly's Larger than Life list, converted from M1 where needed; the number is the density of the starting soup.
+// ---- hash, as in PLAN.md: uint32 with wrap-around ----
+function pcg(v) {
+  const s = (Math.imul(v, 747796405) + 2891336453) >>> 0, t = Math.imul((s >>> ((s >>> 28) + 4)) ^ s, 277803737) >>> 0;
+  return ((t >>> 22) ^ t) >>> 0;
+}
+const rnd = (seed, x, y, gen, k, salt) => pcg(x ^ pcg(y ^ pcg(gen ^ pcg(seed ^ pcg((k * 8 + salt) >>> 0)))));
+
+// ---- genomes ----
+// A genome is {r, b0, b1, s0, s1, w}. Text form: R5,B34..45,S33..57,W-1 (outer totalistic, the centre never counts; W omitted means 2,
+// a neighbour of another genome counts in full). Named rules from Golly's Larger than Life list, converted from M1 where needed;
+// the number is the density of the starting soup.
 const PRESETS = [
   ['Life', 'R1,B3..3,S2..3', .35], ['Bosco', 'R5,B34..45,S33..57', .5], ['Majority', 'R4,B41..80,S40..80', .5],
   ['Majorly', 'R7,B113..225,S112..224', .5], ['Waffle', 'R7,B75..170,S99..199', .5], ['Globe', 'R8,B74..252,S163..223', .5],
   ['Bugsmovie', 'R10,B123..170,S122..211', .5],
 ];
 const size = r => (2 * r + 1) ** 2 - 1;
-const clampRule = ({r, b0, b1, s0, s1}) => {
-  r = Math.max(1, Math.min(RMAX, r | 0));
-  const m = size(r), c = (v, lo) => Math.max(lo, Math.min(m, v | 0));
-  return {r, b0: c(b0, 1), b1: c(b1, 1), s0: c(s0, 0), s1: c(s1, 0)};   // birth from nothing flashes the whole grid, so b0 >= 1
-};
-// Reads R5,B34..45,S33..57 and Golly's forms (R5,C0,M1,S34..58,B34..45,NM, or with '-' for '..'). M1 counts a live centre, so its survival limits drop by one.
+const lim = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(+v) || 0));
+// a valid genome (fits the packing); with meta, also inside the meta-rules' radius and w ranges
+function fit({r, b0, b1, s0, s1, w = 2}, m) {
+  r = lim(r, m ? m.rlo : 1, m ? m.rhi : RMAX);
+  const k = size(r);
+  return {r, b0: lim(b0, 1, k), b1: lim(b1, 0, k), s0: lim(s0, 0, k), s1: lim(s1, 0, k), w: lim(w, m ? m.wlo : -2, m ? m.whi : 2)};
+}
+// Reads R5,B34..45,S33..57,W-1 and Golly's forms (R5,C0,M1,S34..58,B34..45,NM, or with '-' for '..'). M1 counts a live centre, so its survival limits drop by one.
 function parseRule(t) {
-  const g = k => new RegExp(k + '(\\d+)(?:\\.\\.|-)(\\d+)', 'i').exec(t), r = /R(\d+)/i.exec(t), b = g('B'), s = g('S');
+  t = String(t);
+  const g = k => new RegExp(k + '(\\d+)(?:\\.\\.|-)(\\d+)', 'i').exec(t), r = /R(\d+)/i.exec(t), b = g('B'), s = g('S'), w = /(?:^|,)W(-?\d+)/i.exec(t);
   if (!r || !b || !s) return null;
   const m1 = /M1/i.test(t) ? 1 : 0;
-  return clampRule({r: +r[1], b0: +b[1], b1: +b[2], s0: s[1] - m1, s1: s[2] - m1});
+  return fit({r: +r[1], b0: +b[1], b1: +b[2], s0: s[1] - m1, s1: s[2] - m1, w: w ? +w[1] : 2});
 }
 const ruleText = q => `R${q.r},B${q.b0}..${q.b1},S${q.s0}..${q.s1}`;
-const RULES = PRESETS.map(p => ruleText(parseRule(p[1])));
-let rule = parseRule(PRESETS[0][1]);
-const presetIndex = () => RULES.indexOf(ruleText(rule));
-function setRule(q) {
-  if (!q) return showRule();
-  q = clampRule(q);
-  if (ruleText(q) === ruleText(rule)) return showRule();
-  rule = q;
-  showRule();stir();
+const gText = q => ruleText(q) + `,W${q.w}`;
+const pack = q => [q.b0 + 512 * q.r, q.b1 + 512 * (q.w + 2), q.s0, q.s1];
+const unpack = ([X, Y, Z, W]) => ({r: X >> 9, b0: X & 511, b1: Y & 511, s0: Z, s1: W, w: (Y >> 9) - 2});
+// the same colour as gcol() in the display shader, as a CSS colour
+function gcol(q) {
+  const m = size(q.r), bc = (q.b0 + q.b1) / 2 / m, sc = (q.s0 + q.s1) / 2 / m, sw = (q.s1 - q.s0) / m, ss = (a, b, x) => {const t = Math.max(0, Math.min(1, (x - a) / (b - a)));return t * t * (3 - 2 * t)};
+  const h = 4 * bc + 2 * sc + .06 * q.r + .16 * q.w;
+  let c = [0, -1 / 3, 1 / 3].map(o => .5 + .5 * Math.cos(2 * Math.PI * (h + o)));
+  const grey = .3 * c[0] + .55 * c[1] + .15 * c[2], k = .55 + .45 * ss(.04, .3, sw), v = .7 + .4 * ss(.1, .7, sc);
+  return `rgb(${c.map(x => Math.round(255 * Math.min(1, (grey + (x - grey) * k) * v))).join(',')})`;
 }
-const ins = {r: $('rr'), b0: $('b0'), b1: $('b1'), s0: $('s0'), s1: $('s1')};
-function showRule() {
-  const i = presetIndex();
-  $('rname').textContent = ruleText(rule) + (i >= 0 ? ' · ' + PRESETS[i][0] : '');
-  $('preset').value = i;
-  for (const k in ins) {ins[k].value = rule[k];if (k !== 'r') ins[k].max = size(rule.r)}
-  $('of').textContent = `of ${size(rule.r)}`;
-  try {history.replaceState(null, '', '#' + ruleText(rule))} catch {}
+
+// ---- meta-rules and the world's starting settings ----
+const meta = {seed: 1, mu32: 0, rlo: 1, rhi: RMAX, wlo: -2, whi: 2};
+const DEFAULT = ['R5,B31..45,S30..57,W0', 'R3,B11..17,S8..18,W0'];   // they coexist: the first holds about 90% of the grid, the second keeps moving pockets
+let species = DEFAULT.map(parseRule), start = {density: .5, layout: 'patches'};
+function setMeta(o = {}) {
+  if (o.seed !== undefined) meta.seed = (+o.seed >>> 0);
+  if (o.mu !== undefined) o.mu32 = Math.round(Math.max(0, Math.min(1, +o.mu)) * 2 ** 32);
+  if (o.mu32 !== undefined) meta.mu32 = Math.max(0, Math.min(2 ** 32 - 1, Math.round(+o.mu32) || 0));
+  if (o.rlo !== undefined) meta.rlo = lim(o.rlo, 1, RMAX);
+  if (o.rhi !== undefined) meta.rhi = lim(o.rhi, 1, RMAX);
+  if (meta.rlo > meta.rhi) o.rhi !== undefined ? meta.rlo = meta.rhi : meta.rhi = meta.rlo;
+  if (o.wlo !== undefined) meta.wlo = lim(o.wlo, -2, 2);
+  if (o.whi !== undefined) meta.whi = lim(o.whi, -2, 2);
+  if (meta.wlo > meta.whi) o.whi !== undefined ? meta.wlo = meta.whi : meta.whi = meta.wlo;
+  showWorld();
 }
 
 // ---- world ----
 let gen = 0, paused = false;
-// start: a density of random cells, or null for an empty grid
-function reset(start = .5) {
-  const d = new Uint8Array(N * N * 2);
-  for (let i = 0; i < d.length; i += 2) {d[i] = start !== null && Math.random() < start ? 255 : 0;d[i + 1] = 255}
-  gl.bindTexture(gl.TEXTURE_2D, src.t);
-  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N, gl.RG, gl.UNSIGNED_BYTE, d);
-  gen = 0;hist.length = 0;stir();
-}
-// Writes live cells given as rows of 'O' (live) and anything else (dead), top row first, centred on a cell. Used by the test tools.
-function put(wx, wy, rows) {
-  const h = rows.length, w = Math.max(...rows.map(r => r.length)), d = new Uint8Array(w * h * 2);
-  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-    const o = (j * w + i) * 2, on = rows[h - 1 - j][i] === 'O';       // texture rows run upward
-    d[o] = on ? 255 : 0;d[o + 1] = on ? 0 : 255;
+// Largest radius a genome on the grid can have. The parent scan only needs to reach that far, so it runs to min(rhi, rcap):
+// no cell further away can be a candidate, and the order of those that can is unchanged.
+let rcap = 1;
+// Writes a block of cells: alive (0/1 per cell) and genomes (4 per cell, ignored where dead). fresh: live cells start at age 0 (they flash).
+function upload(x0, y0, w, h, alive, genomes, fresh) {
+  const a = new Uint8Array(w * h * 2), g = new Uint16Array(w * h * 4);
+  for (let i = 0; i < w * h; i++) {
+    a[2 * i] = alive[i] ? 255 : 0;a[2 * i + 1] = alive[i] && fresh ? 0 : 255;
+    if (alive[i]) for (let c = 0; c < 4; c++) g[4 * i + c] = genomes[4 * i + c];
   }
-  gl.bindTexture(gl.TEXTURE_2D, src.t);
-  gl.texSubImage2D(gl.TEXTURE_2D, 0, Math.min(N - w, Math.max(0, Math.round(wx - w / 2))), Math.min(N - h, Math.max(0, Math.round(wy - h / 2))), w, h, gl.RG, gl.UNSIGNED_BYTE, d);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, src.t);gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, w, h, gl.RG, gl.UNSIGNED_BYTE, a);
+  gl.bindTexture(gl.TEXTURE_2D, src.g);gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, w, h, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, g);
   stir();
+}
+const genomeOf = q => Array.isArray(q) || ArrayBuffer.isView(q) ? fit(unpack(q)) : typeof q === 'string' ? parseRule(q) : q ? fit(q) : null;
+// Starts a world, deterministic from the seed: live cells where rnd(x, y, 0, 0, 3) < density·2³². 'patches' gives each species the
+// Voronoi regions of `points` seeded points (default three per species, dealt in turn); 'mixed' picks a species per cell with rnd(x, y, 0, 0, 4).
+// Salts 3 to 6 keep these draws apart from the update's (0 to 2). Sets the seed meta-rule; options left out keep their current values.
+function seedWorld(o = {}) {
+  if (o.seed !== undefined) meta.seed = +o.seed >>> 0;
+  if (o.species) {const s = o.species.map(genomeOf).filter(Boolean);if (s.length) species = s}
+  species = species.map(q => fit(q, meta));
+  if (o.density !== undefined) start.density = Math.max(0, Math.min(1, +o.density || 0));
+  if (o.layout === 'patches' || o.layout === 'mixed') start.layout = o.layout;
+  const S = species.length, seed = meta.seed, cut = Math.round(start.density * 2 ** 32), P = Math.max(S, o.points | 0 || 3 * S);
+  const packs = species.map(pack), px = [], py = [];
+  for (let m = 0; m < P; m++) {px.push(rnd(seed, m, 0, 0, 0, 5) % N);py.push(rnd(seed, m, 0, 0, 0, 6) % N)}
+  const alive = new Uint8Array(N * N), genomes = new Uint16Array(4 * N * N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x;
+    if (rnd(seed, x, y, 0, 0, 3) >= cut) continue;
+    let s = 0;
+    if (start.layout === 'mixed') s = rnd(seed, x, y, 0, 0, 4) % S;
+    else {
+      let best = Infinity;
+      for (let m = 0; m < P; m++) {
+        const dx = Math.min(Math.abs(x - px[m]), N - Math.abs(x - px[m])), dy = Math.min(Math.abs(y - py[m]), N - Math.abs(y - py[m])), d = dx * dx + dy * dy;
+        if (d < best) {best = d;s = m % S}
+      }
+    }
+    alive[i] = 1;genomes.set(packs[s], 4 * i);
+  }
+  upload(0, 0, N, N, alive, genomes, false);
+  rcap = Math.max(...species.map(q => q.r));
+  gen = 0;hist.length = 0;
+  showWorld();
+}
+// start: a density of random cells (a new seed), or null for an empty grid
+function reset(d = start.density) {
+  if (d === null) {upload(0, 0, N, N, new Uint8Array(N * N), new Uint16Array(4 * N * N));gen = 0;hist.length = 0;rcap = 1;return}
+  seedWorld({seed: (Math.random() * 2 ** 32) >>> 0, density: d});
+}
+// Writes live cells given as rows of 'O' (live) and anything else (dead), top row first, centred on a cell, all with one genome
+// (rule text, {r, b0, b1, s0, s1, w}, or the four packed channels; default the first species). Used by the test tools.
+function put(wx, wy, rows, genome) {
+  const q = genomeOf(genome) || species[0], p = pack(q);
+  const h = rows.length, w = Math.max(...rows.map(r => r.length)), alive = new Uint8Array(w * h), genomes = new Uint16Array(4 * w * h);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const o = j * w + i;                 // texture rows run upward
+    alive[o] = rows[h - 1 - j][i] === 'O' ? 1 : 0;genomes.set(p, 4 * o);
+  }
+  upload(Math.min(N - w, Math.max(0, Math.round(wx - w / 2))), Math.min(N - h, Math.max(0, Math.round(wy - h / 2))), w, h, alive, genomes, true);
+  rcap = Math.max(rcap, q.r);
+}
+// Phase 1: one rule for every cell. Gives every live cell that genome and leaves the cells where they are.
+function setRule(q) {
+  if (!q) return showWorld();
+  q = fit(q, meta);
+  if (species.length === 1 && gText(q) === gText(species[0])) return showWorld();
+  species = [q];
+  count();
+  const genomes = new Uint16Array(4 * N * N), p = pack(q), alive = Uint8Array.from(px, v => v & 1);
+  for (let i = 0; i < N * N; i++) genomes.set(p, 4 * i);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, src.g);gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, genomes.map((v, i) => alive[i >> 2] ? v : 0));
+  rcap = q.r;stir();showWorld();
+}
+const inner = new Uint32Array(443), T = new Uint32Array(444);
+let innerSeed = -1;
+function table(g) {
+  if (innerSeed !== meta.seed) {
+    innerSeed = meta.seed;
+    for (let k = 0; k <= KMAX; k++) inner[k] = pcg((meta.seed ^ pcg(k * 8)) >>> 0);
+    inner[441] = pcg((meta.seed ^ pcg(1)) >>> 0);inner[442] = pcg((meta.seed ^ pcg(2)) >>> 0);
+  }
+  for (let k = 0; k < 443; k++) T[k] = pcg((g ^ inner[k]) >>> 0);
 }
 function step(n) {
   if (n <= 0) return;
+  if (meta.mu32) rcap = Math.max(rcap, meta.rhi);       // mutation can raise a radius up to rhi
   gl.useProgram(sim.p);
   gl.viewport(0, 0, N, N);
-  gl.uniform1i(sim.u.R, rule.r);gl.uniform4i(sim.u.lim, rule.b0, rule.b1, rule.s0, rule.s1);
+  gl.uniform1i(sim.u.RS, Math.min(meta.rhi, rcap));
+  gl.uniform4i(sim.u.rng, meta.rlo, meta.rhi, meta.wlo, meta.whi);
+  gl.uniform1ui(sim.u.mu32, meta.mu32);
   for (let i = 0; i < n; i++) {
+    table(gen >>> 0);gl.uniform4uiv(sim.u.T, T);
     gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
-    gl.bindTexture(gl.TEXTURE_2D, src.t);
+    bindState();
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     [src, dst] = [dst, src];
+    gen++;
   }
-  gen += n;
+}
+const gbuf = new Uint32Array(4 * N * N);
+function readGenomes() {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, src.fbo);
+  gl.readBuffer(gl.COLOR_ATTACHMENT1);
+  gl.readPixels(0, 0, N, N, gl.RGBA_INTEGER, gl.UNSIGNED_INT, gbuf);
+  gl.readBuffer(gl.COLOR_ATTACHMENT0);
+  return gbuf;
+}
+function state() {
+  count();readGenomes();
+  return {N, gen, meta: {...meta}, alive: Array.from(px, v => v & 1), genome: Array.from(gbuf)};
 }
 
 // ---- camera: centre in cells, zoom in device pixels per cell. The grid wraps, so any view is full. ----
@@ -313,7 +528,7 @@ function draw() {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.viewport(0, 0, W, H);
   gl.useProgram(show.p);
-  gl.bindTexture(gl.TEXTURE_2D, src.t);
+  bindState();
   gl.uniform2f(show.u.res, W, H);gl.uniform2f(show.u.ctr, cx, cy);gl.uniform1f(show.u.zoom, zoom);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
@@ -365,6 +580,69 @@ function hud() {
   }
 }
 
+// ---- the world panel and the address ----
+// μ slider: 0, then 1e-7 to 1e-1 in quarter decades
+const MU_STEPS = 25, muAt = i => i ? 10 ** (-7 + (i - 1) / 4) : 0;
+const muNow = () => meta.mu32 / 2 ** 32;
+function muText(m) {
+  if (!m) return '0';
+  const e = Math.floor(Math.log10(m) + 1e-9), f = m / 10 ** e;
+  return (Math.abs(f - Math.round(f)) < .05 ? Math.round(f) : f.toFixed(1)) + 'e' + e;
+}
+const nameOf = q => (PRESETS.find(p => p[1] === ruleText(q)) || [])[0];
+const FIELDS = [['r', 'radius'], ['w', 'w'], ['b0', 'born'], ['b1', 'to'], ['s0', 'stays'], ['s1', 'to']];
+function speciesRows() {
+  const box = $('sp');box.textContent = '';
+  species.forEach((q, n) => {
+    const d = document.createElement('div');d.className = 'sp';
+    const inp = (k, lab, min, max) => `<input id="sp${n}-${k}" type="number" step="1" min="${min}" max="${max}" value="${q[k]}" aria-label="species ${n + 1} ${lab}">`;
+    const m = size(q.r);
+    d.innerHTML = `<div class="row"><span class="sw" style="background:${gcol(q)}"></span><label class="lab" for="sp${n}-r">radius</label>${inp('r', 'radius', meta.rlo, meta.rhi)}`
+      + `<label class="lab w" for="sp${n}-w">w</label>${inp('w', 'kin weight', meta.wlo, meta.whi)}`
+      + (species.length > 1 ? `<button type="button" class="x" id="sp${n}-x" aria-label="Remove species ${n + 1}" title="Remove">×</button>` : '') + '</div>'
+      + `<div class="row"><label class="lab" for="sp${n}-b0">born</label>${inp('b0', 'born from', 1, m)}<span>to</span>${inp('b1', 'born up to', 0, m)}</div>`
+      + `<div class="row"><label class="lab" for="sp${n}-s0">stays</label>${inp('s0', 'stays from', 0, m)}<span>to</span>${inp('s1', 'stays up to', 0, m)}<span class="of">of ${m}</span></div>`;
+    box.append(d);
+    for (const [k] of FIELDS) $(`sp${n}-${k}`).onchange = e => {species[n] = fit({...species[n], [k]: +e.target.value}, meta);seedWorld()};
+    if (species.length > 1) $(`sp${n}-x`).onclick = () => {species.splice(n, 1);seedWorld()};
+  });
+  $('add').disabled = species.length >= 6;
+}
+function address() {
+  return `sp=${species.map(gText).join(';')}&mu32=${meta.mu32}&r=${meta.rlo}..${meta.rhi}&w=${meta.wlo}..${meta.whi}&start=${start.layout},${start.density}&seed=${meta.seed}`;
+}
+function readAddress(h) {
+  h = decodeURIComponent(h.replace(/^#/, ''));
+  if (!h.includes('=')) {const q = parseRule(h);if (q) species = [q];return}     // a phase 1 address: one rule
+  const a = Object.fromEntries(h.split('&').map(kv => {const i = kv.indexOf('=');return [kv.slice(0, i), kv.slice(i + 1)]}));
+  const two = (t, lo, hi) => {const m = /(-?\d+)\.\.(-?\d+)/.exec(t || '');return m ? {[lo]: +m[1], [hi]: +m[2]} : {}};
+  setMeta({...two(a.r, 'rlo', 'rhi'), ...two(a.w, 'wlo', 'whi'), ...(a.mu32 ? {mu32: +a.mu32} : {}), ...(a.seed ? {seed: +a.seed} : {})});
+  const sp = (a.sp || '').split(';').map(parseRule).filter(Boolean);
+  if (sp.length) species = sp;
+  const [lay, d] = (a.start || '').split(',');
+  if (lay) start.layout = lay === 'mixed' ? 'mixed' : 'patches';
+  if (d !== undefined && isFinite(+d)) start.density = Math.max(0, Math.min(1, +d));
+  return !!a.seed;
+}
+let shown = '';
+function showWorld() {
+  const one = species.length === 1, nm = one && nameOf(species[0]);
+  $('wname').textContent = (one ? (species[0].w === 2 ? ruleText(species[0]) : gText(species[0])) + (nm ? ' · ' + nm : '') : `${species.length} species`) + (meta.mu32 ? ' · μ ' + muText(muNow()) : '');
+  const key = address() + '|' + JSON.stringify(meta);
+  if (key !== shown) {
+    shown = key;
+    const f = document.activeElement?.id;
+    speciesRows();
+    if (f?.startsWith('sp') && $(f)) $(f).focus();          // rebuilt rows keep keyboard focus
+    const m = muNow();
+    $('mu').value = m ? Math.max(1, Math.min(MU_STEPS, Math.round(4 * (Math.log10(m) + 7)) + 1)) : 0;
+    $('muv').textContent = muText(m);
+    for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'seed']) $(k).value = meta[k];
+    $('lay').value = start.layout;$('dens').value = start.density;
+    try {history.replaceState(null, '', '#' + address())} catch {}
+  }
+}
+
 // ---- controls ----
 function setPaused(v) {paused = v;$('pause').setAttribute('aria-pressed', v);$('pause').textContent = v ? 'play' : 'pause'}
 $('pause').onclick = () => setPaused(!paused);
@@ -373,16 +651,25 @@ $('one').onclick = one;
 const SPEEDS = [1, 2, 4, 8, 15, 30, 60, 120, 240, 480];       // generations per second
 let rate = SPEEDS[+$('spd').value];
 $('spd').oninput = e => {rate = SPEEDS[+e.target.value]};
-const startOf = () => (PRESETS[presetIndex()] || [])[2] ?? .5;
-const soup = () => {reset(startOf());say('new soup')};
-$('soup').onclick = soup;
+const restart = () => {seedWorld();say('restarted from seed ' + meta.seed)};
+$('restart').onclick = restart;
+const reseed = () => {seedWorld({seed: (Math.random() * 2 ** 32) >>> 0});say('seed ' + meta.seed)};
+$('reseed').onclick = reseed;
 const clear = () => {reset(null);say('cleared')};
 $('clear').onclick = clear;
-// the rule panel
-PRESETS.forEach((p, i) => $('preset').add(new Option(p[0], i)));
-$('preset').add(new Option('unnamed rule', -1));
-$('preset').onchange = e => {const p = PRESETS[+e.target.value];if (!p) return showRule();setRule(parseRule(p[1]));reset(p[2]);say(p[0])};
-for (const k in ins) ins[k].onchange = () => setRule({...rule, [k]: +ins[k].value});
+$('add').add(new Option('add species…', ''));
+PRESETS.forEach((p, i) => $('add').add(new Option(p[0], i)));
+$('add').onchange = e => {
+  const p = PRESETS[+e.target.value];e.target.value = '';
+  if (!p || species.length >= 6) return;
+  species.push(fit({...parseRule(p[1]), w: species[0]?.w ?? 2}, meta));seedWorld();say('added ' + p[0]);
+};
+$('mu').oninput = e => {$('muv').textContent = muText(muAt(+e.target.value))};
+$('mu').onchange = e => {setMeta({mu: muAt(+e.target.value)});seedWorld()};
+for (const k of ['rlo', 'rhi', 'wlo', 'whi']) $(k).onchange = e => {setMeta({[k]: +e.target.value});seedWorld()};
+$('seed').onchange = e => seedWorld({seed: +e.target.value});
+$('lay').onchange = e => seedWorld({layout: e.target.value});
+$('dens').onchange = e => seedWorld({density: +e.target.value});
 $('tr').open = innerWidth > 640;
 
 // One pointer pans; two pan by their midpoint and zoom by their spread.
@@ -409,7 +696,7 @@ addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (k === ' ') {if (e.target.tagName === 'BUTTON' || e.target.tagName === 'SUMMARY') return;setPaused(!paused);e.preventDefault()}
   else if (k === 'p') setPaused(!paused); else if (k === '.') one();
-  else if (k === 'n') soup(); else if (k === 'c') clear();
+  else if (k === 'n') reseed(); else if (k === 'b') restart(); else if (k === 'c') clear();
   else if (k === 'r') {cx = cy = N / 2;zoom = home()}
 });
 
@@ -430,11 +717,11 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 resize();
-rule = parseRule(decodeURIComponent(location.hash)) || rule;
-showRule();
-reset(startOf());
+const seeded = location.hash.length > 1 && readAddress(location.hash);
+seedWorld(seeded ? {} : {seed: (Math.random() * 2 ** 32) >>> 0});
 setTimeout(hideHint, 16000);
-window.__evo = {N, step, count, reset, put, setRule: t => setRule(parseRule(t)), rule: () => ({...rule}),
+window.__evo = {N, step, count, reset, put, setMeta, seedWorld, state,
+  setRule: t => setRule(parseRule(t)), rule: () => ({...species[0]}), species: () => species.map(gText), meta: () => ({...meta}),
   grid: () => {count();return Array.from(px, v => v & 1)},        // alive cells, row by row from the bottom
   stats: () => ({gen, pop, alive: pop / (N * N), act, phase: phase()[0]}), pause: setPaused,
   cam: (x, y, z) => {cx = x;cy = y;zoom = zclamp(z * dpr)}, camera: () => ({cx, cy, zoom, zmin: zmin(), W, H, dpr})};
