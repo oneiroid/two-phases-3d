@@ -21,6 +21,7 @@ void main(){gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1)*4. - 1., 
 // Genome texel: X = b0 + 512·r, Y = b1 + 512·(w + 2), Z = s0, W = s1; (0, 0, 0, 0) is a dead cell, so X != 0 means alive.
 const GLSL_COMMON = `
 uint pcg(uint v){uint s = v*747796405u + 2891336453u, t = ((s >> ((s >> 28u) + 4u)) ^ s)*277803737u; return (t >> 22u) ^ t;}
+int wx(int x){return x < 0 ? x + N : x >= N ? x - N : x;}   // offsets are at most 10 < N, so one fold wraps the torus (cheaper than %)
 int M(int r){return (2*r + 1)*(2*r + 1) - 1;}`;
 
 const SIM = `#version 300 es
@@ -46,9 +47,9 @@ uint tab(uint k){return T[int(k >> 2u)][int(k & 3u)];}
 int count2(ivec2 p, uvec4 g){
   int r = int(g.x >> 9u), w = int(g.y >> 9u) - 2, c = 0;
   for(int j = -r; j <= r; j++){
-    int y = (p.y + j + N) % N;
+    int y = p.y + j; y += y < 0 ? N : y >= N ? -N : 0;
     for(int i = -r; i <= r; i++){
-      uvec4 q = texelFetch(G, ivec2((p.x + i + N) % N, y), 0);
+      uvec4 q = texelFetch(G, ivec2(wx(p.x + i), y), 0);
       if(q.x != 0u) c += q == g ? 2 : w;
     }
   }
@@ -77,20 +78,31 @@ void main(){
     if(next) ng = g;
   } else {
     // reservoir pick over the live cells whose own square reaches p, rows from the bottom, cells left to right
-    uvec4 par = uvec4(0u);
+    // While every candidate so far has the same genome, which of them holds the pick does not matter, so the draws start
+    // at the first candidate that differs; from there on every candidate draws, exactly as the rule says.
+    // And while every live cell in the square has one genome (uni), the candidates are exactly the live cells in that genome's
+    // own square, so its weighted count is 2k and needs no second pass.
+    uvec4 par = uvec4(0u), first = uvec4(0u), seen = uvec4(0u);
     uint k = 0u;
+    bool mixed = false, uni = true;
     for(int j = -RS; j <= RS; j++){
-      int y = (p.y + j + N) % N, aj = abs(j);
+      int y = p.y + j, aj = abs(j); y += y < 0 ? N : y >= N ? -N : 0;
       for(int i = -RS; i <= RS; i++){
-        uvec4 q = texelFetch(G, ivec2((p.x + i + N) % N, y), 0);   // the centre is dead, so it is never a candidate
-        if(q.x != 0u && max(abs(i), aj) <= int(q.x >> 9u)){
+        uvec4 q = texelFetch(G, ivec2(wx(p.x + i), y), 0);   // the centre is dead, so it is never a candidate
+        if(q.x == 0u) continue;
+        if(seen.x == 0u) seen = q; else if(q != seen) uni = false;
+        if(max(abs(i), aj) <= int(q.x >> 9u)){
           k++;
-          if(k == 1u || pcg(u.x ^ pcg(u.y ^ tab(k))) % k == 0u) par = q;
+          if(k == 1u) par = first = q;
+          else if(mixed || q != first){
+            mixed = true;
+            if(pcg(u.x ^ pcg(u.y ^ tab(k))) % k == 0u) par = q;
+          }
         }
       }
     }
     if(k > 0u){
-      int c = count2(p, par);                          // the centre is dead and adds nothing
+      int c = uni && int(par.x >> 9u) <= RS ? 2*int(k) : count2(p, par);   // the centre is dead and adds nothing
       next = c >= 2*int(par.x & 511u) && c <= 2*int(par.y & 511u);
       if(next){
         ng = par;
@@ -119,17 +131,17 @@ ${GLSL_COMMON}
 vec3 gcol(uvec4 g){
   float r = float(g.x >> 9u), m = float(M(int(r))), w = float(int(g.y >> 9u) - 2);
   float bc = .5*(float(g.x & 511u) + float(g.y & 511u))/m, sc = .5*(float(g.z) + float(g.w))/m, sw = (float(g.w) - float(g.z))/m;
-  vec3 c = .5 + .5*cos(6.2832*(3.*bc + 1.2*sc + .045*r + .07*w + vec3(0., -.3333, .3333)));
-  c = mix(vec3(dot(c, vec3(.3, .55, .15))), c, .45 + .55*smoothstep(.04, .3, sw));
-  return c*(.75 + .45*smoothstep(.1, .7, sc));
+  vec3 c = .5 + .5*cos(6.2832*(4.*bc + 2.*sc + .06*r + .16*w + vec3(0., -.3333, .3333)));
+  c = mix(vec3(dot(c, vec3(.3, .55, .15))), c, .55 + .45*smoothstep(.04, .3, sw));
+  return c*(.7 + .4*smoothstep(.1, .7, sc));
 }
-// A newborn flashes white and cools to its genome's colour, darker as it ages; a dead cell leaves a short grey trail.
+// A newborn flashes toward white for a few generations; a cell darkens as it ages; a dead cell leaves a short grey trail.
 vec3 cell(ivec2 p){
   p = (p % N + N) % N;
   vec2 c = texelFetch(A, p, 0).rg;
   float age = c.g*255.;
-  if(c.r < .5) return vec3(.16, .18, .2)*exp(-age/9.);
-  return mix(vec3(1.), gcol(texelFetch(G, p, 0)), smoothstep(0., 4., age))*mix(1., .55, smoothstep(10., 160., age));
+  if(c.r < .5) return vec3(.15, .16, .18)*exp(-age/9.);
+  return mix(gcol(texelFetch(G, p, 0))*mix(1., .55, smoothstep(10., 160., age)), vec3(1.), .4*(1. - smoothstep(0., 3., age)));
 }
 void main(){
   vec2 x = ctr + (gl_FragCoord.xy - .5*res)/zoom;
@@ -228,16 +240,15 @@ const unpack = ([X, Y, Z, W]) => ({r: X >> 9, b0: X & 511, b1: Y & 511, s0: Z, s
 // the same colour as gcol() in the display shader, as a CSS colour
 function gcol(q) {
   const m = size(q.r), bc = (q.b0 + q.b1) / 2 / m, sc = (q.s0 + q.s1) / 2 / m, sw = (q.s1 - q.s0) / m, ss = (a, b, x) => {const t = Math.max(0, Math.min(1, (x - a) / (b - a)));return t * t * (3 - 2 * t)};
-  const h = 3 * bc + 1.2 * sc + .045 * q.r + .07 * q.w;
+  const h = 4 * bc + 2 * sc + .06 * q.r + .16 * q.w;
   let c = [0, -1 / 3, 1 / 3].map(o => .5 + .5 * Math.cos(2 * Math.PI * (h + o)));
-  const grey = .3 * c[0] + .55 * c[1] + .15 * c[2], k = .45 + .55 * ss(.04, .3, sw), v = .75 + .45 * ss(.1, .7, sc);
-  c = c.map(x => Math.min(1, (grey + (x - grey) * k) * v));
-  return `rgb(${c.map(x => Math.round(255 * x ** (1 / 2.2) * .8 + 255 * x * .2)).join(',')})`;   // the canvas writes linear values unconverted; close enough for a swatch
+  const grey = .3 * c[0] + .55 * c[1] + .15 * c[2], k = .55 + .45 * ss(.04, .3, sw), v = .7 + .4 * ss(.1, .7, sc);
+  return `rgb(${c.map(x => Math.round(255 * Math.min(1, (grey + (x - grey) * k) * v))).join(',')})`;
 }
 
 // ---- meta-rules and the world's starting settings ----
 const meta = {seed: 1, mu32: 0, rlo: 1, rhi: RMAX, wlo: -2, whi: 2};
-const DEFAULT = ['R5,B34..45,S33..57,W-1', 'R5,B31..45,S30..57,W-1'];
+const DEFAULT = ['R5,B31..45,S30..57,W0', 'R3,B11..17,S8..18,W0'];   // they coexist: the first holds about 90% of the grid, the second keeps moving pockets
 let species = DEFAULT.map(parseRule), start = {density: .5, layout: 'patches'};
 function setMeta(o = {}) {
   if (o.seed !== undefined) meta.seed = (+o.seed >>> 0);
