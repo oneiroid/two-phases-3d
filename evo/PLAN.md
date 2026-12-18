@@ -14,8 +14,8 @@ Whether this is reachable at all is open. Phase 2 has a go/no-go check for that 
 - Rule family, Larger than Life (Kellie Evans) plus a kin weight:
   - radius `r` (1 to 10); the neighbourhood is the (2r+1)² square without the cell itself
   - birth interval `[b_lo, b_hi]` (with `b_lo ≥ 1`; birth from nothing flashes the whole grid) and survival interval `[s_lo, s_hi]` over the neighbour count
-  - kin weight `w`: how a neighbour with a different genome counts. −1 suppresses, 0 is ignored, 1 counts like its own kind.
-  - Life is `r = 1, B3..3, S2..3, w = 1`.
+  - kin weight `w` (−2 to 2): a neighbour with a different genome counts `w/2` of one of the cell's own kind. −2 counts against, 0 is ignored, 2 counts like its own kind.
+  - Life is `r = 1, B3..3, S2..3` alone on the grid (any `w`; with one genome it never applies).
 - Notation: outer totalistic, centre never counted (Golly's `M0`). A Golly `M1` string converts by lowering both survival limits by one; birth limits stay.
 - Who decides: a live cell updates by its own genome. An empty cell picks a random live cell in its neighbourhood as the would-be parent and updates by that genome; if born, it inherits it. In practice the rule is whatever the kind holding the area carries, while storage stays per cell.
 - Mutation: with probability `μ` per birth, one gene moves one notch. Genes are small integers, so a species is a set of identical genomes and relatedness is the distance between genomes.
@@ -42,7 +42,8 @@ Headless batch runs scored on those five. Random sampling first, to see where an
 ## Phases
 
 1. Rule family, one genome, no evolution. Done when Life reproduces exactly, Bosco's rule (`R5,B34..45,S33..57`) runs its period-166 oscillator back to the same cells, a CPU reference agrees cell for cell on several rules, and the speed on the real GPU is measured. **Done:** all four hold; at 512² the Quadro RTX 3000 runs about 2 900 generations a second at r = 5 and 820 at r = 10, so a 50 000-generation run at r = 5 takes under 20 s.
-2. Genomes on cells, inheritance, mutation, colour by genome (similar genomes get similar colours). Done when two hand-picked species on one grid visibly compete, and with `μ > 0` new colours appear and spread. Go/no-go: if no `w` lets two species coexist for a few thousand generations, rethink the interaction before going on.
+2. Genomes on cells, inheritance, mutation, colour by genome (similar genomes get similar colours). Done when two hand-picked species on one grid visibly compete, and with `μ > 0` new colours appear and spread. Go/no-go: if no `w` lets two species coexist for a few thousand generations, rethink the interaction before going on. **Done**, and the go/no-go passes narrowly: one pair coexists, at `w = 0` only. With `μ > 0` mutants either never take hold or freeze the grid, because kin is exact identity (see the progress log); phase 2b addresses that.
+2b. Kin by similarity (the amendment below): a neighbour whose genome is within `kin` notches of the cell's own counts as its own kind. Done when both implementations agree bit for bit with `kin > 0`, `kin = 0` still gives phase 2 exactly, and the go/no-go runs are repeated with `kin` 1 to 3. Go/no-go: some `kin` and `w` lets mutants take hold without the grid freezing or filling within 20 000 generations. If none does, the search (phase 5) gets `kin` as one more axis rather than a fixed value.
 3. Census of species and the five measures, in the page and in the readout.
 4. Headless runner on the real GPU through `jobq`, with a live progress page. If generations per second are too low, tile many small worlds into one texture.
 5. Search: random, then MAP-Elites. Output: ranked meta-rules with replay links.
@@ -78,17 +79,45 @@ pcg(v):  s = v·747796405 + 2891336453;  t = ((s >> ((s >> 28) + 4)) ^ s) · 277
 rnd(x, y, gen, k, salt) = pcg(x ^ pcg(y ^ pcg(gen ^ pcg(seed ^ pcg(k·8 + salt)))))
 ```
 
+**Edge cases** (both implementations follow these):
+- Genomes are clamped only when a mutation fires. A newborn that does not mutate copies its parent exactly, even if the parent lies outside the current gene ranges. A mutation that clamps back to the parent's genome still counts as a fired mutation.
+- `setMeta` does not refit live cells. If `rhi` is lowered below the radius of a live genome, that genome still counts out to its own `r` and survives by it, but the parent scan stops at `rhi`, so it is a candidate only within `rhi`. The page restarts the world after every meta-rule change, so this only arises through `__evo.setMeta` alone.
+- `mu32` is at most `2³² − 1` (`μ = 1` rounds to it).
+- On a grid smaller than `2·rhi + 1`, offsets wrap onto the same cell, which then counts, and can be a candidate, once per offset (as in phase 1).
+- `put` and `setMeta` leave `gen` unchanged; `seedWorld` sets it to 0.
+
 **Meta-rules in phase 2:** `seed`, `mu32`, `rlo`, `rhi`, `wlo`, `whi`. With `mu32 = 0` and one genome on the whole grid, every count is plain and every live candidate within `r` can be the parent, so this reduces exactly to the phase 1 rule.
 
 **Page interface** (what the CPU check uses):
 - `__evo.state()` returns `{N, gen, meta: {seed, mu32, rlo, rhi, wlo, whi}, alive: [N·N of 0/1], genome: [4·N·N uint16, channels X Y Z W per cell]}`.
 - `__evo.step(n)` advances `n` generations; `__evo.setMeta(partial)` changes meta-rules; `__evo.seedWorld(opts)` starts a world (see the page for options); `__evo.put(x, y, rows, genome)` writes a pattern with one genome.
 
+## Phase 2b amendment, exact
+
+Everything in "Phase 2 rule, exact" holds, with one change to the weighted count and one new meta-rule.
+
+**Kin distance.** For the counting cell's genome `G` and a neighbour's genome `H`: `st = max(1, floor(M(G.r) / 32))` (the limit step of `G`), `ceil(a / st)` written as `floor((a + st − 1) / st)`, and
+```
+d(G, H) = |G.r − H.r| + |G.w − H.w| + ceil(|G.b0 − H.b0| / st) + ceil(|G.b1 − H.b1| / st) + ceil(|G.s0 − H.s0| / st) + ceil(|G.s1 − H.s1| / st)
+```
+It counts mutation notches as seen from `G` (one notch per mutation, so a newborn that mutated once is at distance 1 from its parent). It is not symmetric when the radii differ; only `G`'s view is ever used.
+
+**Weighted count.** Live `q` adds `2` if `d(G, genome(q)) ≤ kin`, else `G.w`. With `kin = 0` this is `genome(q) = G`, the phase 2 rule.
+
+**Meta-rule** `kin`, an integer in `[0, 15]`, default 0. It joins `seed, mu32, rlo, rhi, wlo, whi` in `setMeta`, `state().meta` and the page address (`kin=`; left out means 0).
+
+Nothing else changes: the parent scan and reservoir, survival, birth test with the parent's genome, mutation, clamps and the hash are as in phase 2. A shortcut that skips the count when every live cell in range has one genome stays valid, since `d(G, G) = 0`.
+
 ## Progress log
 
 Each phase or session appends what it did, what it measured and what it decided, with the commit.
 
 - Phase 1 (`22ac3b1`, `65f7ff8`): see the phase list above.
+- Phase 2 (`1824493` spec; `fa8c80e`, `e725634`, `37baf2a`, `640983f` GPU world; `92f9adf`, `b33d125` CPU reference). Two sessions wrote the GPU world and the CPU reference independently from the text above; the reference never read `evo/evo.js`. They agree on alive and genome of every cell in every run: one genome (and then also equal to phase 1), two species at w −2, 0, 2, four mutating species with radii 1 to 10, radii growing past the seeded maximum, 96² and 100² grids, 150 to 200 generations each. `npm run evo-ref` (29 tests) passes. Speed at 512² on the Quadro: 7 700 / 1 200 / 380 generations a second at r = 1 / 5 / 10 (phase 1: 20 000 / 2 900 / 820); the parent scan and the 8-byte genome reads cost the difference.
+  - Bosco dies out from a soup (0% by generation 1 000), so it cannot be a competitor. Most pairs tried sweep within 500 generations or freeze. The default pair is `R5,B31..45,S30..57` and `R3,B11..17,S8..18`.
+  - Go/no-go (`tools/evo-census.mjs`, 512², patches at density 0.5, 10 000 generations, seeds 1 to 3, both species at the same `w`): at `w = 0` they coexist on all three seeds, the minority at 2 to 4% of cells and never below 1.8% in the second half; the grid stays about 33% alive with 44% of cells changing every 500 generations. At `w` = −2, −1, 1 and 2 one species is gone on every seed (R3 wins at −2; at the others the winner depends on the seed). So coexistence exists but is narrow.
+  - Mutation (μ = 1e-4, `rhi` 6, 20 000 generations): with `w` held at 0, mutants appear (up to 7 genomes) and never reach 0.1% of cells. With `w` allowed in −1..1 or −2..2, mutants with `w = 1` spread from about generation 500, and by generation 1 500 the grid is frozen at 77% alive (21 to 24 genomes, 28% of cells mutant, no cell changing). Cause: kin is exact identity, so a one-notch mutant counts its parent's kind as foreign. With `w ≤ 0` that isolates it; with `w > 0` it raises the counts of every mixed area, and mixed areas jam into a dense still life. Neither is evolution.
+  - Decision: phase 2b, kin by similarity, below. It keeps phase 2 as the case `kin = 0`.
 
 ## Prior work
 
