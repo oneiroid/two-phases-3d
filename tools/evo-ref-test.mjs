@@ -1,6 +1,11 @@
 // Self-test of the Evo CPU reference (tools/evo-ref.mjs) against evo/PLAN.md, "Phase 2 rule, exact". Node only.
 // Usage: node tools/evo-ref-test.mjs   (npm run evo-ref). Prints pass/fail per test; exits non-zero on any failure.
-import {pcg, rnd, M, pack, unpack, fmt, step, stepPlain} from './evo-ref.mjs';
+import {pcg, rnd, M, pack, unpack, fmt, step, stepPlain, dist, mutate} from './evo-ref.mjs';
+import {execSync} from 'node:child_process';
+import {writeFileSync, mkdtempSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join, dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
 
 let fails = 0;
 const report = (name, ok, detail = '') => {console.log(`${ok ? 'pass' : 'FAIL'}  ${name}${detail ? ': ' + detail : ''}`);if (!ok) fails++};
@@ -186,6 +191,96 @@ for (const k of [1, 2, 3, 5, 8]) {
   report('(d) another start generation gives another result', key(a) !== key(d));
   const k0 = key(st);run(st, 3);
   report('(d) step leaves its input unchanged', key(st) === k0 && st.gen === 0);
+}
+
+// ---- Phase 2b: kin by similarity ----
+// (e) d(G, H) on hand-built pairs; expected values worked out by hand from the spec formula.
+{
+  const g = (r, b0, b1, s0, s1, w) => ({r, b0, b1, s0, s1, w});
+  const cases = [
+    ['identical', g(5, 34, 45, 33, 57, 1), g(5, 34, 45, 33, 57, 1), 0],
+    ['r 5 (step 3), b0 off by 1 -> ceil(1/3) = 1', g(5, 34, 45, 33, 57, 1), g(5, 35, 45, 33, 57, 1), 1],
+    ['r 5, b0 off by 3 -> 1', g(5, 34, 45, 33, 57, 1), g(5, 31, 45, 33, 57, 1), 1],
+    ['r 5, b0 off by 4 -> 2', g(5, 34, 45, 33, 57, 1), g(5, 38, 45, 33, 57, 1), 2],
+    ['r 10 (step 13), s1 off by 13 -> 1', g(10, 150, 250, 120, 280, 0), g(10, 150, 250, 120, 293, 0), 1],
+    ['r 10, s1 off by 14 -> 2', g(10, 150, 250, 120, 280, 0), g(10, 150, 250, 120, 266, 0), 2],
+    ['r 10, s0 off by 27 -> 3', g(10, 150, 250, 120, 280, 0), g(10, 150, 250, 147, 280, 0), 3],
+    ['r 1 (step 1), w -2 vs 2 -> 4', g(1, 3, 3, 2, 3, -2), g(1, 3, 3, 2, 3, 2), 4],
+    ['r 1 (step 1), every gene off: 1 + 1 + 2 + 3 + 1 + 1', g(1, 3, 3, 2, 3, 0), g(2, 4, 5, 5, 4, 1), 9],
+    ['asymmetric, G r 1 (step 1) sees H r 5: 4 + b1 off 4 -> 4 = 8', g(1, 3, 3, 2, 3, 1), g(5, 3, 7, 2, 3, 1), 8],
+    ['asymmetric, G r 5 (step 3) sees H r 1: 4 + ceil(4/3) = 2 -> 6', g(5, 3, 7, 2, 3, 1), g(1, 3, 3, 2, 3, 1), 6],
+    ['r 3 (M 48, step 1): b1 off 5 -> 5', g(3, 7, 11, 5, 6, 0), g(3, 7, 16, 5, 6, 0), 5],
+    ['r 4 (M 80, step 2): s1 off 5 -> 3', g(4, 9, 30, 25, 60, 0), g(4, 9, 30, 25, 55, 0), 3],
+  ];
+  const bad = cases.filter(([, G, H, e]) => dist(G, H) !== e);
+  report('(e) kin distance d(G, H) on hand-built pairs', !bad.length, bad.length ? bad.map(([n, G, H, e]) => `${n}: got ${dist(G, H)}, want ${e}`).join('; ') : `${cases.length} pairs`);
+}
+// (e) every single mutation of an interior genome is at distance 1 from its parent, as the parent sees it.
+{
+  const meta = {rlo: 1, rhi: 10, wlo: -2, whi: 2};let ok = true, n = 0;const out = [];
+  // limits within M(r - 1), so a step of r down clamps nothing
+  for (const G of [{r: 3, b0: 10, b1: 20, s0: 8, s1: 23, w: 0}, {r: 7, b0: 75, b1: 110, s0: 75, s1: 140, w: 1}, {r: 9, b0: 150, b1: 250, s0: 120, s1: 280, w: -1}])
+    for (let gene = 0; gene < 6; gene++) for (const dir of [0, 1]) {
+      let h = 0;while (h % 6 !== gene || ((h >>> 8) & 1) !== dir) h++;
+      const C = mutate(G, h, meta), d = dist(G, C);n++;
+      if (d !== 1) {ok = false;out.push(`${fmt(G)} -> ${fmt(C)}: ${d}`)}
+    }
+  report('(e) one mutation is one notch: d(parent, child) = 1 (limits inside M(r - 1))', ok, ok ? `${n} mutations` : out.join('; '));
+  // r down with limits above M(r - 1): the clamp moves them too, so one mutation can be several notches (spec text says 1).
+  let h = 0;while (h % 6 !== 0 || ((h >>> 8) & 1) !== 0) h++;
+  const G = {r: 3, b0: 10, b1: 25, s0: 8, s1: 30, w: 0}, C = mutate(G, h, meta);
+  report('(e) r down that clamps limits: one mutation, d = 1 + 1 + 6 = 8', fmt(C) === 'R2,B10..24,S8..24,W0' && dist(G, C) === 8, `${fmt(G)} -> ${fmt(C)}, d ${dist(G, C)}`);
+}
+// (e) kin 0 is the phase 2 step: compare with the reference as committed in b33d125 (before kin), with several species and mutation.
+{
+  let old = null;
+  try {
+    const dir = mkdtempSync(join(tmpdir(), 'evo-ref-')), f = join(dir, 'evo-ref-phase2.mjs');
+    writeFileSync(f, execSync('git show b33d125:tools/evo-ref.mjs', {cwd: dirname(fileURLToPath(import.meta.url))}));
+    old = await import(f);
+  } catch (e) {report('(e) kin 0 equals the phase 2 reference (b33d125)', false, 'could not load it from git: ' + e.message)}
+  if (old) for (const [label, kinv] of [['kin 0', 0], ['kin absent', undefined]]) {
+    const N = 64, rand = prng(21), meta = {mu32: 2 ** 29, rlo: 1, rhi: 8, wlo: -2, whi: 2, seed: 777};
+    if (kinv !== undefined) meta.kin = kinv;
+    const sp = [{r: 1, b0: 3, b1: 3, s0: 2, s1: 3, w: -1}, {r: 3, b0: 7, b1: 11, s0: 5, s1: 9, w: 1}, {r: 5, b0: 34, b1: 45, s0: 33, s1: 57, w: 0}, {r: 8, b0: 80, b1: 150, s0: 70, s1: 170, w: 2}];
+    let a = world(N, meta);
+    for (let p = 0; p < N * N; p++) if (rand() < 0.35) {a.alive[p] = 1;a.genome.set(pack(sp[Math.floor(rand() * 4)]), 4 * p)}
+    let b = {...a, meta: {...a.meta}}, bad = -1, muts = 0;
+    for (let t = 1; t <= 60 && bad < 0; t++) {
+      a = step(a);b = old.step(b);muts += a.mutations;
+      if (Buffer.compare(Buffer.from(a.alive), Buffer.from(b.alive)) || Buffer.compare(Buffer.from(a.genome.buffer), Buffer.from(b.genome.buffer))) bad = t;
+    }
+    report(`(e) ${label} equals the phase 2 reference (b33d125): 4 species, mu32 2^29, 60 generations`, bad < 0, bad < 0 ? `${muts} mutations` : `differs at generation ${bad}`);
+  }
+}
+// (e) survival and birth with a one-notch and a two-notch neighbour: own kind when d <= kin, else w.
+{
+  const A = {r: 1, b0: 2, b1: 2, s0: 2, s1: 2, w: 0};   // survive and born iff c2 == 4
+  const notch = n => ({...A, s1: A.s1 + n});           // r 1: limit step 1, so s1 + n is n notches (s1 does not enter these tests)
+  let ok = true;const rows = [];
+  for (const n of [1, 2]) for (const kinv of [0, 1, 2, 3]) for (const w of [-2, 0, 2]) {
+    const a = {...A, w}, b = {...notch(n), w}, want = kinv >= n || w === 2;
+    // survival: live a at (5,5), identical neighbour at (6,5), n-notch neighbour at (5,6). c2 = 2 + (own ? 2 : w).
+    const s = world(16, {rhi: 1, kin: kinv});set(s, 5, 5, a);set(s, 6, 5, a);set(s, 5, 6, b);
+    const lives = !!step(s).alive[5 * 16 + 5];
+    // birth: empty (8,8) with a at (7,8) and b at (9,8), both candidates; same radius, so d is symmetric and either parent gives c2 = 2 + (own ? 2 : w).
+    let born = 0;
+    for (let seed = 0; seed < 20; seed++) {const e = world(16, {rhi: 1, kin: kinv, seed});set(e, 7, 8, a);set(e, 9, 8, b);if (step(e).alive[8 * 16 + 8]) born++}
+    if (lives !== want || born !== (want ? 20 : 0)) ok = false;
+    if (w === 0) rows.push(`${n}-notch kin ${kinv}: ${lives ? 'lives' : 'dies'}, ${born ? 'born' : 'not born'}`);
+  }
+  report('(e) a neighbour n notches away counts as own kind iff n <= kin, else w (w 2 always lives)', ok, rows.join('; '));
+}
+// (e) determinism with kin, and kin changes the outcome on a mutating world.
+{
+  const N = 64, rand = prng(5), meta = {mu32: 2 ** 30, rlo: 1, rhi: 6, wlo: -2, whi: 2, seed: 99, kin: 2};
+  const st = world(N, meta), sp = [{r: 2, b0: 4, b1: 9, s0: 3, s1: 12, w: -1}, {r: 3, b0: 8, b1: 20, s0: 6, s1: 26, w: 0}];
+  for (let p = 0; p < N * N; p++) if (rand() < 0.3) set(st, p % N, Math.floor(p / N), sp[p % N < N / 2 ? 0 : 1]);
+  const run = (s, n) => {for (let i = 0; i < n; i++) s = step(s);return s};
+  const key = s => Buffer.from(s.alive).toString('hex') + Buffer.from(s.genome.buffer).toString('hex');
+  const a = run(st, 15), b = run(st, 15), c = run({...st, meta: {...meta, kin: 0}}, 15);
+  report('(e) kin 2: same state and seed give the same 15 generations', key(a) === key(b));
+  report('(e) kin 2 and kin 0 give different results on a mutating world', key(a) !== key(c));
 }
 
 console.log(fails ? `${fails} test(s) failed` : 'all tests passed');

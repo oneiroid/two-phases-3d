@@ -1,5 +1,5 @@
 // CPU reference for Evo. No DOM, runs in Node.
-// step() follows evo/PLAN.md, section "Phase 2 rule, exact", written from that text alone (not from evo/evo.js),
+// step() follows evo/PLAN.md, sections "Phase 2 rule, exact" and "Phase 2b amendment, exact" (the kin meta-rule), written from that text alone (not from evo/evo.js),
 // so that comparing it with the GPU world cell for cell catches bugs on either side.
 // stepPlain() is the phase 1 rule (one rule, no genomes) used by `check:` in tools/evo-shot.mjs.
 
@@ -23,6 +23,12 @@ export const fmt = g => `R${g.r},B${g.b0}..${g.b1},S${g.s0}..${g.s1},W${g.w}`;
 
 const GENES = ['r', 'b0', 'b1', 's0', 's1', 'w'];
 
+// Phase 2b kin distance: mutation notches from G to H as G sees them (G's limit step). Not symmetric when the radii differ.
+export function dist(G, H) {
+  const st = Math.max(1, Math.floor(M(G.r) / 32)), c = a => Math.floor((a + st - 1) / st);
+  return Math.abs(G.r - H.r) + Math.abs(G.w - H.w) + c(Math.abs(G.b0 - H.b0)) + c(Math.abs(G.b1 - H.b1)) + c(Math.abs(G.s0 - H.s0)) + c(Math.abs(G.s1 - H.s1));
+}
+
 // Mutation of a newborn genome g, given h = rnd(x, y, gen, 0, 2). Returns a new genome.
 export function mutate(g, h, {rlo, rhi, wlo, whi}) {
   const n = {...g}, gene = GENES[h % 6], d = (h >>> 8) & 1 ? 1 : -1;
@@ -37,12 +43,12 @@ export function mutate(g, h, {rlo, rhi, wlo, whi}) {
   return n;
 }
 
-// One generation. state = {N, gen, meta: {seed, mu32, rlo, rhi, wlo, whi}, alive: [N·N 0/1], genome: [4·N·N]}
+// One generation. state = {N, gen, meta: {seed, mu32, rlo, rhi, wlo, whi, kin}, alive: [N·N 0/1], genome: [4·N·N]}
 // (arrays or typed arrays, index y·N + x). Returns the next state with typed arrays and gen + 1,
 // plus counts of this step: births, mutations (newborns whose mutation draw fired, a no-op after clamping included).
 // With trace = {x, y}, fills trace.log with how that cell was decided.
 export function step(state, trace) {
-  const {N, gen, meta} = state, {seed, mu32, rhi} = meta;
+  const {N, gen, meta} = state, {seed, mu32, rhi} = meta, kin = meta.kin ?? 0;
   const A = state.alive, GN = state.genome, NN = N * N;
   // Species id per live cell: equal ids exactly when all four channels are equal.
   const sp = new Int32Array(NN).fill(-1), ids = new Map(), G = [];
@@ -53,6 +59,13 @@ export function step(state, trace) {
     sp[i] = id;
   }
   const wrap = v => ((v % N) + N) % N;
+  // kinOf(id, s): whether species s counts as own kind for species id (phase 2b: d(G, H) <= kin; kin 0 is identity)
+  const kinMemo = new Map(), kinOf = (id, s) => {
+    if (id === s) return true;
+    const key = id * NN + s;let v = kinMemo.get(key);
+    if (v === undefined) kinMemo.set(key, v = dist(G[id], G[s]) <= kin);
+    return v;
+  };
   // c2(p, G): twice the weighted count of live neighbours of p within G.r.
   const c2 = (x, y, id) => {
     const g = G[id];let c = 0;
@@ -61,7 +74,7 @@ export function step(state, trace) {
       for (let i = -g.r; i <= g.r; i++) {
         if (i === 0 && j === 0) continue;
         const q = row + wrap(x + i);
-        if (A[q]) c += sp[q] === id ? 2 : g.w;
+        if (A[q]) c += kinOf(id, sp[q]) ? 2 : g.w;
       }
     }
     return c;

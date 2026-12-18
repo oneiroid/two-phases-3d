@@ -6,11 +6,12 @@
 //   put:<name>,<x>,<y>  place a pattern centred on a cell (glider, r-pentomino, bosco: Bosco's rule period-166 oscillator)
 //   run:<gens>          step, printing the census every 2000 generations
 //   check:<gens>        step one at a time on the GPU and on a CPU reference from the same cells; print the first generation that differs
-//   meta:<json>         __evo.setMeta(json), e.g. meta:{"seed":7,"mu32":42949673,"rlo":1,"rhi":10,"wlo":-2,"whi":2}
+//   meta:<json>         __evo.setMeta(json), e.g. meta:{"seed":7,"mu32":42949673,"rlo":1,"rhi":10,"wlo":-2,"whi":2,"kin":1}
 //   world:<json>        __evo.seedWorld(json): start a phase 2 world (options as the page defines them)
 //   check2:<gens>       phase 2: from __evo.state(), step the GPU and the CPU reference (tools/evo-ref.mjs) one generation at a time and compare
 //                       alive and genome on every cell; on the first difference print the generation, the cell, both values and how the
-//                       reference decided that cell. With one genome and mu32 0 it also compares with the phase 1 rule.
+//                       reference decided that cell. The reference takes every meta-rule from state(), kin included.
+//                       With one genome and mu32 0 it also compares with the phase 1 rule.
 //   period:<max>        step one at a time until the grid repeats the current one; print the period
 //   bench:<gens>        time the steps (ms per generation)
 //   cam:<x>,<y>,<zoom>  centre the view on a cell, at zoom CSS pixels per cell
@@ -88,6 +89,7 @@ for (const it of plan.length ? plan : ['run:2000', 'snap:start']) {
   else if (k === 'check2') {
     const s0 = await state(), N = s0.N, m = s0.meta;
     let ref = {N, gen: s0.gen, meta: m, alive: Uint8Array.from(s0.alive), genome: Uint16Array.from(s0.genome)};
+    if (m.kin === undefined) console.log('  note: state().meta has no kin; the reference uses kin 0');
     const k0 = kinds(ref), one = k0.size === 1 && !m.mu32 ? unpack(...[...k0][0].split(',').map(Number)) : null;
     let plain = one ? Uint8Array.from(ref.alive) : null, bad = null, births = 0, muts = 0, plainOk = !!one;
     const pop = st => st.alive.reduce((a, c) => a + c, 0), pop0 = pop(ref), t0 = Date.now();
