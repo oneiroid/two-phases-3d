@@ -19,7 +19,7 @@ const hold = () => E(() => {window.__evo.pause(true);window.__evo.seedWorld()});
 await page.goto(base);await page.waitForFunction(() => window.__evo);await hold();
 ok('the default world has two species and μ 0', (await E(() => window.__evo.species().length)) === 2 && (await E(() => window.__evo.meta().mu32)) === 0 && (await t()) === '2 species', await t());
 ok('each species shows its colour', (await page.$$eval('#sp .sw', s => s.map(e => getComputedStyle(e).backgroundColor))).filter((c, i, a) => a.indexOf(c) === i).length === 2);
-ok('the address carries species, meta-rules, start and seed', /^#sp=R.+;R.+&mu32=0&r=1\.\.10&w=-2\.\.2&kin=0&start=patches,0\.5&seed=\d+$/.test(await hash()), await hash());
+ok('the address carries species, meta-rules, start and seed', /^#sp=R.+;R.+&mu32=0&r=1\.\.10&w=-2\.\.2&kin=0&L=0&start=patches,0\.5&seed=\d+$/.test(await hash()), await hash());
 
 // a link replays the same run
 await E(() => window.__evo.step(12));
@@ -60,6 +60,11 @@ await set('#kin', 3);
 ok('kin input: meta, address and summary', (await E(() => window.__evo.meta().kin)) === 3 && (await hash()).includes('&kin=3&') && (await t()).endsWith('· kin 3'), await t());
 await set('#kin', 40);
 ok('kin is clamped to 15', (await E(() => window.__evo.meta().kin)) === 15 && (await page.$eval('#kin', e => e.value)) === '15');
+await set('#L', 64);
+ok('lifespan input: meta, address and summary', (await E(() => window.__evo.meta().L)) === 64 && (await hash()).includes('&L=64&') && (await t()).endsWith('· L 64'), await t());
+ok('seeded ages are below the lifespan', await E(() => {const s = window.__evo.state();return s.alive.some(Boolean) && s.alive.every((a, i) => !a || s.age[i] < 64)}));
+await set('#L', 300);
+ok('lifespan is clamped to 255', (await E(() => window.__evo.meta().L)) === 255 && (await page.$eval('#L', e => e.value)) === '255');
 await page.selectOption('#lay', 'mixed');await set('#dens', .25);
 ok('start layout and density', (await hash()).includes('&start=mixed,0.25&'), await hash());
 await set('#seed', 42);
@@ -71,9 +76,9 @@ await page.click('#reseed');
 ok('reseed picks a new seed', (await E(() => window.__evo.meta().seed)) !== 42);
 const kinLink = await E(() => location.href);
 await page.goto('about:blank');await page.goto(kinLink);await page.waitForFunction(() => window.__evo);await E(() => window.__evo.pause(true));
-ok('kin comes back from the address', (await E(() => window.__evo.meta().kin)) === 15 && (await page.$eval('#kin', e => e.value)) === '15');
-await page.goto('about:blank');await page.goto(kinLink.replace(/&kin=\d+/, ''));await page.waitForFunction(() => window.__evo);await E(() => window.__evo.pause(true));
-ok('an address without kin means 0', (await E(() => window.__evo.meta().kin)) === 0);
+ok('kin and lifespan come back from the address', (await E(() => window.__evo.meta().kin)) === 15 && (await page.$eval('#kin', e => e.value)) === '15' && (await E(() => window.__evo.meta().L)) === 255 && (await page.$eval('#L', e => e.value)) === '255');
+await page.goto('about:blank');await page.goto(kinLink.replace(/&kin=\d+/, '').replace(/&L=\d+/, ''));await page.waitForFunction(() => window.__evo);await E(() => window.__evo.pause(true));
+ok('an address without kin or L means 0', (await E(() => window.__evo.meta().kin)) === 0 && (await E(() => window.__evo.meta().L)) === 0);
 
 await page.focus('#c');
 await page.keyboard.press('c');ok('C clears', (await E(() => {window.__evo.count();return window.__evo.stats().pop})) === 0);
