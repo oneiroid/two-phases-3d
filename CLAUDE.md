@@ -7,7 +7,7 @@ A 3D port of a 2D canvas piece ("Two Phases"). No framework and no build step fo
 - `src/sim.js` contains the simulation only (`export function createSim(N, hooks, opt)`). It has no DOM and no three.js, so it runs in Node.
 - `src/main.js` holds rendering (three.js), sound (Web Audio), controls, HUD and the frame loop. It reads the sim's typed arrays directly.
 - `src/style.css` is the HUD overlay.
-- `scripts/build.mjs` inlines everything into `dist/two-phases-3d.html` and `dist/artifact.html`, and builds `petri/` and `life/` the same way.
+- `scripts/build.mjs` inlines everything into `dist/two-phases-3d.html` and `dist/artifact.html`, and builds `petri/`, `life/` and `evo/` the same way.
 - `tools/headless-sim.mjs` runs the physics without rendering and logs phase transitions, with D at the end of each growth phase and the depth of each revolution.
 - `tools/delay-sweep.mjs` is the Deus ex Futuro delay test (`npm run sweep`).
 - `tools/screenshot.mjs` serves the repo, opens it in headless Chromium (SwiftShader WebGL) and steps the sim through `window.__tp3d.sim` to reach a phase, then saves screenshots.
@@ -91,6 +91,18 @@ A third piece, on the branch `claude/life-rules`: the Game of Life and its famil
 - `tools/life-ui.mjs` (`npm run life-ui`) drives every control with real mouse, keyboard and touch input (pinch included) and checks the zoom limit and panning. Run it after a change to the page, and on `dist/life.html` after a build.
 - The live page is https://claude.ai/artifact/EzDio9Bk2dEDBgn9UR6BWc. Republish `dist/life-artifact.html` there after a change.
 - It has only been seen in headless SwiftShader, where a 512 grid runs at about 40 generations a second. Rules other than Life were checked by eye for a few hundred generations. The controls are checked by `npm run life-ui`, but not yet by hand on a real touch screen.
+
+## Evo (`evo/`)
+
+A fourth piece, toward rules that evolve: species with heritable rules competing on one grid, then an automated search for the settings that keep it open-ended. `evo/PLAN.md` is the plan (goal, world, meta-rules, the five measures of a healthy run, phases). Keep it in step with the code. `life/` stays the exact radius-1 viewer.
+
+- Phase 1 (done): Larger than Life with one rule as uniforms. A rule is `{r, b0, b1, s0, s1}`, written `R5,B34..45,S33..57`: outer totalistic, the centre never counts (Golly's `M0`). `parseRule` also reads Golly's strings; `M1` lowers both survival limits by one. `b0 >= 1` and the limits are clamped to `(2r+1)² − 1`. `r` goes up to `RMAX = 10`.
+- The step shader sums the whole square (up to 441 taps). It is not split into row and column passes on purpose: phase 2's kin weight counts neighbours relative to a genome, which a box filter cannot do.
+- State, census and display are as in `life/` (RG8, RG readback when allowed).
+- `tools/evo-shot.mjs` (`npm run evo`) is the regression check. `check:<gens>` compares the GPU with a CPU reference cell for cell, `period:<max>` finds when the grid repeats, `bench:<gens>` times the step. After a change to the step shader: the r-pentomino gives 116 at 1103 under Life, Bosco's oscillator (`put:bosco`) has period 166 under `R5,B34..45,S33..57`, and `check` agrees on several rules including radius 10. `GPU=1` launches Chromium on the real GPU through Vulkan (a Quadro RTX 3000 here).
+- Speed on that GPU: at 512², about 20 000 generations a second at r = 1, 2 900 at r = 5 and 820 at r = 10; at 1024², about a quarter of that.
+- `tools/evo-ui.mjs` (`npm run evo-ui`) checks the rule panel, the address and the keys. Run it after a change to the page, and on `dist/evo.html` after a build.
+- Playwright is not in `$(npm root -g)` on this machine at the moment; the checks ran with the cached copy in `~/.npm/_npx/e41f203b7505f1fb/node_modules` (1.53.2, which matches the installed headless shell).
 
 ## Known gaps
 

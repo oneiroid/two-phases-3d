@@ -11,6 +11,8 @@
     "sweep": "node tools/delay-sweep.mjs",
     "petri": "node tools/petri-shot.mjs",
     "life": "node tools/life-shot.mjs",
-    "life-ui": "node tools/life-ui.mjs"
+    "life-ui": "node tools/life-ui.mjs",
+    "evo": "node tools/evo-shot.mjs",
+    "evo-ui": "node tools/evo-ui.mjs"
   }
 }

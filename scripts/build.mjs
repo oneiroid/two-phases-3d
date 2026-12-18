@@ -1,4 +1,4 @@
-// Builds single-file versions of the page from index.html + src/, and of the stand-alone pieces in petri/ and life/.
+// Builds single-file versions of the page from index.html + src/, and of the stand-alone pieces in petri/, life/ and evo/.
 //   dist/two-phases-3d.html  standalone document, opens from disk (three.js still loads from jsDelivr)
 //   dist/artifact.html       the same page without <!doctype>/<html>/<head>/<body>, for publishing as a claude.ai Artifact
 // Usage: node scripts/build.mjs
@@ -37,7 +37,7 @@ writeFileSync(join(root, 'dist/artifact.html'), frag);
 console.log('built dist/two-phases-3d.html (%d bytes), dist/artifact.html (%d bytes)', html.length, frag.length);
 
 // The stand-alone pieces, each with the same two outputs: dist/<name>.html and dist/<name>-artifact.html. They have no imports to strip.
-for (const name of ['petri', 'life']) {
+for (const name of ['petri', 'life', 'evo']) {
   html = rd(`${name}/index.html`);
   swap(`<link rel="stylesheet" href="${name}.css">`, `<style>\n${rd(`${name}/${name}.css`)}</style>`);
   swap(`<script type="module" src="${name}.js"></script>`, `<script type="module">\n${rd(`${name}/${name}.js`)}</script>`);

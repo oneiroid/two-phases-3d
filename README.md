@@ -91,3 +91,17 @@ The rule is two rows of switches, shown on the page. Count the live cells among 
 NODE_PATH=$(npm root -g) npm run life -- out n:512 fill:none put:r-pentomino,256,256 run:1103   # must print pop 116
 NODE_PATH=$(npm root -g) npm run life-ui   # every control, through real mouse, keyboard and touch input
 ```
+
+## Evo
+
+`evo/` is a fourth piece, on the way to rules that evolve. [evo/PLAN.md](evo/PLAN.md) has the goal and the phases. Open `http://localhost:8080/evo/` after `npm run serve`.
+
+Phase 1 is done: Larger than Life with one rule for the whole grid. A cell counts the live cells in the square of radius `r` around it, without itself. An empty cell is born when the count is in the born range, and a live cell stays when it is in the stays range. `R1,B3..3,S2..3` is Life. The rule list holds named rules from Golly (Bosco, Majority, Majorly, Waffle, Globe, Bugsmovie). The address keeps the rule as `#R5,B34..45,S33..57`, and Golly's own strings such as `R5,C0,M1,S34..58,B34..45,NM` are read too. Controls are as in Life Rules.
+
+```
+NODE_PATH=$(npm root -g) npm run evo -- out n:512 fill:none put:r-pentomino,256,256 run:1103   # must print pop 116
+NODE_PATH=$(npm root -g) npm run evo -- out n:128 rule:R5,B34..45,S33..57 fill:none put:bosco,64,64 period:400   # must print period 166
+NODE_PATH=$(npm root -g) npm run evo -- out n:128 rule:R10,B123..170,S122..211 fill:.5 check:30   # GPU against a CPU reference, cell for cell
+GPU=1 NODE_PATH=$(npm root -g) npm run evo -- out n:512 rule:R5,B34..45,S33..57 bench:2000   # speed on the real GPU
+NODE_PATH=$(npm root -g) npm run evo-ui   # the rule panel and keys
+```
