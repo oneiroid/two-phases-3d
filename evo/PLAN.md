@@ -44,6 +44,7 @@ Headless batch runs scored on those five. Random sampling first, to see where an
 1. Rule family, one genome, no evolution. Done when Life reproduces exactly, Bosco's rule (`R5,B34..45,S33..57`) runs its period-166 oscillator back to the same cells, a CPU reference agrees cell for cell on several rules, and the speed on the real GPU is measured. **Done:** all four hold; at 512² the Quadro RTX 3000 runs about 2 900 generations a second at r = 5 and 820 at r = 10, so a 50 000-generation run at r = 5 takes under 20 s.
 2. Genomes on cells, inheritance, mutation, colour by genome (similar genomes get similar colours). Done when two hand-picked species on one grid visibly compete, and with `μ > 0` new colours appear and spread. Go/no-go: if no `w` lets two species coexist for a few thousand generations, rethink the interaction before going on. **Done**, and the go/no-go passes narrowly: one pair coexists, at `w = 0` only. With `μ > 0` mutants either never take hold or freeze the grid, because kin is exact identity (see the progress log); phase 2b addresses that.
 2b. Kin by similarity (the amendment below): a neighbour whose genome is within `kin` notches of the cell's own counts as its own kind. Done when both implementations agree bit for bit with `kin > 0`, `kin = 0` still gives phase 2 exactly, and the go/no-go runs are repeated with `kin` 1 to 3. Go/no-go: some `kin` and `w` lets mutants take hold without the grid freezing or filling within 20 000 generations. If none does, the search (phase 5) gets `kin` as one more axis rather than a fixed value.
+2c. Lifespan (the amendment below): a live cell dies when its age reaches `L`, a meta-rule. Still lifes cannot last, so the grid has to keep regrowing, and a rule that only fills space no longer wins by default. Done when both implementations agree bit for bit (age included) with `L > 0`, and `L = 0` gives phase 2b exactly. Go/no-go: for some `L` with `kin ≥ 1` and `μ > 0`, over 20 000 generations on three seeds the grid neither dies, fills (above 80% alive) nor freezes, and the leading genome changes at least once after generation 5 000.
 3. Census of species and the five measures, in the page and in the readout.
 4. Headless runner on the real GPU through `jobq`, with a live progress page. If generations per second are too low, tile many small worlds into one texture.
 5. Search: random, then MAP-Elites. Output: ranked meta-rules with replay links.
@@ -107,6 +108,18 @@ It counts mutation notches as seen from `G`: a newborn that mutated once is at d
 **Meta-rule** `kin`, an integer in `[0, 15]`, default 0. It joins `seed, mu32, rlo, rhi, wlo, whi` in `setMeta`, `state().meta` and the page address (`kin=`; left out means 0).
 
 Nothing else changes: the parent scan and reservoir, survival, birth test with the parent's genome, mutation, clamps and the hash are as in phase 2. A shortcut that skips the count when every live cell in range has one genome stays valid, since `d(G, G) = 0`.
+
+## Phase 2c amendment, exact
+
+Everything in phases 2 and 2b holds, with age now part of the rule and one new meta-rule.
+
+**Age** of a live cell: 0 in the generation it is born, then `min(a + 1, 255)` each generation it survives. It is the age the page already keeps for display (the `g` channel of the RG8 state, times 255). Only live cells' ages are part of the rule; a dead cell's age is display only.
+
+**Live cell** `p` with genome `G` and age `a`: it stays alive iff `2·s0 ≤ c2(p, G) ≤ 2·s1` and (`L = 0` or `a + 1 < L`). A cell that dies of age is an empty cell in the next generation like any other. Empty cells are unchanged: the parent scan, birth test and mutation do not look at age.
+
+**Meta-rule** `L`, an integer in `[0, 255]`, default 0 (no lifespan). It joins the others in `setMeta`, `state().meta` and the address (`L=`; left out means 0). With `L = 0` this is phase 2b exactly.
+
+**Page interface:** `state()` adds `age: [N·N uint8]` (0 to 255 per cell; compare only where alive). `seedWorld` gives each live cell age `rnd(x, y, 0, 0, 7) mod L` when `L > 0` (so the starting soup does not die all at once), and 255 when `L = 0` (as before: no birth flash). `put` writes age 0. `setMeta` does not change ages; lowering `L` below a cell's age kills it on the next step.
 
 ## Progress log
 
