@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="evo.css">
 </head>
 <body>
-<canvas id="c" tabindex="0" aria-label="A Larger than Life cellular automaton on a wrapping grid"></canvas>
+<canvas id="c" tabindex="0" aria-label="Larger than Life cellular automaton with heritable rules on a wrapping grid"></canvas>
 <div id="tl" class="hud">
   <div class="name">Evo</div>
   <div class="phase"><span class="dot" id="dot"></span><span id="ph">soup</span></div>
@@ -21,21 +21,26 @@
   <div id="ev">&nbsp;</div>
 </div>
 <details id="tr" class="hud">
-  <summary><span>rule</span><span id="rname">R1,B3..3,S2..3</span></summary>
-  <select id="preset" aria-label="Known rules"></select>
-  <div class="row"><label class="lab" for="rr">radius</label><input id="rr" type="number" min="1" max="10" step="1"><span id="of"></span></div>
-  <div class="row"><label class="lab" for="b0">born</label><input id="b0" type="number" min="1" step="1"><span>to</span><input id="b1" type="number" min="1" step="1" aria-label="born up to"></div>
-  <div class="row"><label class="lab" for="s0">stays</label><input id="s0" type="number" min="0" step="1"><span>to</span><input id="s1" type="number" min="0" step="1" aria-label="stays up to"></div>
-  <p>Count the live cells in the square of the given radius around a cell, without the cell itself. An empty cell is <b>born</b> when the count is in the first range. A live cell <b>stays</b> when it is in the second and dies otherwise.</p>
+  <summary><span>world</span><span id="wname">&nbsp;</span></summary>
+  <div class="scroll">
+  <div id="sp"></div>
+  <select id="add" aria-label="Add a species"></select>
+  <div class="row meta"><label class="lab" for="mu">μ</label><input id="mu" type="range" min="0" max="25" step="1" value="0"><span id="muv">0</span></div>
+  <div class="row"><label class="lab" for="rlo">radius</label><input id="rlo" type="number" min="1" max="10" step="1"><span>to</span><input id="rhi" type="number" min="1" max="10" step="1" aria-label="radius up to"></div>
+  <div class="row"><label class="lab" for="wlo">w</label><input id="wlo" type="number" min="-2" max="2" step="1"><span>to</span><input id="whi" type="number" min="-2" max="2" step="1" aria-label="w up to"></div>
+  <div class="row"><label class="lab" for="lay">start</label><select id="lay"><option value="patches">patches</option><option value="mixed">mixed</option></select><input id="dens" type="number" min="0" max="1" step="0.05" aria-label="start density"></div>
+  <div class="row"><label class="lab" for="seed">seed</label><input id="seed" class="wide" type="number" min="0" step="1"><button id="reseed" type="button" title="New seed (N)">reseed</button></div>
+  <p>A cell counts the live cells within its radius, without itself; one with another genome counts <b>w</b>/2. A live cell <b>stays</b> by its own genome. An empty cell takes a random live cell that reaches it as parent, is <b>born</b> by the parent's genome and inherits it; with chance <b>μ</b> one gene moves a notch. Radius and w ranges bound mutation.</p>
+  </div>
 </details>
 <div id="bar" class="hud">
   <div class="grp"><label for="spd">speed</label><input id="spd" type="range" min="0" max="9" step="1" value="6"><button id="pause" type="button" aria-pressed="false" title="Space">pause</button><button id="one" type="button" title="One generation (.)">step</button></div>
   <div class="grp">
-    <button id="soup" type="button" title="Fill with random cells (N)">soup</button>
+    <button id="restart" type="button" title="Start again from the seed (B)">restart</button>
     <button id="clear" type="button" title="Empty the grid (C)">clear</button>
   </div>
 </div>
-<div id="hint"><b>wheel</b> or <b>pinch</b> to zoom · <b>drag</b> to move · the rule is top right</div>
+<div id="hint"><b>wheel</b> or <b>pinch</b> to zoom · <b>drag</b> to move · the world is top right</div>
 <div id="fail" hidden>This needs WebGL 2, and it could not start in this browser.</div>
 <script>setTimeout(()=>{if(!window.__evo)document.getElementById('fail').hidden=false},6000);</script>
 <script type="module" src="evo.js"></script>

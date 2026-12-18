@@ -35,16 +35,25 @@ html,body{height:100%;margin:0;background:var(--void);color:var(--ink);overflow:
 #tr summary span:first-child::after{content:" +"}
 #tr[open] summary span:first-child::after{content:" −"}
 #tr:not([open]){width:auto}
-#rname{color:var(--ink);letter-spacing:.04em;text-transform:none;font-weight:500;font-size:11px}
+#wname{color:var(--ink);letter-spacing:.04em;text-transform:none;font-weight:500;font-size:11px}
 #tr .row{display:flex;align-items:center;gap:6px;margin-top:7px}
 #tr .lab{width:44px;font-size:9px;letter-spacing:.08em}
 #tr .row span{font-size:9px}
 input[type=number]{font:500 11px/1 var(--mono);width:52px;box-sizing:border-box;color:var(--ink);background:rgba(5,7,10,.55);border:1px solid var(--line);border-radius:3px;padding:5px 4px;font-variant-numeric:tabular-nums}
-#of{margin-left:auto}
+#tr .scroll{max-height:calc(100vh - 130px);overflow-y:auto;margin-right:-6px;padding-right:6px}
+#tr .sp{padding:4px 0 7px;border-bottom:1px solid var(--line)}
+#tr .sw{width:9px;height:9px;border-radius:2px;flex:none;margin-right:-2px}
+#tr .lab.w{width:auto;margin-left:6px}
+#tr .of{margin-left:auto}
+#tr button.x{margin-left:auto;padding:4px 7px;font-size:12px}
+#tr .wide{width:96px}
+#tr input[type=range]{flex:1;width:auto}
+#muv{width:46px;text-align:right;color:var(--ink)}
+#tr .meta{margin-top:10px}
 #tr p{margin:8px 0 0;font-size:9px;line-height:1.65;letter-spacing:.02em}
 #tr p b{color:var(--ink);font-weight:500}
 select{font:500 10px/1 var(--mono);letter-spacing:.04em;color:var(--ink);background:rgba(5,7,10,.55);border:1px solid var(--line);border-radius:3px;padding:6px 5px;cursor:pointer;max-width:100%}
-#preset{width:100%;margin-top:8px}
+#add{width:100%;margin-top:8px}
 #bar{left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;justify-content:center;gap:8px 18px;padding:26px max(16px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));
   background:linear-gradient(0deg,rgba(5,7,10,.92) calc(100% - 26px),rgba(5,7,10,0))}
 .grp{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px}
