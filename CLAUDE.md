@@ -102,7 +102,6 @@ A fourth piece, toward rules that evolve: species with heritable rules competing
 - `tools/evo-shot.mjs` (`npm run evo`) is the regression check. `check:<gens>` compares the GPU with a CPU reference cell for cell, `period:<max>` finds when the grid repeats, `bench:<gens>` times the step. After a change to the step shader: the r-pentomino gives 116 at 1103 under Life, Bosco's oscillator (`put:bosco`) has period 166 under `R5,B34..45,S33..57`, and `check` agrees on several rules including radius 10. `GPU=1` launches Chromium on the real GPU through Vulkan (a Quadro RTX 3000 here).
 - Speed on that GPU: at 512², about 20 000 generations a second at r = 1, 2 900 at r = 5 and 820 at r = 10; at 1024², about a quarter of that.
 - `tools/evo-ui.mjs` (`npm run evo-ui`) checks the rule panel, the address and the keys. Run it after a change to the page, and on `dist/evo.html` after a build.
-- Playwright is not in `$(npm root -g)` on this machine at the moment; the checks ran with the cached copy in `~/.npm/_npx/e41f203b7505f1fb/node_modules` (1.53.2, which matches the installed headless shell).
 
 ## Known gaps
 
