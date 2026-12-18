@@ -1,4 +1,4 @@
-// Drives the Evo rule panel and keys with real input and reports pass/fail for each.
+// Drives the Evo world panel and keys with real input and reports pass/fail for each.
 // Usage: NODE_PATH=$(npm root -g) node tools/evo-ui.mjs [page]   (default evo/index.html; dist/evo.html checks the build)
 import {createRequire} from 'node:module';import {createServer} from 'node:http';import {readFile} from 'node:fs/promises';import {join, extname, dirname} from 'node:path';import {fileURLToPath} from 'node:url';
 const {chromium} = createRequire(import.meta.url)('playwright');
@@ -8,17 +8,69 @@ const b = await chromium.launch({args: ['--use-gl=angle', '--use-angle=swiftshad
 const page = await b.newPage({viewport: {width: 1280, height: 800}});const errs = [];page.on('pageerror', e => errs.push(e.message));
 let fails = 0;const ok = (n, c, i = '') => {if (!c) fails++;console.log((c ? 'pass  ' : 'FAIL  ') + n + (i ? '  ' + i : ''))};
 const base = `http://localhost:${server.address().port}/${file}?n=128`;
-await page.goto(base + '#R5,C0,M1,S34..58,B34..45,NM');await page.waitForFunction(() => window.__evo);
-const t = () => page.$eval('#rname', e => e.textContent);
-ok('a Golly M1 string in the address loads Bosco', (await t()) === 'R5,B34..45,S33..57 · Bosco', await t());
-await page.fill('#rr', '3');await page.press('#rr', 'Enter');
-ok('radius input changes the rule', (await t()) === 'R3,B34..45,S33..48', await t());
-ok('limits are clamped to the neighbourhood', (await page.$eval('#of', e => e.textContent)) === 'of 48');
-await page.fill('#b0', '0');await page.press('#b0', 'Enter');
-ok('birth from nothing is refused', (await page.$eval('#b0', e => e.value)) === '1');
-ok('the address follows', (await page.evaluate(() => decodeURIComponent(location.hash))) === '#R3,B1..45,S33..48');
-await page.selectOption('#preset', '0');
-ok('a preset loads', (await t()) === 'R1,B3..3,S2..3 · Life' && (await page.evaluate(() => {window.__evo.count();return window.__evo.stats().pop})) > 0);
-await page.focus('#c');await page.keyboard.press('c');ok('C clears', (await page.evaluate(() => {window.__evo.count();return window.__evo.stats().pop})) === 0);
+const E = f => page.evaluate(f);
+const t = () => page.$eval('#wname', e => e.textContent);
+const hash = () => E(() => decodeURIComponent(location.hash));
+const set = async (sel, v) => {await page.fill(sel, '' + v);await page.press(sel, 'Enter')};
+// a fingerprint of the whole state: live cells and a checksum over the genomes
+const print = () => E(() => {const s = window.__evo.state();let h = 0;for (let i = 0; i < s.genome.length; i++) h = (Math.imul(h, 31) + s.genome[i]) >>> 0;return `${s.gen}:${s.alive.reduce((a, c) => a + c, 0)}:${h}`});
+
+const hold = () => E(() => {window.__evo.pause(true);window.__evo.seedWorld()});   // the page may have run a few frames before the pause
+await page.goto(base);await page.waitForFunction(() => window.__evo);await hold();
+ok('the default world has two species and μ 0', (await E(() => window.__evo.species().length)) === 2 && (await E(() => window.__evo.meta().mu32)) === 0 && (await t()) === '2 species', await t());
+ok('each species shows its colour', (await page.$$eval('#sp .sw', s => s.map(e => getComputedStyle(e).backgroundColor))).filter((c, i, a) => a.indexOf(c) === i).length === 2);
+ok('the address carries species, meta-rules, start and seed', /^#sp=R.+;R.+&mu32=0&r=1\.\.10&w=-2\.\.2&start=patches,0\.5&seed=\d+$/.test(await hash()), await hash());
+
+// a link replays the same run
+await E(() => window.__evo.step(12));
+const run = await print(), link = await E(() => location.href);
+await page.goto('about:blank');await page.goto(link);await page.waitForFunction(() => window.__evo);await hold();await E(() => window.__evo.step(12));
+ok('the address replays the run', (await print()) === run, run);
+
+await page.goto('about:blank');await page.goto(base + '#R5,C0,M1,S34..58,B34..45,NM');await page.waitForFunction(() => window.__evo);await E(() => window.__evo.pause(true));
+ok('a Golly M1 string in the address loads Bosco as one species', (await t()) === 'R5,B34..45,S33..57 · Bosco', await t());
+await set('#sp0-r', 3);
+ok('radius input changes the species', (await E(() => window.__evo.species()[0])) === 'R3,B34..45,S33..48,W2', await E(() => window.__evo.species()[0]));
+ok('limits are clamped to the neighbourhood', (await page.$eval('#sp .of', e => e.textContent)) === 'of 48');
+await set('#sp0-b0', 0);
+ok('birth from nothing is refused', (await page.$eval('#sp0-b0', e => e.value)) === '1');
+ok('the address follows', (await hash()).startsWith('#sp=R3,B1..45,S33..48,W2&'), await hash());
+await set('#sp0-w', -1);
+ok('kin weight input', (await E(() => window.__evo.species()[0])) === 'R3,B1..45,S33..48,W-1');
+
+await page.selectOption('#add', '0');
+ok('a preset adds a species', (await E(() => window.__evo.species())).join(' ') === 'R3,B1..45,S33..48,W-1 R1,B3..3,S2..3,W-1' && (await t()) === '2 species', (await E(() => window.__evo.species())).join(' '));
+await page.click('#sp1-x');
+ok('× removes a species', (await E(() => window.__evo.species().length)) === 1 && !(await page.$('#sp0-x')));
+
+await page.focus('#mu');for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
+ok('μ slider: five steps up is 1e-6', (await E(() => window.__evo.meta().mu32)) === Math.round(1e-6 * 2 ** 32) && (await page.$eval('#muv', e => e.textContent)) === '1e-6' && (await hash()).includes('&mu32=4295&'), await page.$eval('#muv', e => e.textContent));
+ok('μ shows in the summary', (await t()).endsWith('· μ 1e-6'), await t());
+await page.focus('#mu');await page.keyboard.press('Home');
+ok('μ slider goes to 0', (await E(() => window.__evo.meta().mu32)) === 0 && (await page.$eval('#muv', e => e.textContent)) === '0');
+
+await set('#wlo', 0);
+ok('w range clamps the species', (await E(() => window.__evo.meta().wlo)) === 0 && (await E(() => window.__evo.species()[0])).endsWith(',W0'), await E(() => window.__evo.species()[0]));
+await set('#rhi', 2);
+ok('radius range clamps the species', (await E(() => window.__evo.meta().rhi)) === 2 && (await E(() => window.__evo.species()[0])).startsWith('R2,'), await E(() => window.__evo.species()[0]));
+await set('#rlo', 5);
+ok('radius range stays ordered', (await E(() => [window.__evo.meta().rlo, window.__evo.meta().rhi].join())) === '5,5');
+
+await page.selectOption('#lay', 'mixed');await set('#dens', .25);
+ok('start layout and density', (await hash()).includes('&start=mixed,0.25&'), await hash());
+await set('#seed', 42);
+ok('seed input restarts from that seed', (await E(() => window.__evo.meta().seed)) === 42 && (await E(() => window.__evo.stats().gen)) === 0);
+const s42 = await print();
+await E(() => window.__evo.step(5));await page.click('#restart');
+ok('restart goes back to the same start', (await print()) === s42);
+await page.click('#reseed');
+ok('reseed picks a new seed', (await E(() => window.__evo.meta().seed)) !== 42);
+
+await page.focus('#c');
+await page.keyboard.press('c');ok('C clears', (await E(() => {window.__evo.count();return window.__evo.stats().pop})) === 0);
+const seed0 = await E(() => window.__evo.meta().seed);
+await page.keyboard.press('n');ok('N reseeds', (await E(() => window.__evo.meta().seed)) !== seed0 && (await E(() => {window.__evo.count();return window.__evo.stats().pop})) > 0);
+const sN = await print();await E(() => window.__evo.step(3));
+await page.keyboard.press('b');ok('B restarts', (await print()) === sN);
 ok('no page errors', !errs.length, errs.join(' | '));
 await b.close();server.close();console.log(fails ? `${fails} failed` : 'all passed');process.exit(fails ? 1 : 0);
