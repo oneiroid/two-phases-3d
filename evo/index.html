@@ -16,8 +16,7 @@
   <div class="name">Evo</div>
   <div class="phase"><span class="dot" id="dot"></span><span id="ph">soup</span></div>
   <div id="cnt">&nbsp;</div>
-  <canvas id="plot" width="340" height="80" aria-hidden="true"></canvas>
-  <div class="key"><span class="k1">alive</span><span class="k2">changing</span></div>
+  <div id="cens"><div class="cs" title="alive, mean of the last two generations"><span>alive</span><canvas id="cs-alive" width="140" height="24"></canvas><b id="cv-alive"></b></div><div class="cs" title="cells that flipped, not counting blink"><span>change</span><canvas id="cs-change" width="140" height="24"></canvas><b id="cv-change"></b></div><div class="cs" title="cells that flipped on both of the last two steps (period 2)"><span>blink</span><canvas id="cs-blink" width="140" height="24"></canvas><b id="cv-blink"></b></div><div class="cs" title="deflate size of the alive bitmap over a random one at the same density; 1 is noise"><span>struct</span><canvas id="cs-struct" width="140" height="24"></canvas><b id="cv-struct"></b></div><div class="cs" title="effective number of genomes, exp(entropy)"><span>genomes</span><canvas id="cs-genomes" width="140" height="24"></canvas><b id="cv-genomes"></b></div><div class="cs" title="effective number of kinds (genomes linked within kin notches)"><span>kinds</span><canvas id="cs-kinds" width="140" height="24"></canvas><b id="cv-kinds"></b></div><div class="cs" title="genomes first seen in the last 5 000 generations holding 1% or more"><span>new</span><canvas id="cs-new" width="140" height="24"></canvas><b id="cv-new"></b></div><div class="cs" title="connected groups of live cells"><span>bodies</span><canvas id="cs-bodies" width="140" height="24"></canvas><b id="cv-bodies"></b></div></div>
   <div id="ev">&nbsp;</div>
 </div>
 <details id="tr" class="hud">

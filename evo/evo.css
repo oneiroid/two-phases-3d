@@ -17,15 +17,15 @@ html,body{height:100%;margin:0;background:var(--void);color:var(--ink);overflow:
 .hud{position:fixed;font:300 11px/1.6 var(--mono);letter-spacing:.04em;color:var(--ink-dim);font-variant-numeric:tabular-nums}
 /* the two corner panels sit on a dark plate, because the grid behind them can be any colour */
 #tl,#tr{padding:9px 11px 10px;border-radius:5px;background:rgba(5,7,10,.72);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
-#tl{top:calc(5px + env(safe-area-inset-top,0px));left:max(5px,env(safe-area-inset-left,0px));pointer-events:none;width:170px}
+#tl{top:calc(5px + env(safe-area-inset-top,0px));left:max(5px,env(safe-area-inset-left,0px));width:190px}
 #tl .name{font-weight:500;font-size:10px;letter-spacing:.22em;text-transform:uppercase}
 #tl .phase{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink);font-weight:500;letter-spacing:.06em;margin-top:2px}
 #tl .dot{width:7px;height:7px;border-radius:50%;background:var(--change);box-shadow:0 0 8px currentColor;transition:background .4s}
 #cnt{white-space:nowrap}
-#plot{display:block;width:170px;height:40px;margin-top:8px}
-#tl .key{display:flex;gap:8px;white-space:nowrap;font-size:9px;letter-spacing:.06em;margin-top:3px}
-#tl .key span::before{content:"";display:inline-block;width:10px;height:2px;margin-right:5px;vertical-align:middle;border-radius:1px;background:var(--alive)}
-#tl .key .k2::before{background:var(--change)}
+#cens{margin-top:6px}
+.cs{display:grid;grid-template-columns:44px 70px 1fr;align-items:center;gap:6px;font-size:9px;line-height:14px}
+.cs canvas{width:70px;height:12px}
+.cs b{font-weight:300;color:var(--ink);text-align:right}
 #ev{margin-top:6px;font-size:10px;color:var(--ink);opacity:0;transition:opacity 1.5s}
 #ev.on{opacity:1;transition:opacity .2s}
 #tr{top:calc(5px + env(safe-area-inset-top,0px));right:max(5px,env(safe-area-inset-right,0px));width:248px;box-sizing:border-box}
@@ -74,7 +74,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 @media (max-width:640px){
   #tl{width:auto}
   #tr{top:calc(78px + env(safe-area-inset-top,0px));max-width:calc(100vw - 10px)}
-  #plot,#tl .key{display:none}
+  #cens{display:none}
   input[type=range]{width:64px}
   #bar{gap:6px 10px}
   button{padding:8px 7px}

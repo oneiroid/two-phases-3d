@@ -1,9 +1,9 @@
-// One Evo world, headless, with a species census every few generations (a stopgap until phase 3 builds the census into the page).
+// One Evo world, headless, logging the page's census (__evo.census(), PLAN.md "Phase 3 census") every few generations.
 // Usage: NODE_PATH=$(npm root -g) node tools/evo-census.mjs <out-dir> <name> '<seedWorld json>' '<setMeta json>' <gens> [every=500] [n=512]
-// Prints one line per census: gen, alive share, share of cells changed since the last census, distinct genomes, the share of each
-// starting species and of all other genomes (mutants), and the top genome (the JSON lists the top five with their shares). Appends the same as JSON to <out-dir>/<name>.jsonl and
-// saves <out-dir>/<name>-<gen>.png at every fifth census (and copies it to <name>-latest.png). GPU=1 uses the real GPU.
-// With phase 2c (state() has age), the line ends with the mean age of live cells, and the JSON has it as `age`.
+// Steps every − 1 generations, then the census steps one more so it sees two consecutive states. Prints one line per census and appends
+// the census as JSON to <out-dir>/<name>.jsonl, with the older fields kept for the live pages: changed (all flips, change + blink),
+// species (share of each starting genome), mutants (all other live cells), top (the top genome). Saves <out-dir>/<name>-<gen>.png at
+// every fifth census (and copies it to <name>-latest.png). GPU=1 uses the real GPU.
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import {readFile, mkdir, appendFile, writeFile, copyFile} from 'node:fs/promises';
@@ -36,34 +36,20 @@ await page.goto(`http://localhost:${server.address().port}/evo/index.html?n=${n}
 await page.waitForFunction(() => window.__evo, null, {timeout: 20000});
 await page.evaluate(([w, m]) => {
   const e = window.__evo;e.pause(true);e.setMeta(m);e.seedWorld(w);
-  const s = e.state(), k = [];
-  for (let i = 0; i < s.N * s.N; i++) if (s.alive[i]) {const g = s.genome.slice(4 * i, 4 * i + 4).join(',');if (!k.includes(g)) k.push(g)}
-  window.__start = k;window.__prev = null;
+  window.__start = e.species();
 }, [JSON.parse(worldJ), JSON.parse(metaJ)]);
-const census = () => page.evaluate(() => {
-  const s = window.__evo.state(), NN = s.N * s.N, cnt = new Map();
-  let alive = 0, changed = 0, ages = 0;
-  for (let i = 0; i < NN; i++) {
-    if (window.__prev && window.__prev[i] !== s.alive[i]) changed++;
-    if (!s.alive[i]) continue;
-    alive++;if (s.age) ages += s.age[i];
-    const g = s.genome[4 * i] + ',' + s.genome[4 * i + 1] + ',' + s.genome[4 * i + 2] + ',' + s.genome[4 * i + 3];
-    cnt.set(g, (cnt.get(g) || 0) + 1);
-  }
-  window.__prev = Uint8Array.from(s.alive);
-  const sp = window.__start.map(g => +((cnt.get(g) || 0) / NN).toFixed(4));
-  const mut = +((alive - window.__start.reduce((a, g) => a + (cnt.get(g) || 0), 0)) / NN).toFixed(4);
-  const txt = g => {const u = g.split(',').map(Number);return `R${u[0] >> 9},B${u[0] & 511}..${u[1] & 511},S${u[2]}..${u[3]},W${(u[1] >> 9) - 2}`};
-  const tops = [...cnt].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([g, c]) => [txt(g), +(c / NN).toFixed(4)]);
-  return {gen: s.gen, alive: +(alive / NN).toFixed(4), changed: +(changed / NN).toFixed(4), genomes: cnt.size, species: sp, mutants: mut, top: tops[0]?.[0] || '-', tops, ...(s.age ? {age: alive ? +(ages / alive).toFixed(1) : 0} : {})};
+const census = () => page.evaluate(async () => {
+  const c = await window.__evo.census({of: window.__start});
+  const sum = c.of.reduce((a, v) => a + v, 0);
+  return {...c, changed: +(c.change + c.blink).toFixed(4), species: c.of, mutants: +(c.alive - sum).toFixed(4), tops: c.top, top: c.top[0]?.[0] || '-'};
 });
 const t0 = Date.now();
 let i = 0;
 for (let g = 0; g <= gens; g += every, i++) {
-  if (g) await page.evaluate(k => window.__evo.step(k), every);
+  if (g) await page.evaluate(g => window.__evo.step(g - 1 - window.__evo.stats().gen), g);   // the census steps the last one
   const c = await census();
   c.s = +((Date.now() - t0) / 1000).toFixed(1);
-  console.log(`${name} gen ${c.gen} alive ${c.alive} changed ${c.changed} genomes ${c.genomes} species ${c.species.join('/')} mutants ${c.mutants} top ${c.top} (${c.s} s)${c.age !== undefined ? ' age ' + c.age : ''}`);
+  console.log(`${name} gen ${c.gen} alive ${c.alive} (mean ${c.aliveMean}) change ${c.change} blink ${c.blink} struct ${c.structure} genomes ${c.genomes} (eff ${c.genomesEff}) kinds ${c.kinds} (eff ${c.kindsEff}) new ${c.novelty} bodies ${c.bodies} (max ${c.bodyMax}) top ${c.top} (${c.s} s, census ${c.ms} ms)`);
   await appendFile(jl, JSON.stringify(c) + '\n');
   if (i % 5 === 0 || g + every > gens) {
     await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
