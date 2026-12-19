@@ -533,7 +533,7 @@ const kdist = (g, h) => {
   return Math.abs(g.r - h.r) + Math.abs(g.w - h.w) + c(g.b0 - h.b0) + c(g.b1 - h.b1) + c(g.s0 - h.s0) + c(g.s1 - h.s1);
 };
 const deflated = b => new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer().then(a => a.byteLength);
-const KCAP = 1500;   // kinds are clustered over the most common KCAP genomes; rarer ones count as kinds of their own
+const KCAP = 1500;   // kinds are formed over the most common KCAP genomes; rarer ones count as kinds of their own
 // The readout: one sparkline per measure over the last CH censuses (one every few seconds while running).
 const CH = 160, chist = [], pc = v => (v * 100 < 10 ? (v * 100).toFixed(1) : Math.round(v * 100)) + '%';
 const SPARK = [['alive', c => c.aliveMean, pc], ['change', c => c.change, pc], ['blink', c => c.blink, pc], ['struct', c => c.structure, v => v.toFixed(2)],
@@ -575,13 +575,17 @@ async function census(o = {}) {
   const cut = Math.round(alive / NN * 2 ** 32), rb = new Uint8Array(W * N);
   for (let i = 0; i < NN; i++) if (pcg((i ^ 0x5bd1e995) >>> 0) < cut) rb[(i / N | 0) * W + ((i % N) >> 3)] |= 1 << (i & 7);
   const sizes = Promise.all([deflated(bits), deflated(rb)]);
-  // diversity: genomes, and kinds (single-link at distance <= max(kin, 1), most common genome first)
+  // diversity: genomes, and kinds. A kind is founded by its most common genome and holds the genomes within max(kin, 1) of the founder
+  // (founder's view); genomes are taken most common first, each joins the first kind whose founder is close enough. Single-link
+  // chained whole mutant lines into one kind.
   const gs = [...cnt].sort((a, b) => b[1] - a[1]), K = Math.min(gs.length, KCAP), kmax = Math.max(meta.kin, 1);
   const un = gs.slice(0, K).map(([k]) => unpack(keyPack(k)));
-  const kp = Int32Array.from({length: K}, (_, i) => i), kf = i => {while (kp[i] !== i) i = kp[i] = kp[kp[i]];return i};
-  for (let i = 0; i < K; i++) for (let j = i + 1; j < K; j++) if (kdist(un[i], un[j]) <= kmax) {const a = kf(i), b = kf(j);if (a !== b) kp[Math.max(a, b)] = Math.min(a, b)}
-  const kc = new Map();
-  for (let i = 0; i < gs.length; i++) {const r = i < K ? kf(i) : i;kc.set(r, (kc.get(r) || 0) + gs[i][1])}
+  const founders = [], kc = new Map();
+  for (let i = 0; i < gs.length; i++) {
+    let r = i;
+    if (i < K) {for (const f of founders) if (kdist(un[f], un[i]) <= kmax) {r = f;break}if (r === i) founders.push(i)}
+    kc.set(r, (kc.get(r) || 0) + gs[i][1]);
+  }
   const eff = m => {let h = 0;for (const c of m) {const p = c / alive;h -= p * Math.log(p)}return alive ? Math.exp(h) : 0};
   const kinds = [...kc].sort((a, b) => b[1] - a[1]), lead = kinds.length ? gText(unpack(keyPack(gs[kinds[0][0]][0]))) : '-';
   // turnover
@@ -627,7 +631,8 @@ function speciesRows() {
   const box = $('sp');box.textContent = '';
   species.forEach((q, n) => {
     const d = document.createElement('div');d.className = 'sp';
-    const inp = (k, lab, min, max) => `<input id="sp${n}-${k}" type="number" step="1" min="${min}" max="${max}" value="${q[k]}" aria-label="species ${n + 1} ${lab}">`;
+    const fixed = k => k === 'b1' && meta.bw || k === 's1' && meta.sw;   // set by the window width
+    const inp = (k, lab, min, max) => `<input id="sp${n}-${k}" type="number" step="1" min="${min}" max="${max}" value="${q[k]}" aria-label="species ${n + 1} ${lab}"${fixed(k) ? ' disabled' : ''}>`;
     const m = size(q.r);
     d.innerHTML = `<div class="row"><span class="sw" style="background:${gcol(q)}"></span><label class="lab" for="sp${n}-r">radius</label>${inp('r', 'radius', meta.rlo, meta.rhi)}`
       + `<label class="lab w" for="sp${n}-w">w</label>${inp('w', 'kin weight', meta.wlo, meta.whi)}`
@@ -669,8 +674,9 @@ function showWorld() {
     const m = muNow();
     $('mu').value = m ? Math.max(1, Math.min(MU_STEPS, Math.round(4 * (Math.log10(m) + 7)) + 1)) : 0;
     $('muv').textContent = muText(m);
-    for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P', 'seed']) $(k).value = meta[k];
+    for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P', 'bw', 'sw', 'seed']) $(k).value = meta[k];
     $('Pv').textContent = `/256 · ${Math.round(meta.P / 2.56)}%`;
+    for (const k of ['bw', 'sw']) $(k + 'v').textContent = meta[k] ? `/256 · ${Math.round(meta[k] / 2.56)}% of M` : 'free';
     $('lay').value = start.layout;$('dens').value = start.density;
     try {history.replaceState(null, '', '#' + address())} catch {}
   }
@@ -699,7 +705,7 @@ $('add').onchange = e => {
 };
 $('mu').oninput = e => {$('muv').textContent = muText(muAt(+e.target.value))};
 $('mu').onchange = e => {setMeta({mu: muAt(+e.target.value)});seedWorld()};
-for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P']) $(k).onchange = e => {setMeta({[k]: +e.target.value});e.target.value = meta[k];seedWorld()};   // shows the clamped value even when nothing changed
+for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P', 'bw', 'sw']) $(k).onchange = e => {setMeta({[k]: +e.target.value});e.target.value = meta[k];seedWorld()};   // shows the clamped value even when nothing changed
 $('seed').onchange = e => seedWorld({seed: +e.target.value});
 $('lay').onchange = e => seedWorld({layout: e.target.value});
 $('dens').onchange = e => seedWorld({density: +e.target.value});

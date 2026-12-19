@@ -19,7 +19,7 @@ const hold = () => E(() => {window.__evo.pause(true);window.__evo.seedWorld()});
 await page.goto(base);await page.waitForFunction(() => window.__evo);await hold();
 ok('the default world has two species and μ 0', (await E(() => window.__evo.species().length)) === 2 && (await E(() => window.__evo.meta().mu32)) === 0 && (await t()) === '2 species', await t());
 ok('each species shows its colour', (await page.$$eval('#sp .sw', s => s.map(e => getComputedStyle(e).backgroundColor))).filter((c, i, a) => a.indexOf(c) === i).length === 2);
-ok('the address carries species, meta-rules, start and seed', /^#sp=R.+;R.+&mu32=0&r=1\.\.10&w=-2\.\.2&kin=0&L=0&D=0&P=256&start=patches,0\.5&seed=\d+$/.test(await hash()), await hash());
+ok('the address carries species, meta-rules, start and seed', /^#sp=R.+;R.+&mu32=0&r=1\.\.10&w=-2\.\.2&kin=0&L=0&D=0&P=256&bw=0&sw=0&start=patches,0\.5&seed=\d+$/.test(await hash()), await hash());
 
 // a link replays the same run
 await E(() => window.__evo.step(12));
@@ -73,6 +73,11 @@ await set('#P', 200);
 ok('update input: meta, address, summary and share', (await E(() => window.__evo.meta().P)) === 200 && (await hash()).includes('&P=200&') && (await t()).endsWith('· P 200') && (await page.$eval('#Pv', e => e.textContent)) === '/256 · 78%', await t());
 await set('#P', 0);
 ok('update is clamped to at least 1', (await E(() => window.__evo.meta().P)) === 1 && (await page.$eval('#P', e => e.value)) === '1');
+await set('#bw', 31);await set('#sw', 55);
+ok('window widths: meta, address, fitted species, b1 and s1 locked', (await E(() => [window.__evo.meta().bw, window.__evo.meta().sw].join())) === '31,55' && (await hash()).includes('&bw=31&sw=55&')
+  && (await E(() => window.__evo.state())).alive.length > 0 && (await page.$eval('#sp0-b1', e => e.disabled)) && (await page.$eval('#sp0-s1', e => e.disabled)) && (await page.$eval('#bwv', e => e.textContent)) === '/256 · 12% of M', await E(() => window.__evo.species().join(' ')));
+await set('#bw', 0);await set('#sw', 0);
+ok('free widths unlock b1 and s1', !(await page.$eval('#sp0-b1', e => e.disabled)) && (await page.$eval('#bwv', e => e.textContent)) === 'free');
 await set('#L', 300);
 ok('lifespan is clamped to 255', (await E(() => window.__evo.meta().L)) === 255 && (await page.$eval('#L', e => e.value)) === '255');
 await page.selectOption('#lay', 'mixed');await set('#dens', .25);
