@@ -1,6 +1,6 @@
 // Self-test of the Evo CPU reference (tools/evo-ref.mjs) against evo/PLAN.md, "Phase 2 rule, exact". Node only.
 // Usage: node tools/evo-ref-test.mjs   (npm run evo-ref). Prints pass/fail per test; exits non-zero on any failure.
-import {pcg, rnd, M, pack, unpack, fmt, step, stepPlain, dist, mutate} from './evo-ref.mjs';
+import {pcg, rnd, M, pack, unpack, fmt, step, stepPlain, dist, mutate, fit, Wb} from './evo-ref.mjs';
 import {execSync} from 'node:child_process';
 import {writeFileSync, mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -504,6 +504,69 @@ for (const Pv of [128, 32, 200]) {
     rows.push(`empty with a parent that births it, ${skips(x, y) ? 'skips' : 'updates'}: ${born ? 'born' : 'empty'}`);
   }
   report('(h) a skipping cell keeps its state (live ages and lives regardless of rule, L and air; empty stays empty)', ok, rows.join('; '));
+}
+
+// ---- Phase 2f: window widths bw, sw ----
+// (i) bw = sw = 0 (and absent) equals the 2e reference as committed in cedd762, on a mutating world with kin 2, L 16, D 2, P 200.
+{
+  let old = null;
+  try {
+    const dir = mkdtempSync(join(tmpdir(), 'evo-ref-')), f = join(dir, 'evo-ref-2e.mjs');
+    writeFileSync(f, execSync('git show cedd762:tools/evo-ref.mjs', {cwd: dirname(fileURLToPath(import.meta.url))}));
+    old = await import(f);
+  } catch (e) {report('(i) bw = sw = 0 equals the 2e reference (cedd762)', false, 'could not load it from git: ' + e.message)}
+  if (old) for (const [label, extra] of [['bw 0, sw 0', {bw: 0, sw: 0}], ['bw, sw absent', {}]]) {
+    const N = 64, rand = prng(66), meta = {mu32: 2 ** 29, rlo: 1, rhi: 8, wlo: -2, whi: 2, seed: 3, kin: 2, L: 16, D: 2, P: 200, ...extra};
+    const sp = [{r: 5, b0: 31, b1: 45, s0: 30, s1: 57, w: 0}, {r: 3, b0: 11, b1: 17, s0: 8, s1: 18, w: 0}];
+    let a = world(N, meta);a.age = new Uint8Array(N * N);
+    for (let p = 0; p < N * N; p++) if (rand() < 0.5) {a.alive[p] = 1;a.genome.set(pack(sp[p % N < N / 2 ? 0 : 1]), 4 * p);a.age[p] = Math.floor(rand() * 16)}
+    let b = {...a, meta: {...a.meta}}, bad = -1;
+    for (let t = 1; t <= 60 && bad < 0; t++) {
+      a = step(a);b = old.step(b);
+      if (Buffer.compare(Buffer.from(a.alive), Buffer.from(b.alive)) || Buffer.compare(Buffer.from(a.genome.buffer), Buffer.from(b.genome.buffer)) || Buffer.compare(Buffer.from(a.age), Buffer.from(b.age))) bad = t;
+    }
+    report(`(i) ${label} equals the 2e reference (cedd762): default pair, kin 2, L 16, D 2, P 200, mu32 2^29, 60 generations`, bad < 0, bad < 0 ? '' : `differs at generation ${bad}`);
+  }
+}
+// (i) with bw 31, sw 55 every newborn fits, over a mutating run in which radii change.
+{
+  const N = 64, rand = prng(77), meta = {mu32: 2 ** 30, rlo: 1, rhi: 8, wlo: -2, whi: 2, seed: 12, kin: 2, bw: 31, sw: 55};
+  const sp = [{r: 5, b0: 31, b1: 45, s0: 30, s1: 55, w: 0}, {r: 3, b0: 11, b1: 16, s0: 8, s1: 18, w: 0}].map(g => fit(g, meta));
+  let st = world(N, meta);
+  for (let p = 0; p < N * N; p++) if (rand() < 0.5) set(st, p % N, Math.floor(p / N), sp[p % N < N / 2 ? 0 : 1]);
+  let births = 0, muts = 0, bad = null;const radii = new Set();
+  for (let t = 0; t < 40 && !bad; t++) {
+    const nx = step(st);muts += nx.mutations;
+    for (let p = 0; p < N * N; p++) if (!st.alive[p] && nx.alive[p]) {
+      births++;const g = unpack(...nx.genome.subarray(4 * p, 4 * p + 4));radii.add(g.r);
+      if (g.b1 !== g.b0 + Wb(g.r, 31) || g.s1 !== g.s0 + Wb(g.r, 55) || g.b0 < 1 || g.b1 > M(g.r) || g.s1 > M(g.r)) bad = g;
+    }
+    st = nx;
+  }
+  report('(i) bw 31, sw 55: every newborn has b1 = b0 + Wb(r) and s1 = s0 + Ws(r)', !bad && radii.size > 2,
+    bad ? `misfit ${fmt(bad)}` : `${births} births, ${muts} mutations, radii ${[...radii].sort((a, b) => a - b).join(',')}`);
+}
+// (i) a b1 (s1) draw moves the whole window, through b0 (s0); a b0 draw too. r 5: M 120, step 3, Wb 14 at bw 31, Ws 25 at sw 55.
+{
+  const meta = {rlo: 1, rhi: 10, wlo: -2, whi: 2, bw: 31, sw: 55}, G = fit({r: 5, b0: 31, b1: 45, s0: 30, s1: 55, w: 0}, meta);
+  const hFor = (gene, dir) => {let h = 0;while (h % 6 !== gene || ((h >>> 8) & 1) !== dir) h++;return h};
+  const cases = [['b1 +', 2, 1, 'R5,B34..48,S30..55,W0'], ['b1 -', 2, 0, 'R5,B28..42,S30..55,W0'], ['b0 +', 1, 1, 'R5,B34..48,S30..55,W0'],
+    ['s1 +', 4, 1, 'R5,B31..45,S33..58,W0'], ['s1 -', 4, 0, 'R5,B31..45,S27..52,W0'], ['r +', 0, 1, 'R6,B31..51,S30..66,W0'], ['r -', 0, 0, 'R4,B31..40,S30..47,W0']];
+  const bad = cases.filter(([, g, d, want]) => fmt(mutate(G, hFor(g, d), meta)) !== want);
+  report('(i) a limit draw moves its window as a whole; a radius change refits the widths', fmt(G) === 'R5,B31..45,S30..55,W0' && !bad.length,
+    bad.length ? bad.map(([n, g, d, want]) => `${n}: got ${fmt(mutate(G, hFor(g, d), meta))}, want ${want}`).join('; ') : cases.map(c => `${c[0]} ${c[3]}`).join('; '));
+}
+// (i) the fit at the top edge: b0 = M − Wb, b1 = M; and b0 >= 1 holds at bw 255.
+{
+  const rows = [];let ok = true;
+  for (const [g, meta, want] of [
+    [{r: 5, b0: 118, b1: 120, s0: 115, s1: 120, w: 0}, {bw: 31, sw: 55}, 'R5,B106..120,S95..120,W0'],
+    [{r: 1, b0: 8, b1: 8, s0: 8, s1: 8, w: 0}, {bw: 255, sw: 255}, 'R1,B1..8,S1..8,W0'],
+    [{r: 10, b0: 1, b1: 3, s0: 0, s1: 5, w: 0}, {bw: 255, sw: 0}, 'R10,B1..439,S0..5,W0'],
+  ]) {
+    const f = fit(g, meta);if (fmt(f) !== want) ok = false;rows.push(`${fmt(g)} bw ${meta.bw} sw ${meta.sw} -> ${fmt(f)}${fmt(f) === want ? '' : ` (want ${want})`}`);
+  }
+  report('(i) fit at the top edge', ok, rows.join('; '));
 }
 
 console.log(fails ? `${fails} test(s) failed` : 'all tests passed');

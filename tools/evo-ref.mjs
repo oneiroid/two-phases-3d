@@ -1,5 +1,5 @@
 // CPU reference for Evo. No DOM, runs in Node.
-// step() follows evo/PLAN.md, sections "Phase 2 rule, exact", "Phase 2b amendment, exact" (kin) and "Phase 2c amendment, exact" (age, lifespan L) "Phase 2d amendment, exact" (air D) and "Phase 2e amendment, exact" (update chance P), written from that text alone (not from evo/evo.js),
+// step() follows evo/PLAN.md, sections "Phase 2 rule, exact", "Phase 2b amendment, exact" (kin) and "Phase 2c amendment, exact" (age, lifespan L) "Phase 2d amendment, exact" (air D) "Phase 2e amendment, exact" (update chance P) and "Phase 2f amendment, exact" (window widths bw, sw), written from that text alone (not from evo/evo.js),
 // so that comparing it with the GPU world cell for cell catches bugs on either side.
 // stepPlain() is the phase 1 rule (one rule, no genomes) used by `check:` in tools/evo-shot.mjs.
 
@@ -30,8 +30,13 @@ export function dist(G, H) {
 }
 
 // Mutation of a newborn genome g, given h = rnd(x, y, gen, 0, 2). Returns a new genome.
-export function mutate(g, h, {rlo, rhi, wlo, whi}) {
-  const n = {...g}, gene = GENES[h % 6], d = (h >>> 8) & 1 ? 1 : -1;
+// Phase 2f: with bw > 0 (sw > 0) a b1 (s1) mutation acts on b0 (s0), and the result is fitted to the fixed widths.
+export function mutate(g, h, meta) {
+  const {rlo, rhi, wlo, whi} = meta, bw = meta.bw ?? 0, sw = meta.sw ?? 0;
+  let gene = GENES[h % 6];
+  if (bw > 0 && gene === 'b1') gene = 'b0';
+  if (sw > 0 && gene === 's1') gene = 's0';
+  const n = {...g}, d = (h >>> 8) & 1 ? 1 : -1;
   const step = gene === 'r' || gene === 'w' ? 1 : Math.max(1, Math.floor(M(g.r) / 32));
   n[gene] += d * step;
   const cl = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -40,11 +45,21 @@ export function mutate(g, h, {rlo, rhi, wlo, whi}) {
   for (const k of ['b0', 'b1', 's0', 's1']) n[k] = cl(n[k], 0, m);
   n.b0 = Math.max(1, n.b0);
   n.w = cl(n.w, wlo, whi);
+  return fit(n, meta);
+}
+
+// Window widths (2f): Wb(r) = floor(bw·M(r)/256), Ws(r) = floor(sw·M(r)/256); 0 means free.
+export const Wb = (r, bw) => Math.floor(bw * M(r) / 256);
+// Fit a (clamped) genome to the fixed widths. Returns a new genome.
+export function fit(g, meta) {
+  const n = {...g}, m = M(n.r), bw = meta.bw ?? 0, sw = meta.sw ?? 0;
+  if (bw > 0) {const W = Wb(n.r, bw);n.b0 = Math.min(n.b0, m - W);n.b1 = n.b0 + W}
+  if (sw > 0) {const W = Wb(n.r, sw);n.s0 = Math.min(n.s0, m - W);n.s1 = n.s0 + W}
   return n;
 }
 
-// One generation. state = {N, gen, meta: {seed, mu32, rlo, rhi, wlo, whi, kin, L, D, P}, alive: [N·N 0/1], genome: [4·N·N], age: [N·N]}
-// (arrays or typed arrays, index y·N + x; kin, L and D default to 0, P to 256, a missing age to all 0). Returns the next state with typed arrays and gen + 1,
+// One generation. state = {N, gen, meta: {seed, mu32, rlo, rhi, wlo, whi, kin, L, D, P, bw, sw}, alive: [N·N 0/1], genome: [4·N·N], age: [N·N]}
+// (arrays or typed arrays, index y·N + x; kin, L, D, bw and sw default to 0, P to 256, a missing age to all 0). Returns the next state with typed arrays and gen + 1,
 // plus counts of this step: births, mutations (newborns whose mutation draw fired, a no-op after clamping included),
 // aged (cells whose rule held but whose age ran out), smothered (rule and age held, no air), skipped (cells that did not update).
 // With trace = {x, y}, fills trace.log with how that cell was decided.
