@@ -46,6 +46,7 @@ Headless batch runs scored on those five. Random sampling first, to see where an
 2b. Kin by similarity (the amendment below): a neighbour whose genome is within `kin` notches of the cell's own counts as its own kind. Done when both implementations agree bit for bit with `kin > 0`, `kin = 0` still gives phase 2 exactly, and the go/no-go runs are repeated with `kin` 1 to 3. Go/no-go: some `kin` and `w` lets mutants take hold without the grid freezing or filling within 20 000 generations. If none does, the search (phase 5) gets `kin` as one more axis rather than a fixed value.
 2c. Lifespan (the amendment below): a live cell dies when its age reaches `L`, a meta-rule. Still lifes cannot last, so the grid has to keep regrowing, and a rule that only fills space no longer wins by default. Done when both implementations agree bit for bit (age included) with `L > 0`, and `L = 0` gives phase 2b exactly. Go/no-go: for some `L` with `kin ≥ 1` and `μ > 0`, over 20 000 generations on three seeds the grid neither dies, fills (above 80% alive) nor freezes, and the leading genome changes at least once after generation 5 000.
 2d. Air (the amendment below): a live cell dies when no empty cell lies within `D` steps along its row or column. A cost of crowding by all life, not by kind, because the filled grid of 2c was a mosaic of about 40 kinds each counting only its own (151 of 168 neighbours alive, 31 of them near-kin; every cell above its own `s1` counting all life, none counting kin). Densest pattern that passes: stripes `2D` wide, so at most `2D/(2D+1)` alive. Exploratory: a few runs at `D` = 1, 2, 3 to see what grows, no go/no-go threshold.
+2e. Update chance (the amendment below): each cell updates with chance `P/256` per generation and otherwise keeps its state. A whole-grid period-2 flip cannot stay in step, which should break the strobe that air runs end in. `P = 256` is phase 2d exactly. Exploratory: a few runs at D 1 and D 3, read with the census (blink should fall).
 3. Census of species and the five measures, in the page and in the readout. Spec in "Phase 3 census" below. Done when the page shows them live, `__evo.census()` returns them, and `tools/evo-census.mjs` logs them, on the 2d worlds (D 1, D 3) where the strobe and the bands should read differently.
 4. Headless runner on the real GPU through `jobq`, with a live progress page. If generations per second are too low, tile many small worlds into one texture.
 5. Search: random, then MAP-Elites. Output: ranked meta-rules with replay links.
@@ -144,6 +145,16 @@ Everything in phases 2 to 2c holds, with one more survival condition and one new
 **Live cell** `p` with genome `G` and age `a`: it stays alive iff `2·s0 ≤ c2(p, G) ≤ 2·s1`, and (`L = 0` or `a + 1 < L`), and it has air. Empty cells are unchanged.
 
 **Meta-rule** `D`, an integer in `[0, 20]`, default 0 (off). It joins the others in `setMeta`, `state().meta` and the address (`D=`; left out means 0). With `D = 0` this is phase 2c exactly.
+
+## Phase 2e amendment, exact
+
+Everything in phases 2 to 2d holds, except that a cell may skip a generation.
+
+**Update draw.** Cell `p = (x, y)` updates in the step from `gen` iff `P = 256` or `rnd(x, y, gen, 1, 3) mod 256 < P`. (`k = 1` with salt 3 is a hash input nothing else uses: the reservoir uses salt 0, mutation and seeding use `k = 0`.)
+
+**A cell that updates** follows the phase 2 to 2d rules unchanged. **A cell that skips** keeps its state: a live cell stays alive with the same genome and its age becomes `min(a + 1, 255)` as for any survivor (lifespan and air are not checked that generation); an empty cell stays empty. Skipping draws nothing else: the reservoir and mutation draws of updating cells are as before.
+
+**Meta-rule** `P`, an integer in `[1, 256]`, default 256 (every cell updates). It joins the others in `setMeta`, `state().meta` and the address (`P=`; left out means 256). With `P = 256` this is phase 2d exactly.
 
 ## Progress log
 
