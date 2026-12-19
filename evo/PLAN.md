@@ -47,6 +47,7 @@ Headless batch runs scored on those five. Random sampling first, to see where an
 2c. Lifespan (the amendment below): a live cell dies when its age reaches `L`, a meta-rule. Still lifes cannot last, so the grid has to keep regrowing, and a rule that only fills space no longer wins by default. Done when both implementations agree bit for bit (age included) with `L > 0`, and `L = 0` gives phase 2b exactly. Go/no-go: for some `L` with `kin ≥ 1` and `μ > 0`, over 20 000 generations on three seeds the grid neither dies, fills (above 80% alive) nor freezes, and the leading genome changes at least once after generation 5 000.
 2d. Air (the amendment below): a live cell dies when no empty cell lies within `D` steps along its row or column. A cost of crowding by all life, not by kind, because the filled grid of 2c was a mosaic of about 40 kinds each counting only its own (151 of 168 neighbours alive, 31 of them near-kin; every cell above its own `s1` counting all life, none counting kin). Densest pattern that passes: stripes `2D` wide, so at most `2D/(2D+1)` alive. Exploratory: a few runs at `D` = 1, 2, 3 to see what grows, no go/no-go threshold.
 2e. Update chance (the amendment below): each cell updates with chance `P/256` per generation and otherwise keeps its state. A whole-grid period-2 flip cannot stay in step, which should break the strobe that air runs end in. `P = 256` is phase 2d exactly. Exploratory: a few runs at D 1 and D 3, read with the census (blink should fall).
+2f. Fixed window widths (the amendment below): the widths of the birth and survival windows are meta-rules, as shares of `M(r)`; genes only place the windows (and set `r`, `w`). A genome can no longer be permissive by widening its windows, so selection has to act on which densities a kind lives at. The lesson from Petri, where form left the genes for the same reason. Exploratory: a few runs with the default pair's widths, with and without air.
 3. Census of species and the five measures, in the page and in the readout. Spec in "Phase 3 census" below. Done when the page shows them live, `__evo.census()` returns them, and `tools/evo-census.mjs` logs them, on the 2d worlds (D 1, D 3) where the strobe and the bands should read differently.
 4. Headless runner on the real GPU through `jobq`, with a live progress page. If generations per second are too low, tile many small worlds into one texture.
 5. Search: random, then MAP-Elites. Output: ranked meta-rules with replay links.
@@ -155,6 +156,18 @@ Everything in phases 2 to 2d holds, except that a cell may skip a generation.
 **A cell that updates** follows the phase 2 to 2d rules unchanged. **A cell that skips** keeps its state: a live cell stays alive with the same genome and its age becomes `min(a + 1, 255)` as for any survivor (lifespan and air are not checked that generation); an empty cell stays empty. Skipping draws nothing else: the reservoir and mutation draws of updating cells are as before.
 
 **Meta-rule** `P`, an integer in `[1, 256]`, default 256 (every cell updates). It joins the others in `setMeta`, `state().meta` and the address (`P=`; left out means 256). With `P = 256` this is phase 2d exactly.
+
+## Phase 2f amendment, exact
+
+Everything in phases 2 to 2e holds, except that window widths may be fixed.
+
+**Meta-rules** `bw` and `sw`, integers in `[0, 255]`, default 0 (free width: phase 2e). With `bw > 0` the birth width for radius `r` is `Wb(r) = floor(bw · M(r) / 256)`; with `sw > 0` the survival width is `Ws(r) = floor(sw · M(r) / 256)`. Both join the others in `setMeta`, `state().meta` and the address (`bw=`, `sw=`; left out means 0).
+
+**Fit.** A genome fits the widths when `b1 = b0 + Wb(r)` (if `bw > 0`) and `s1 = s0 + Ws(r)` (if `sw > 0`). To fit a genome, after the usual clamps (`r` to `[rlo, rhi]`, limits to `[0, M(r)]`, `b0 ≥ 1`, `w` to `[wlo, whi]`): if `bw > 0`, `b0 = min(b0, M(r) − Wb(r))` then `b1 = b0 + Wb(r)`; if `sw > 0`, `s0 = min(s0, M(r) − Ws(r))` then `s1 = s0 + Ws(r)`. Since `bw ≤ 255`, `M(r) − Wb(r) ≥ 1`, so `b0 ≥ 1` still holds. `seedWorld` and `put` fit every genome they write; `setMeta` does not refit live cells.
+
+**Mutation.** The draw is unchanged (`h`, gene `h mod 6`, direction, step with `r` before the change). If `bw > 0` and the gene is `b1`, it acts on `b0` instead; if `sw > 0` and the gene is `s1`, it acts on `s0` instead. So a window moves as a whole. Then the usual clamps, then the fit above.
+
+**Default widths** that keep the default pair close to itself: `bw = 31`, `sw = 55` give `R5,B31..45,S30..55` and `R3,B11..16,S8..18`.
 
 ## Progress log
 
