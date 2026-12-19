@@ -108,9 +108,11 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
   <div class="row"><label class="lab" for="L">life</label><input id="L" type="number" min="0" max="255" step="1"><span>generations, 0 off</span></div>
   <div class="row"><label class="lab" for="D">air</label><input id="D" type="number" min="0" max="20" step="1"><span>cells, 0 off</span></div>
   <div class="row"><label class="lab" for="P">update</label><input id="P" type="number" min="1" max="256" step="1"><span id="Pv">/256</span></div>
+  <div class="row"><label class="lab" for="bw">bw</label><input id="bw" type="number" min="0" max="255" step="1"><span id="bwv">/256</span></div>
+  <div class="row"><label class="lab" for="sw">sw</label><input id="sw" type="number" min="0" max="255" step="1"><span id="swv">/256</span></div>
   <div class="row"><label class="lab" for="lay">start</label><select id="lay"><option value="patches">patches</option><option value="mixed">mixed</option></select><input id="dens" type="number" min="0" max="1" step="0.05" aria-label="start density"></div>
   <div class="row"><label class="lab" for="seed">seed</label><input id="seed" class="wide" type="number" min="0" step="1"><button id="reseed" type="button" title="New seed (N)">reseed</button></div>
-  <p>A cell counts the live cells within its radius, without itself; one with another genome counts <b>w</b>/2, unless it is within <b>kin</b> mutation notches, when it counts as the same kind. A live cell <b>stays</b> by its own genome. An empty cell takes a random live cell that reaches it as parent, is <b>born</b> by the parent's genome and inherits it; with chance <b>μ</b> one gene moves a notch. Radius and w ranges bound mutation. With <b>life</b> above 0, a cell lives at most that many generations. With <b>air</b> above 0, a live cell dies unless an empty cell lies within that many steps along its row or column. Each generation a cell <b>updates</b> with chance P/256 and otherwise stays as it is.</p>
+  <p>A cell counts the live cells within its radius, without itself; one with another genome counts <b>w</b>/2, unless it is within <b>kin</b> mutation notches, when it counts as the same kind. A live cell <b>stays</b> by its own genome. An empty cell takes a random live cell that reaches it as parent, is <b>born</b> by the parent's genome and inherits it; with chance <b>μ</b> one gene moves a notch. Radius and w ranges bound mutation. With <b>life</b> above 0, a cell lives at most that many generations. With <b>air</b> above 0, a live cell dies unless an empty cell lies within that many steps along its row or column. Each generation a cell <b>updates</b> with chance P/256 and otherwise stays as it is. <b>bw</b> and <b>sw</b> above 0 fix the width of the born and stays windows as a share of the neighbourhood; genes then only move the windows.</p>
   </div>
 </details>
 <div id="bar" class="hud">
@@ -134,7 +136,8 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 // With one genome and μ = 0 this is the phase 1 rule. State: an RG8 texture (alive, age) and an RGBA16UI texture (the genome, zero when dead),
 // stepped together in one fragment shader with two outputs. Age feeds the display and the census, and (phase 2c) the lifespan L: with L > 0
 // a live cell of age a survives only if also a + 1 < L. Phase 2d: with air D > 0 it also needs a dead cell within D along its row or
-// column. Phase 2e: with P < 256 a cell updates with chance P/256 and otherwise keeps its state. No libraries.
+// column. Phase 2e: with P < 256 a cell updates with chance P/256 and otherwise keeps its state. Phase 2f: meta-rules bw, sw can fix
+// the birth and survival window widths; mutation then moves a window as a whole. No libraries.
 
 const $ = id => document.getElementById(id);
 const canvas = $('c');
@@ -167,6 +170,7 @@ uniform int kin;          // phase 2b: neighbours within kin mutation notches co
 uniform int L;            // phase 2c: lifespan; 0 is none
 uniform int D;            // phase 2d: air; 0 is off
 uniform int P;            // phase 2e: a cell updates with chance P/256 (256: always)
+uniform ivec2 wid;        // phase 2f: bw, sw; > 0 fixes the birth / survival window width at floor(bw·M(r)/256)
 // T[k] = pcg(gen ^ pcg(seed ^ pcg(8k))) for k = 0..440, T[441] and T[442] the same with k = 0 and salts 1 and 2, T[443] with k = 1
 // and salt 3 (the update draw),
 // so that rnd(x, y, gen, k, salt) = pcg(x ^ pcg(y ^ T[...])). Filled on the CPU every generation.
@@ -221,12 +225,16 @@ int count2(ivec2 p, uvec4 g){
 uvec4 mutate(uvec4 g, uint h){
   int r = int(g.x >> 9u), b0 = int(g.x & 511u), b1 = int(g.y & 511u), w = int(g.y >> 9u) - 2, s0 = int(g.z), s1 = int(g.w);
   int gene = int(h % 6u), d = ((h >> 8u) & 1u) == 1u ? 1 : -1, st = max(1, M(r)/32);
+  if(wid.x > 0 && gene == 2) gene = 1;               // a fixed-width window moves as a whole: b1 acts on b0, s1 on s0
+  if(wid.y > 0 && gene == 4) gene = 3;
   if(gene == 0) r += d; else if(gene == 1) b0 += d*st; else if(gene == 2) b1 += d*st;
   else if(gene == 3) s0 += d*st; else if(gene == 4) s1 += d*st; else w += d;
   r = clamp(r, rng.x, rng.y);
   int m = M(r);
   b0 = max(clamp(b0, 0, m), 1); b1 = clamp(b1, 0, m); s0 = clamp(s0, 0, m); s1 = clamp(s1, 0, m);
   w = clamp(w, rng.z, rng.w);
+  if(wid.x > 0){int wb = wid.x*m/256; b0 = min(b0, m - wb); b1 = b0 + wb;}
+  if(wid.y > 0){int ws = wid.y*m/256; s0 = min(s0, m - ws); s1 = s0 + ws;}
   return uvec4(uint(b0 + 512*r), uint(b1 + 512*(w + 2)), uint(s0), uint(s1));
 }
 void main(){
@@ -394,7 +402,10 @@ const lim = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(+v) || 0));
 function fit({r, b0, b1, s0, s1, w = 2}, m) {
   r = lim(r, m ? m.rlo : 1, m ? m.rhi : RMAX);
   const k = size(r);
-  return {r, b0: lim(b0, 1, k), b1: lim(b1, 0, k), s0: lim(s0, 0, k), s1: lim(s1, 0, k), w: lim(w, m ? m.wlo : -2, m ? m.whi : 2)};
+  const q = {r, b0: lim(b0, 1, k), b1: lim(b1, 0, k), s0: lim(s0, 0, k), s1: lim(s1, 0, k), w: lim(w, m ? m.wlo : -2, m ? m.whi : 2)};
+  if (m?.bw) {const wb = Math.floor(m.bw * k / 256);q.b0 = Math.min(q.b0, k - wb);q.b1 = q.b0 + wb}   // phase 2f: fixed window widths
+  if (m?.sw) {const ws = Math.floor(m.sw * k / 256);q.s0 = Math.min(q.s0, k - ws);q.s1 = q.s0 + ws}
+  return q;
 }
 // Reads R5,B34..45,S33..57,W-1 and Golly's forms (R5,C0,M1,S34..58,B34..45,NM, or with '-' for '..'). M1 counts a live centre, so its survival limits drop by one.
 function parseRule(t) {
@@ -418,7 +429,7 @@ function gcol(q) {
 }
 
 // ---- meta-rules and the world's starting settings ----
-const meta = {seed: 1, mu32: 0, rlo: 1, rhi: RMAX, wlo: -2, whi: 2, kin: 0, L: 0, D: 0, P: 256};
+const meta = {seed: 1, mu32: 0, rlo: 1, rhi: RMAX, wlo: -2, whi: 2, kin: 0, L: 0, D: 0, P: 256, bw: 0, sw: 0};
 const DEFAULT = ['R5,B31..45,S30..57,W0', 'R3,B11..17,S8..18,W0'];   // they coexist: the first holds about 90% of the grid, the second keeps moving pockets
 let species = DEFAULT.map(parseRule), start = {density: .5, layout: 'patches'};
 function setMeta(o = {}) {
@@ -435,6 +446,8 @@ function setMeta(o = {}) {
   if (o.L !== undefined) meta.L = lim(o.L, 0, 255);
   if (o.D !== undefined) meta.D = lim(o.D, 0, 20);
   if (o.P !== undefined) meta.P = lim(o.P, 1, 256);
+  if (o.bw !== undefined) meta.bw = lim(o.bw, 0, 255);
+  if (o.sw !== undefined) meta.sw = lim(o.sw, 0, 255);
   showWorld();
 }
 
@@ -499,7 +512,9 @@ function reset(d = start.density) {
 // Writes live cells given as rows of 'O' (live) and anything else (dead), top row first, centred on a cell, all with one genome
 // (rule text, {r, b0, b1, s0, s1, w}, or the four packed channels; default the first species). Used by the test tools.
 function put(wx, wy, rows, genome) {
-  const q = genomeOf(genome) || species[0], p = pack(q);
+  let q = genomeOf(genome) || species[0];
+  if (meta.bw || meta.sw) q = fit(q, meta);          // phase 2f: put fits the widths (with bw = sw = 0 it writes the genome as given)
+  const p = pack(q);
   const h = rows.length, w = Math.max(...rows.map(r => r.length)), alive = new Uint8Array(w * h), genomes = new Uint16Array(4 * w * h);
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
     const o = j * w + i;                 // texture rows run upward
@@ -543,6 +558,7 @@ function step(n) {
   gl.uniform1i(sim.u.L, meta.L);
   gl.uniform1i(sim.u.D, meta.D);
   gl.uniform1i(sim.u.P, meta.P);
+  gl.uniform2i(sim.u.wid, meta.bw, meta.sw);
   for (let i = 0; i < n; i++) {
     table(gen >>> 0);gl.uniform4uiv(sim.u.T, T);
     gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
@@ -645,7 +661,7 @@ const kdist = (g, h) => {
   return Math.abs(g.r - h.r) + Math.abs(g.w - h.w) + c(g.b0 - h.b0) + c(g.b1 - h.b1) + c(g.s0 - h.s0) + c(g.s1 - h.s1);
 };
 const deflated = b => new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer().then(a => a.byteLength);
-const KCAP = 1500;   // kinds are clustered over the most common KCAP genomes; rarer ones count as kinds of their own
+const KCAP = 1500;   // kinds are formed over the most common KCAP genomes; rarer ones count as kinds of their own
 // The readout: one sparkline per measure over the last CH censuses (one every few seconds while running).
 const CH = 160, chist = [], pc = v => (v * 100 < 10 ? (v * 100).toFixed(1) : Math.round(v * 100)) + '%';
 const SPARK = [['alive', c => c.aliveMean, pc], ['change', c => c.change, pc], ['blink', c => c.blink, pc], ['struct', c => c.structure, v => v.toFixed(2)],
@@ -687,13 +703,17 @@ async function census(o = {}) {
   const cut = Math.round(alive / NN * 2 ** 32), rb = new Uint8Array(W * N);
   for (let i = 0; i < NN; i++) if (pcg((i ^ 0x5bd1e995) >>> 0) < cut) rb[(i / N | 0) * W + ((i % N) >> 3)] |= 1 << (i & 7);
   const sizes = Promise.all([deflated(bits), deflated(rb)]);
-  // diversity: genomes, and kinds (single-link at distance <= max(kin, 1), most common genome first)
+  // diversity: genomes, and kinds. A kind is founded by its most common genome and holds the genomes within max(kin, 1) of the founder
+  // (founder's view); genomes are taken most common first, each joins the first kind whose founder is close enough. Single-link
+  // chained whole mutant lines into one kind.
   const gs = [...cnt].sort((a, b) => b[1] - a[1]), K = Math.min(gs.length, KCAP), kmax = Math.max(meta.kin, 1);
   const un = gs.slice(0, K).map(([k]) => unpack(keyPack(k)));
-  const kp = Int32Array.from({length: K}, (_, i) => i), kf = i => {while (kp[i] !== i) i = kp[i] = kp[kp[i]];return i};
-  for (let i = 0; i < K; i++) for (let j = i + 1; j < K; j++) if (kdist(un[i], un[j]) <= kmax) {const a = kf(i), b = kf(j);if (a !== b) kp[Math.max(a, b)] = Math.min(a, b)}
-  const kc = new Map();
-  for (let i = 0; i < gs.length; i++) {const r = i < K ? kf(i) : i;kc.set(r, (kc.get(r) || 0) + gs[i][1])}
+  const founders = [], kc = new Map();
+  for (let i = 0; i < gs.length; i++) {
+    let r = i;
+    if (i < K) {for (const f of founders) if (kdist(un[f], un[i]) <= kmax) {r = f;break}if (r === i) founders.push(i)}
+    kc.set(r, (kc.get(r) || 0) + gs[i][1]);
+  }
   const eff = m => {let h = 0;for (const c of m) {const p = c / alive;h -= p * Math.log(p)}return alive ? Math.exp(h) : 0};
   const kinds = [...kc].sort((a, b) => b[1] - a[1]), lead = kinds.length ? gText(unpack(keyPack(gs[kinds[0][0]][0]))) : '-';
   // turnover
@@ -739,7 +759,8 @@ function speciesRows() {
   const box = $('sp');box.textContent = '';
   species.forEach((q, n) => {
     const d = document.createElement('div');d.className = 'sp';
-    const inp = (k, lab, min, max) => `<input id="sp${n}-${k}" type="number" step="1" min="${min}" max="${max}" value="${q[k]}" aria-label="species ${n + 1} ${lab}">`;
+    const fixed = k => k === 'b1' && meta.bw || k === 's1' && meta.sw;   // set by the window width
+    const inp = (k, lab, min, max) => `<input id="sp${n}-${k}" type="number" step="1" min="${min}" max="${max}" value="${q[k]}" aria-label="species ${n + 1} ${lab}"${fixed(k) ? ' disabled' : ''}>`;
     const m = size(q.r);
     d.innerHTML = `<div class="row"><span class="sw" style="background:${gcol(q)}"></span><label class="lab" for="sp${n}-r">radius</label>${inp('r', 'radius', meta.rlo, meta.rhi)}`
       + `<label class="lab w" for="sp${n}-w">w</label>${inp('w', 'kin weight', meta.wlo, meta.whi)}`
@@ -753,14 +774,14 @@ function speciesRows() {
   $('add').disabled = species.length >= 6;
 }
 function address() {
-  return `sp=${species.map(gText).join(';')}&mu32=${meta.mu32}&r=${meta.rlo}..${meta.rhi}&w=${meta.wlo}..${meta.whi}&kin=${meta.kin}&L=${meta.L}&D=${meta.D}&P=${meta.P}&start=${start.layout},${start.density}&seed=${meta.seed}`;
+  return `sp=${species.map(gText).join(';')}&mu32=${meta.mu32}&r=${meta.rlo}..${meta.rhi}&w=${meta.wlo}..${meta.whi}&kin=${meta.kin}&L=${meta.L}&D=${meta.D}&P=${meta.P}&bw=${meta.bw}&sw=${meta.sw}&start=${start.layout},${start.density}&seed=${meta.seed}`;
 }
 function readAddress(h) {
   h = decodeURIComponent(h.replace(/^#/, ''));
   if (!h.includes('=')) {const q = parseRule(h);if (q) species = [q];return}     // a phase 1 address: one rule
   const a = Object.fromEntries(h.split('&').map(kv => {const i = kv.indexOf('=');return [kv.slice(0, i), kv.slice(i + 1)]}));
   const two = (t, lo, hi) => {const m = /(-?\d+)\.\.(-?\d+)/.exec(t || '');return m ? {[lo]: +m[1], [hi]: +m[2]} : {}};
-  setMeta({...two(a.r, 'rlo', 'rhi'), ...two(a.w, 'wlo', 'whi'), ...(a.mu32 ? {mu32: +a.mu32} : {}), kin: +a.kin || 0, L: +a.L || 0, D: +a.D || 0, P: +a.P || 256, ...(a.seed ? {seed: +a.seed} : {})});
+  setMeta({...two(a.r, 'rlo', 'rhi'), ...two(a.w, 'wlo', 'whi'), ...(a.mu32 ? {mu32: +a.mu32} : {}), kin: +a.kin || 0, L: +a.L || 0, D: +a.D || 0, P: +a.P || 256, bw: +a.bw || 0, sw: +a.sw || 0, ...(a.seed ? {seed: +a.seed} : {})});
   const sp = (a.sp || '').split(';').map(parseRule).filter(Boolean);
   if (sp.length) species = sp;
   const [lay, d] = (a.start || '').split(',');
@@ -771,7 +792,7 @@ function readAddress(h) {
 let shown = '';
 function showWorld() {
   const one = species.length === 1, nm = one && nameOf(species[0]);
-  $('wname').textContent = (one ? (species[0].w === 2 ? ruleText(species[0]) : gText(species[0])) + (nm ? ' · ' + nm : '') : `${species.length} species`) + (meta.mu32 ? ' · μ ' + muText(muNow()) : '') + (meta.kin ? ' · kin ' + meta.kin : '') + (meta.L ? ' · L ' + meta.L : '') + (meta.D ? ' · D ' + meta.D : '') + (meta.P < 256 ? ' · P ' + meta.P : '');
+  $('wname').textContent = (one ? (species[0].w === 2 ? ruleText(species[0]) : gText(species[0])) + (nm ? ' · ' + nm : '') : `${species.length} species`) + (meta.mu32 ? ' · μ ' + muText(muNow()) : '') + (meta.kin ? ' · kin ' + meta.kin : '') + (meta.L ? ' · L ' + meta.L : '') + (meta.D ? ' · D ' + meta.D : '') + (meta.P < 256 ? ' · P ' + meta.P : '') + (meta.bw ? ' · bw ' + meta.bw : '') + (meta.sw ? ' · sw ' + meta.sw : '');
   const key = address() + '|' + JSON.stringify(meta);
   if (key !== shown) {
     shown = key;
@@ -781,8 +802,9 @@ function showWorld() {
     const m = muNow();
     $('mu').value = m ? Math.max(1, Math.min(MU_STEPS, Math.round(4 * (Math.log10(m) + 7)) + 1)) : 0;
     $('muv').textContent = muText(m);
-    for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P', 'seed']) $(k).value = meta[k];
+    for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P', 'bw', 'sw', 'seed']) $(k).value = meta[k];
     $('Pv').textContent = `/256 · ${Math.round(meta.P / 2.56)}%`;
+    for (const k of ['bw', 'sw']) $(k + 'v').textContent = meta[k] ? `/256 · ${Math.round(meta[k] / 2.56)}% of M` : 'free';
     $('lay').value = start.layout;$('dens').value = start.density;
     try {history.replaceState(null, '', '#' + address())} catch {}
   }
@@ -811,7 +833,7 @@ $('add').onchange = e => {
 };
 $('mu').oninput = e => {$('muv').textContent = muText(muAt(+e.target.value))};
 $('mu').onchange = e => {setMeta({mu: muAt(+e.target.value)});seedWorld()};
-for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P']) $(k).onchange = e => {setMeta({[k]: +e.target.value});e.target.value = meta[k];seedWorld()};   // shows the clamped value even when nothing changed
+for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P', 'bw', 'sw']) $(k).onchange = e => {setMeta({[k]: +e.target.value});e.target.value = meta[k];seedWorld()};   // shows the clamped value even when nothing changed
 $('seed').onchange = e => seedWorld({seed: +e.target.value});
 $('lay').onchange = e => seedWorld({layout: e.target.value});
 $('dens').onchange = e => seedWorld({density: +e.target.value});
