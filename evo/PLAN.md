@@ -49,7 +49,7 @@ Headless batch runs scored on those five. Random sampling first, to see where an
 2e. Update chance (the amendment below): each cell updates with chance `P/256` per generation and otherwise keeps its state. A whole-grid period-2 flip cannot stay in step, which should break the strobe that air runs end in. `P = 256` is phase 2d exactly. Exploratory: a few runs at D 1 and D 3, read with the census (blink should fall).
 2f. Fixed window widths (the amendment below): the widths of the birth and survival windows are meta-rules, as shares of `M(r)`; genes only place the windows (and set `r`, `w`). A genome can no longer be permissive by widening its windows, so selection has to act on which densities a kind lives at. The lesson from Petri, where form left the genes for the same reason. Exploratory: a few runs with the default pair's widths, with and without air.
 3. Census of species and the five measures, in the page and in the readout. Spec in "Phase 3 census" below. Done when the page shows them live, `__evo.census()` returns them, and `tools/evo-census.mjs` logs them, on the 2d worlds (D 1, D 3) where the strobe and the bands should read differently.
-4. Headless runner on the real GPU through `jobq`, with a live progress page. If generations per second are too low, tile many small worlds into one texture.
+4. Headless runner on the real GPU through `jobq`, with a live progress page. If generations per second are too low, tile many small worlds into one texture. Spec in "Phases 4 and 5" below.
 5. Search: random, then MAP-Elites. Output: ranked meta-rules with replay links.
 
 ## Phase 3 census
@@ -64,6 +64,22 @@ One function in the page, `__evo.census()`, used by the readout and by the headl
 6. **bodies**: connected components of live cells (4-neighbour, wrapping): count, and mean and largest size. Splits are not tracked yet.
 
 The readout shows each as a small sparkline over the last few thousand generations; `census()` returns plain numbers. Cost matters only in the headless runner: a census every 500 generations at 512² should cost under 10% of the stepping.
+
+## Phases 4 and 5: runner and first sweep
+
+**Runner** (`tools/evo-sweep.mjs`): one Chromium on the real GPU, one page, many runs in a row (`setMeta` + `seedWorld`, no reload). A run is a meta-rule set plus a seed; it steps `gens` generations at `n`², takes `census()` every `every` generations, saves the final frame, and appends one line to `<out>/runs.jsonl`: the meta-rules, the seed, the replay address (the page's `#…` hash), the census series, and the score below. Batches go through `jobq`, one job per batch of runs, so a stop loses one batch at most. A run that dies stops early.
+
+**Live page** (`<out>/index.html`, served from the repo): a table of finished runs sorted by score, with each run's thumbnail, the five measures and a link that opens the page at the run's address; above it, one small scatter per meta-rule (score against that meta-rule) so the alive corners show. It reloads its data every few seconds.
+
+**Score** over the second half of the run (all from `census()`): five gates in `[0, 1]`, multiplied:
+1. alive: 1 inside 5 to 60% mean alive, falling linearly to 0 at 0% and at 90%.
+2. change: `min(1, change / 0.02)` (blink not counted).
+3. structure: `min(1, (1 − structure) / 0.15)` (0 at noise, 1 at 15% below noise or better).
+4. diversity: `min(1, (kindsEff − 1) / 4)`.
+5. turnover: `min(1, leadChanges / 3)`, plus novelty if the census has it: `min(1, (leadChanges + novel) / 3)`.
+Each gate is stored too, so a run that fails one way shows which. The thresholds are first guesses, to be moved once runs show their spread.
+
+**First sweep** (phase 5, random): 256², 20 000 generations, census every 1 000, the default pair in patches at density 0.5, one random seed per run. Meta-rules drawn independently: μ log-uniform 1e-5 to 1e-3; `rlo` 1, `rhi` 3 to 8; `wlo` −2 to 0, `whi` `wlo` to 2; `kin` 0 to 4; `L` 0 (half the runs) or log-uniform 8 to 128; `D` 0 (a third) or 1 to 8; `P` 256 (half) or 128 to 255; `bw` 0 (a third) or 10 to 80; `sw` 0 (a third) or 20 to 120. About 200 runs. Then: the top ten with links and screenshots, and what the scatters say about each meta-rule.
 
 ## Phase 2 rule, exact
 
