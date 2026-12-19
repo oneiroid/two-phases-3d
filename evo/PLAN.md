@@ -180,6 +180,19 @@ Each phase or session appends what it did, what it measured and what it decided,
   - Air ends the fill. Selection is unchanged: the leaders are still at the permissive corner (`R6`, births from 1, survival from 0), so air shapes where life sits but does not make an easy-birth rule costly.
   - The strobe (seen live by the user): at D 1 and D 2, by generation 3 000, 55 to 62% of cells flip on every step, and the grid alternates 43/69% (D 1) and 48/72% (D 2) alive. Not at generation 300, and not at D 3 (1.9%). Mechanism: an easy-birth leader fills every hole in one step; the filled area has no air, so it dies in the next step; repeat. The census sampled even generations only, so it reported a steady 64% and missed it; phase 3 measures read consecutive steps.
   - Larger D and an "air on both axes" variant (exploration on patched copies outside the repo, one seed, 10 000 generations, measured on three consecutive steps; blink = cells flipping on both of the last two steps): with the current rule, D 3 and D 5 also end in the strobe (blink 72% and 54% by generation 10 000; at D 3 it was 1.9% at generation 3 000), while D 8 to 20 go back to the still fill (86 to 89% alive, under 0.3% of cells changing). Requiring air within D on both the row and the column (a variant, not in the spec) blinks more: 86% at D 3 and 79% at D 5, with alive steady near 50% (the grid inverts each step), and D 8 strobes between 92% and 14%. So wherever air bites, the strobe is where evolution ends up; the shape of the air test does not change that. The strobe needs a fix of its own (period 2 is a product of synchronous update plus easy birth).
+- Phase 3 census (`b28c041`, `2f625ae`, `ebc75d2`): `__evo.census()` in the page, eight sparklines in the readout, logged by `tools/evo-census.mjs`; 70 to 100 ms at 512². Air D up to 20 (`f6c2eb7`, `b954082`).
+- Phase 2e (`f639f76` spec; `ba32652`, `b5ee6bc`, `54d5beb` GPU; `cedd762`, `bbb6f72` reference). The implementations agree on every cell at P 128 (D 2, kin 2, L 16, mutation) and P 200 (four species), 100², 150 generations.
+  - Runs (2d world, kin 2, L 0, one seed, 10 000 generations), census at the end:
+
+    | run | alive | change | blink | structure | leader | looks like |
+    |---|---|---|---|---|---|---|
+    | D 3, P 128 | 65% | 0.1% | 0.1% | 0.95 | `R4,B31..45,S30..57,W0` | a fine frozen maze of short walls; 16 genomes left |
+    | D 3, P 200 | 83% | 9.9% | 15% | 1.00 | `R6,B11..76,S10..72,W0` | even speckle |
+    | D 3, P 240 | 79% | 7.6% | 30% | 0.96 | `R6,B1..60,S10..72,W0` | speckle with dark patches |
+    | D 1, P 200 | 73% | 12.8% | 29% | 0.99 | `R5,B22..66,S27..69,W1` | even speckle |
+
+  - The strobe is gone (alive and its two-step mean within 1 to 2 points), but so are the bands and bodies of 2d: below P 256 the grid freezes (P 128) or boils as noise (structure 0.96 to 1.00, as compressible as random cells). Leaders at P 200 and above are still wide-birth, wide-survival rules. Blink below P 256 is chance flicker, not lockstep. `kinds` reads 1 at kin 2 because single-link chains every mutant line into one kind; the measure needs a stricter link.
+  - Reading after 2b to 2e: each mechanism fixed one symptom (isolation, freezing, filling, strobing) and the next symptom appeared, because the underlying selection is unchanged: a cell is won only by being born into it, so the fastest filler wins every time. Nothing ever takes an occupied cell, so holding ground is never tested.
 
 ## Prior work
 
