@@ -8,7 +8,8 @@
 // With one genome and μ = 0 this is the phase 1 rule. State: an RG8 texture (alive, age) and an RGBA16UI texture (the genome, zero when dead),
 // stepped together in one fragment shader with two outputs. Age feeds the display and the census, and (phase 2c) the lifespan L: with L > 0
 // a live cell of age a survives only if also a + 1 < L. Phase 2d: with air D > 0 it also needs a dead cell within D along its row or
-// column. Phase 2e: with P < 256 a cell updates with chance P/256 and otherwise keeps its state. No libraries.
+// column. Phase 2e: with P < 256 a cell updates with chance P/256 and otherwise keeps its state. Phase 2f: meta-rules bw, sw can fix
+// the birth and survival window widths; mutation then moves a window as a whole. No libraries.
 
 const $ = id => document.getElementById(id);
 const canvas = $('c');
@@ -41,6 +42,7 @@ uniform int kin;          // phase 2b: neighbours within kin mutation notches co
 uniform int L;            // phase 2c: lifespan; 0 is none
 uniform int D;            // phase 2d: air; 0 is off
 uniform int P;            // phase 2e: a cell updates with chance P/256 (256: always)
+uniform ivec2 wid;        // phase 2f: bw, sw; > 0 fixes the birth / survival window width at floor(bw·M(r)/256)
 // T[k] = pcg(gen ^ pcg(seed ^ pcg(8k))) for k = 0..440, T[441] and T[442] the same with k = 0 and salts 1 and 2, T[443] with k = 1
 // and salt 3 (the update draw),
 // so that rnd(x, y, gen, k, salt) = pcg(x ^ pcg(y ^ T[...])). Filled on the CPU every generation.
@@ -95,12 +97,16 @@ int count2(ivec2 p, uvec4 g){
 uvec4 mutate(uvec4 g, uint h){
   int r = int(g.x >> 9u), b0 = int(g.x & 511u), b1 = int(g.y & 511u), w = int(g.y >> 9u) - 2, s0 = int(g.z), s1 = int(g.w);
   int gene = int(h % 6u), d = ((h >> 8u) & 1u) == 1u ? 1 : -1, st = max(1, M(r)/32);
+  if(wid.x > 0 && gene == 2) gene = 1;               // a fixed-width window moves as a whole: b1 acts on b0, s1 on s0
+  if(wid.y > 0 && gene == 4) gene = 3;
   if(gene == 0) r += d; else if(gene == 1) b0 += d*st; else if(gene == 2) b1 += d*st;
   else if(gene == 3) s0 += d*st; else if(gene == 4) s1 += d*st; else w += d;
   r = clamp(r, rng.x, rng.y);
   int m = M(r);
   b0 = max(clamp(b0, 0, m), 1); b1 = clamp(b1, 0, m); s0 = clamp(s0, 0, m); s1 = clamp(s1, 0, m);
   w = clamp(w, rng.z, rng.w);
+  if(wid.x > 0){int wb = wid.x*m/256; b0 = min(b0, m - wb); b1 = b0 + wb;}
+  if(wid.y > 0){int ws = wid.y*m/256; s0 = min(s0, m - ws); s1 = s0 + ws;}
   return uvec4(uint(b0 + 512*r), uint(b1 + 512*(w + 2)), uint(s0), uint(s1));
 }
 void main(){
@@ -268,7 +274,10 @@ const lim = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(+v) || 0));
 function fit({r, b0, b1, s0, s1, w = 2}, m) {
   r = lim(r, m ? m.rlo : 1, m ? m.rhi : RMAX);
   const k = size(r);
-  return {r, b0: lim(b0, 1, k), b1: lim(b1, 0, k), s0: lim(s0, 0, k), s1: lim(s1, 0, k), w: lim(w, m ? m.wlo : -2, m ? m.whi : 2)};
+  const q = {r, b0: lim(b0, 1, k), b1: lim(b1, 0, k), s0: lim(s0, 0, k), s1: lim(s1, 0, k), w: lim(w, m ? m.wlo : -2, m ? m.whi : 2)};
+  if (m?.bw) {const wb = Math.floor(m.bw * k / 256);q.b0 = Math.min(q.b0, k - wb);q.b1 = q.b0 + wb}   // phase 2f: fixed window widths
+  if (m?.sw) {const ws = Math.floor(m.sw * k / 256);q.s0 = Math.min(q.s0, k - ws);q.s1 = q.s0 + ws}
+  return q;
 }
 // Reads R5,B34..45,S33..57,W-1 and Golly's forms (R5,C0,M1,S34..58,B34..45,NM, or with '-' for '..'). M1 counts a live centre, so its survival limits drop by one.
 function parseRule(t) {
@@ -292,7 +301,7 @@ function gcol(q) {
 }
 
 // ---- meta-rules and the world's starting settings ----
-const meta = {seed: 1, mu32: 0, rlo: 1, rhi: RMAX, wlo: -2, whi: 2, kin: 0, L: 0, D: 0, P: 256};
+const meta = {seed: 1, mu32: 0, rlo: 1, rhi: RMAX, wlo: -2, whi: 2, kin: 0, L: 0, D: 0, P: 256, bw: 0, sw: 0};
 const DEFAULT = ['R5,B31..45,S30..57,W0', 'R3,B11..17,S8..18,W0'];   // they coexist: the first holds about 90% of the grid, the second keeps moving pockets
 let species = DEFAULT.map(parseRule), start = {density: .5, layout: 'patches'};
 function setMeta(o = {}) {
@@ -309,6 +318,8 @@ function setMeta(o = {}) {
   if (o.L !== undefined) meta.L = lim(o.L, 0, 255);
   if (o.D !== undefined) meta.D = lim(o.D, 0, 20);
   if (o.P !== undefined) meta.P = lim(o.P, 1, 256);
+  if (o.bw !== undefined) meta.bw = lim(o.bw, 0, 255);
+  if (o.sw !== undefined) meta.sw = lim(o.sw, 0, 255);
   showWorld();
 }
 
@@ -373,7 +384,9 @@ function reset(d = start.density) {
 // Writes live cells given as rows of 'O' (live) and anything else (dead), top row first, centred on a cell, all with one genome
 // (rule text, {r, b0, b1, s0, s1, w}, or the four packed channels; default the first species). Used by the test tools.
 function put(wx, wy, rows, genome) {
-  const q = genomeOf(genome) || species[0], p = pack(q);
+  let q = genomeOf(genome) || species[0];
+  if (meta.bw || meta.sw) q = fit(q, meta);          // phase 2f: put fits the widths (with bw = sw = 0 it writes the genome as given)
+  const p = pack(q);
   const h = rows.length, w = Math.max(...rows.map(r => r.length)), alive = new Uint8Array(w * h), genomes = new Uint16Array(4 * w * h);
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
     const o = j * w + i;                 // texture rows run upward
@@ -417,6 +430,7 @@ function step(n) {
   gl.uniform1i(sim.u.L, meta.L);
   gl.uniform1i(sim.u.D, meta.D);
   gl.uniform1i(sim.u.P, meta.P);
+  gl.uniform2i(sim.u.wid, meta.bw, meta.sw);
   for (let i = 0; i < n; i++) {
     table(gen >>> 0);gl.uniform4uiv(sim.u.T, T);
     gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
@@ -627,14 +641,14 @@ function speciesRows() {
   $('add').disabled = species.length >= 6;
 }
 function address() {
-  return `sp=${species.map(gText).join(';')}&mu32=${meta.mu32}&r=${meta.rlo}..${meta.rhi}&w=${meta.wlo}..${meta.whi}&kin=${meta.kin}&L=${meta.L}&D=${meta.D}&P=${meta.P}&start=${start.layout},${start.density}&seed=${meta.seed}`;
+  return `sp=${species.map(gText).join(';')}&mu32=${meta.mu32}&r=${meta.rlo}..${meta.rhi}&w=${meta.wlo}..${meta.whi}&kin=${meta.kin}&L=${meta.L}&D=${meta.D}&P=${meta.P}&bw=${meta.bw}&sw=${meta.sw}&start=${start.layout},${start.density}&seed=${meta.seed}`;
 }
 function readAddress(h) {
   h = decodeURIComponent(h.replace(/^#/, ''));
   if (!h.includes('=')) {const q = parseRule(h);if (q) species = [q];return}     // a phase 1 address: one rule
   const a = Object.fromEntries(h.split('&').map(kv => {const i = kv.indexOf('=');return [kv.slice(0, i), kv.slice(i + 1)]}));
   const two = (t, lo, hi) => {const m = /(-?\d+)\.\.(-?\d+)/.exec(t || '');return m ? {[lo]: +m[1], [hi]: +m[2]} : {}};
-  setMeta({...two(a.r, 'rlo', 'rhi'), ...two(a.w, 'wlo', 'whi'), ...(a.mu32 ? {mu32: +a.mu32} : {}), kin: +a.kin || 0, L: +a.L || 0, D: +a.D || 0, P: +a.P || 256, ...(a.seed ? {seed: +a.seed} : {})});
+  setMeta({...two(a.r, 'rlo', 'rhi'), ...two(a.w, 'wlo', 'whi'), ...(a.mu32 ? {mu32: +a.mu32} : {}), kin: +a.kin || 0, L: +a.L || 0, D: +a.D || 0, P: +a.P || 256, bw: +a.bw || 0, sw: +a.sw || 0, ...(a.seed ? {seed: +a.seed} : {})});
   const sp = (a.sp || '').split(';').map(parseRule).filter(Boolean);
   if (sp.length) species = sp;
   const [lay, d] = (a.start || '').split(',');
@@ -645,7 +659,7 @@ function readAddress(h) {
 let shown = '';
 function showWorld() {
   const one = species.length === 1, nm = one && nameOf(species[0]);
-  $('wname').textContent = (one ? (species[0].w === 2 ? ruleText(species[0]) : gText(species[0])) + (nm ? ' · ' + nm : '') : `${species.length} species`) + (meta.mu32 ? ' · μ ' + muText(muNow()) : '') + (meta.kin ? ' · kin ' + meta.kin : '') + (meta.L ? ' · L ' + meta.L : '') + (meta.D ? ' · D ' + meta.D : '') + (meta.P < 256 ? ' · P ' + meta.P : '');
+  $('wname').textContent = (one ? (species[0].w === 2 ? ruleText(species[0]) : gText(species[0])) + (nm ? ' · ' + nm : '') : `${species.length} species`) + (meta.mu32 ? ' · μ ' + muText(muNow()) : '') + (meta.kin ? ' · kin ' + meta.kin : '') + (meta.L ? ' · L ' + meta.L : '') + (meta.D ? ' · D ' + meta.D : '') + (meta.P < 256 ? ' · P ' + meta.P : '') + (meta.bw ? ' · bw ' + meta.bw : '') + (meta.sw ? ' · sw ' + meta.sw : '');
   const key = address() + '|' + JSON.stringify(meta);
   if (key !== shown) {
     shown = key;
