@@ -123,7 +123,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
   </div>
 </details>
 <div id="bar" class="hud">
-  <div class="grp"><label for="spd">speed</label><input id="spd" type="range" min="0" max="9" step="1" value="6"><button id="pause" type="button" aria-pressed="false" title="Space">pause</button><button id="one" type="button" title="One generation (.)">step</button></div>
+  <div class="grp"><label for="spd">speed</label><input id="spd" type="range" min="0" max="9" step="1" value="6"><button id="pause" type="button" aria-pressed="false" title="Space">pause</button><button id="one" type="button" title="One generation (.)">step</button><button id="two" type="button" aria-pressed="false" title="Two-step view: even generations only, stepping in pairs (2)">×2</button></div>
   <div class="grp">
     <button id="restart" type="button" title="Start again from the seed (B)">restart</button>
     <button id="clear" type="button" title="Empty the grid (C)">clear</button>
@@ -310,6 +310,7 @@ uniform usampler2D G;
 uniform int N;
 uniform vec2 res, ctr;
 uniform float zoom;      // device pixels per cell
+uniform bool two;        // two-step view: age counts single steps, so no flash, darkening or trails
 out vec4 o;
 ${GLSL_COMMON}
 // Colour of a genome, a fixed smooth function of it, so related genomes look alike (kept in step with gcol() in the script):
@@ -326,6 +327,7 @@ vec3 cell(ivec2 p){
   p = (p % N + N) % N;
   vec2 c = texelFetch(A, p, 0).rg;
   float age = c.g*255.;
+  if(two) return c.r < .5 ? vec3(0.) : gcol(texelFetch(G, p, 0));
   if(c.r < .5) return vec3(.15, .16, .18)*exp(-age/9.);
   return mix(gcol(texelFetch(G, p, 0))*mix(1., .55, smoothstep(10., 160., age)), vec3(1.), .4*(1. - smoothstep(0., 3., age)));
 }
@@ -363,6 +365,7 @@ function prog(fs) {
   return {p, u};
 }
 const sim = prog(SIM), show = prog(SHOW);
+let two = false;                 // the two-step view (setTwo)
 gl.bindVertexArray(gl.createVertexArray());
 gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 for (const q of [sim, show]) {gl.useProgram(q.p);gl.uniform1i(q.u.N, N);gl.uniform1i(q.u.A, 0);gl.uniform1i(q.u.G, 1)}
@@ -611,7 +614,7 @@ function draw() {
   gl.viewport(0, 0, W, H);
   gl.useProgram(show.p);
   bindState();
-  gl.uniform2f(show.u.res, W, H);gl.uniform2f(show.u.ctr, cx, cy);gl.uniform1f(show.u.zoom, zoom);
+  gl.uniform2f(show.u.res, W, H);gl.uniform2f(show.u.ctr, cx, cy);gl.uniform1f(show.u.zoom, zoom);gl.uniform1i(show.u.two, two);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 
@@ -654,7 +657,8 @@ function hud() {
 }
 
 // ---- census (PLAN.md, "Phase 3 census") ----
-// Reads two consecutive states, t − 1 and t. Their ages give three: age 0 at t − 1 means the cell flipped from t − 2. If the page has
+// Reads two consecutive states, t − 1 and t. Their ages give three: age 0 at t − 1 means the cell flipped from t − 2, so the state at
+// t − 2 is the one at t − 1 with those cells flipped back (change2 compares it with t). If the page has
 // no snapshot of t − 1, census() takes one and steps one generation on the spot.
 const snapPx = new px.constructor(N * N);
 let snapGen = null;
@@ -696,11 +700,12 @@ async function census(o = {}) {
   if (snapGen !== gen - 1) {snap();step(1)}
   count();readGenomes();
   const NN = N * N, W = Math.ceil(N / 8), bits = new Uint8Array(W * N), cnt = new Map();
-  let alive = 0, prev = 0, flip = 0, blink = 0;
+  let alive = 0, prev = 0, flip = 0, blink = 0, change2 = 0;
   for (let i = 0; i < NN; i++) {
-    const a = px[i] & 1, b = snapPx[i] & 1;
+    const a = px[i] & 1, b = snapPx[i] & 1, f = (snapPx[i] & 0xff00) === 0;
     alive += a;prev += b;
-    if (a !== b) {flip++;if ((snapPx[i] & 0xff00) === 0) blink++}
+    if (a !== b) {flip++;if (f) blink++}
+    if (a !== (f ? 1 - b : b)) change2++;
     if (!a) continue;
     bits[(i / N | 0) * W + ((i % N) >> 3)] |= 1 << (i & 7);
     const k = gkey([gbuf[4 * i], gbuf[4 * i + 1], gbuf[4 * i + 2], gbuf[4 * i + 3]]);
@@ -742,7 +747,7 @@ async function census(o = {}) {
   }
   const bs = new Map();for (let i = 0; i < NN; i++) if (bp[i] >= 0) {const r = bf(i);bs.set(r, (bs.get(r) || 0) + 1)}
   const [db, dr] = await sizes, sh = c => +(c / NN).toFixed(4);
-  const c = {gen, alive: sh(alive), aliveMean: sh((alive + prev) / 2), change: sh(flip - blink), blink: sh(blink),
+  const c = {gen, alive: sh(alive), aliveMean: sh((alive + prev) / 2), change: sh(flip - blink), blink: sh(blink), change2: sh(change2),
     structure: +(dr ? db / dr : 1).toFixed(3), genomes: gs.length, genomesEff: +eff(gs.map(g => g[1])).toFixed(2), kinds: kinds.length, kindsEff: +eff(kinds.map(k => k[1])).toFixed(2),
     top: gs.slice(0, 5).map(([k, c]) => [gText(unpack(keyPack(k))), sh(c)]), lead, leadChanges, novelty,
     bodies: bs.size, bodyMean: bs.size ? +(alive / bs.size).toFixed(1) : 0, bodyMax: bs.size ? Math.max(...bs.values()) : 0,
@@ -781,19 +786,20 @@ function speciesRows() {
   $('add').disabled = species.length >= 6;
 }
 function address() {
-  return `sp=${species.map(gText).join(';')}&mu32=${meta.mu32}&r=${meta.rlo}..${meta.rhi}&w=${meta.wlo}..${meta.whi}&kin=${meta.kin}&L=${meta.L}&D=${meta.D}&P=${meta.P}&bw=${meta.bw}&sw=${meta.sw}&start=${start.layout},${start.density}&seed=${meta.seed}`;
+  return `sp=${species.map(gText).join(';')}&mu32=${meta.mu32}&r=${meta.rlo}..${meta.rhi}&w=${meta.wlo}..${meta.whi}&kin=${meta.kin}&L=${meta.L}&D=${meta.D}&P=${meta.P}&bw=${meta.bw}&sw=${meta.sw}&start=${start.layout},${start.density}&seed=${meta.seed}` + (two ? '&two=1' : '');
 }
 function readAddress(h) {
   h = decodeURIComponent(h.replace(/^#/, ''));
   if (!h.includes('=')) {const q = parseRule(h);if (q) species = [q];return}     // a phase 1 address: one rule
   const a = Object.fromEntries(h.split('&').map(kv => {const i = kv.indexOf('=');return [kv.slice(0, i), kv.slice(i + 1)]}));
-  const two = (t, lo, hi) => {const m = /(-?\d+)\.\.(-?\d+)/.exec(t || '');return m ? {[lo]: +m[1], [hi]: +m[2]} : {}};
-  setMeta({...two(a.r, 'rlo', 'rhi'), ...two(a.w, 'wlo', 'whi'), ...(a.mu32 ? {mu32: +a.mu32} : {}), kin: +a.kin || 0, L: +a.L || 0, D: +a.D || 0, P: +a.P || 256, bw: +a.bw || 0, sw: +a.sw || 0, ...(a.seed ? {seed: +a.seed} : {})});
+  const pair = (t, lo, hi) => {const m = /(-?\d+)\.\.(-?\d+)/.exec(t || '');return m ? {[lo]: +m[1], [hi]: +m[2]} : {}};
+  setMeta({...pair(a.r, 'rlo', 'rhi'), ...pair(a.w, 'wlo', 'whi'), ...(a.mu32 ? {mu32: +a.mu32} : {}), kin: +a.kin || 0, L: +a.L || 0, D: +a.D || 0, P: +a.P || 256, bw: +a.bw || 0, sw: +a.sw || 0, ...(a.seed ? {seed: +a.seed} : {})});
   const sp = (a.sp || '').split(';').map(parseRule).filter(Boolean);
   if (sp.length) species = sp;
   const [lay, d] = (a.start || '').split(',');
   if (lay) start.layout = lay === 'mixed' ? 'mixed' : 'patches';
   if (d !== undefined && isFinite(+d)) start.density = Math.max(0, Math.min(1, +d));
+  setTwo(a.two === '1');
   return !!a.seed;
 }
 let shown = '';
@@ -820,8 +826,12 @@ function showWorld() {
 // ---- controls ----
 function setPaused(v) {paused = v;$('pause').setAttribute('aria-pressed', v);$('pause').textContent = v ? 'play' : 'pause'}
 $('pause').onclick = () => setPaused(!paused);
-const one = () => {setPaused(true);step(1)};
+const one = () => {setPaused(true);step(two ? 2 : 1)};
 $('one').onclick = one;
+// Two-step view (PLAN.md, score v2): draws even generations only and steps in pairs, so a world whose odd steps are close to the
+// negative of its even ones shows as its two-step world. A view only: the rule is unchanged.
+function setTwo(v) {two = v;$('two').setAttribute('aria-pressed', v);$('one').title = v ? 'Two generations (.)' : 'One generation (.)'}
+$('two').onclick = () => {setTwo(!two);showWorld()};
 const SPEEDS = [1, 2, 4, 8, 15, 30, 60, 120, 240, 480];       // generations per second
 let rate = SPEEDS[+$('spd').value];
 $('spd').oninput = e => {rate = SPEEDS[+e.target.value]};
@@ -869,7 +879,7 @@ addEventListener('keydown', e => {
   if (/^(INPUT|SELECT)$/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
   if (k === ' ') {if (e.target.tagName === 'BUTTON' || e.target.tagName === 'SUMMARY') return;setPaused(!paused);e.preventDefault()}
-  else if (k === 'p') setPaused(!paused); else if (k === '.') one();
+  else if (k === 'p') setPaused(!paused); else if (k === '.') one(); else if (k === '2') {setTwo(!two);showWorld()}
   else if (k === 'n') reseed(); else if (k === 'b') restart(); else if (k === 'c') clear();
   else if (k === 'r') {cx = cy = N / 2;zoom = home()}
 });
@@ -882,10 +892,11 @@ function loop(now) {
   // keep the frame rate: drop generations when frames run long, give them back when there is room
   if (dt > 26) {if (++slow > 4 && cap > 1) {cap = Math.max(1, cap >> 1);slow = 0}} else if (dt < 19 && cap < 32 && tick % 30 === 0) cap++;
   if (!paused) {
-    owed = Math.min(owed + dt * rate / 1000, cap);
-    const n = Math.floor(owed);owed -= n;
+    owed = Math.min(owed + dt * rate / 1000, two ? Math.max(cap, 2) : cap);
+    let n = Math.floor(owed);if (two) n -= n & 1;owed -= n;
     if (n && !cbusy && now - clast > 3000) {step(n - 1);snap();step(1);pageCensus()} else step(n);
   }
+  if (two && gen & 1) step(1);                                  // the two-step view shows even generations only
   if (tick++ % 12 === 0) {count();hud()}
   draw();
   requestAnimationFrame(loop);
