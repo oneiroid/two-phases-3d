@@ -225,6 +225,19 @@ Each phase or session appends what it did, what it measured and what it decided,
 - Phase 2f (`3185916`, `e276ae5` spec; `0e87c01`, `96283cb`, `1694713` GPU; `d00abd6` reference). Agree on every cell at bw 31, sw 55 (kin 2, D 3, mutation, radii 3 to 10) and bw 60, sw 0 (four species), 100², 150 generations. Both implementations fit only newborns that mutate; a newborn that does not mutate copies its parent, fitted or not (as with the other clamps). The census now groups kinds by founder (every member within `max(kin, 1)` of the kind's most common genome).
   - Runs (default pair at bw 31, sw 55, kin 2, L 0, one seed, 10 000 generations): D 0 freezes into a striped labyrinth at 77% by generation 1 000, the starting genome leading. D 3 holds 79 to 81%, change rising from 2 to 9%, no strobe; leaders `R6` with both windows moved down (`B13..33,S15..51`). D 3 at P 200 holds 78%, change 10%, 45 genomes in 22 kinds; leaders moved up (`R5,B43..57,S39..64,W1`); a speckled field with round rimmed holes. Structure 0.93 to 0.99.
   - Reading: with widths fixed, selection moves the windows (down at P 256, up at P 200) instead of widening them, and diversity is up (22 kinds against 1). The grid is still dense and close to noise. Each run so far has been one hand-picked point in a space of now nine meta-rules (μ, rhi, w range, kin, L, D, P, bw, sw); the census can score runs, so further hand-tuning is slower than sampling.
+- Phases 4 and 5, sweep 1 (`2c3e270` spec; `8bfb00c` runner; `cb85f69` notes). 200 runs (sweep seed 1, runs 0 to 199, 256², 20 000 generations, `live/sweep1/`), about 18 s a run, census 2.5%. 79 score above 0, 9 died.
+  - The score's top ten are all period-2 strobes (blink 29 to 84% in the second half, all at P 256): run 84 alternates 17% and 97% alive, its two-step mean passes the alive gate, and a regular strobe counts as structured. No gate reads blink. Screenshots `evo/notes/sweep1-{1-run84,2-run187,3-run145}.png`.
+  - Re-ranked offline with a sixth gate (1 at blink 10% or less, 0 at 30% or more): 54 runs still score above 0. The top three:
+
+    | run | score | blink | alive | change | structure | kindsEff | meta-rules | leader at 20 000 |
+    |---|---|---|---|---|---|---|---|---|
+    | 134 | 0.59 | 2.8% | 62% | 5.6% | 0.80 | 3.6 | rhi 7, w −2..−1, kin 2, L 40, D 0, P 225, bw 47 | `R5,B40..62,S21..78,W-1` |
+    | 199 | 0.50 | 0.3% | 62% | 2.1% | 0.92 | 5.1 | rhi 3, w −2..−2, kin 2, L 108, D 8, bw 36 | `R3,B10..16,S0..31,W-2` |
+    | 62 | 0.47 | 1.9% | 57% | 5.5% | 0.90 | 3.8 | rhi 6, w −2..−2, kin 4, L 77, D 0, P 147, bw 30 | `R6,B34..53,S7..74,W-2` |
+
+    They are territories of different kinds, each with a striped interior, with clear borders (`evo/notes/sweep1-noblink-top3.png`). Run 134 has the lowest structure of any run so far (0.80).
+  - Scatters (mean score per bin, strobes included): D is the strongest (D 0 0.03, D 1 to 2 0.22, D 6 to 8 0.06); P 256 0.15 against 0.02 to 0.06 below it (noise); kin 0 0.06, kin 1 to 2 0.13; any lifespan 0.12 against 0.07 at L 0; whi 2 best (strobes); sw, μ, rhi, wlo flat.
+  - Reading: the first runs that are neither full, frozen, noise nor strobe share two things: foreign neighbours count against (w −2 or −1, so a border between kinds is hostile ground) and the birth window has a fixed width. Both had been tried only one at a time in phases 2 and 2f. Air and P below 256 are not needed for them (134 and 62 have D 0). The next step is a blink gate in the score, then a sweep around these three.
 
 ## Prior work
 
