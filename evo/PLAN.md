@@ -143,7 +143,7 @@ Everything in phases 2 to 2c holds, with one more survival condition and one new
 
 **Live cell** `p` with genome `G` and age `a`: it stays alive iff `2·s0 ≤ c2(p, G) ≤ 2·s1`, and (`L = 0` or `a + 1 < L`), and it has air. Empty cells are unchanged.
 
-**Meta-rule** `D`, an integer in `[0, 8]`, default 0 (off). It joins the others in `setMeta`, `state().meta` and the address (`D=`; left out means 0). With `D = 0` this is phase 2c exactly.
+**Meta-rule** `D`, an integer in `[0, 20]`, default 0 (off). It joins the others in `setMeta`, `state().meta` and the address (`D=`; left out means 0). With `D = 0` this is phase 2c exactly.
 
 ## Progress log
 
