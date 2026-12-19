@@ -46,9 +46,22 @@ Headless batch runs scored on those five. Random sampling first, to see where an
 2b. Kin by similarity (the amendment below): a neighbour whose genome is within `kin` notches of the cell's own counts as its own kind. Done when both implementations agree bit for bit with `kin > 0`, `kin = 0` still gives phase 2 exactly, and the go/no-go runs are repeated with `kin` 1 to 3. Go/no-go: some `kin` and `w` lets mutants take hold without the grid freezing or filling within 20 000 generations. If none does, the search (phase 5) gets `kin` as one more axis rather than a fixed value.
 2c. Lifespan (the amendment below): a live cell dies when its age reaches `L`, a meta-rule. Still lifes cannot last, so the grid has to keep regrowing, and a rule that only fills space no longer wins by default. Done when both implementations agree bit for bit (age included) with `L > 0`, and `L = 0` gives phase 2b exactly. Go/no-go: for some `L` with `kin ≥ 1` and `μ > 0`, over 20 000 generations on three seeds the grid neither dies, fills (above 80% alive) nor freezes, and the leading genome changes at least once after generation 5 000.
 2d. Air (the amendment below): a live cell dies when no empty cell lies within `D` steps along its row or column. A cost of crowding by all life, not by kind, because the filled grid of 2c was a mosaic of about 40 kinds each counting only its own (151 of 168 neighbours alive, 31 of them near-kin; every cell above its own `s1` counting all life, none counting kin). Densest pattern that passes: stripes `2D` wide, so at most `2D/(2D+1)` alive. Exploratory: a few runs at `D` = 1, 2, 3 to see what grows, no go/no-go threshold.
-3. Census of species and the five measures, in the page and in the readout.
+3. Census of species and the five measures, in the page and in the readout. Spec in "Phase 3 census" below. Done when the page shows them live, `__evo.census()` returns them, and `tools/evo-census.mjs` logs them, on the 2d worlds (D 1, D 3) where the strobe and the bands should read differently.
 4. Headless runner on the real GPU through `jobq`, with a live progress page. If generations per second are too low, tile many small worlds into one texture.
 5. Search: random, then MAP-Elites. Output: ranked meta-rules with replay links.
+
+## Phase 3 census
+
+One function in the page, `__evo.census()`, used by the readout and by the headless tools. It reads three consecutive states, `t − 2`, `t − 1` and `t` (kept by the page, or stepped on the spot), because any measure taken every k generations aliases with period-2 dynamics: the 2d census, sampled at even generations, saw a steady 64% where the grid alternated 43% and 69%. Measures, all as shares of the `N²` cells unless said:
+
+1. **alive**: at `t`, and its mean over `t − 1, t` (so a blinking grid shows its true middle).
+2. **activity**: cells that flipped between `t − 1` and `t`, split into **blink** (flipped on both of the last two steps: period 2) and **change** (the rest). Change is the measure; blink is reported so it never counts as life.
+3. **structure**: the deflate size of the alive bitmap at `t` (bit-packed rows) over the deflate size of a hashed random bitmap at the same density. Near 1 is noise; well below 1 is pattern.
+4. **diversity**: the number of genomes, the effective number `exp(H)` with `H` the Shannon entropy of genome shares among live cells, and the same two over **kinds**, where a kind is a set of genomes linked by distance ≤ `max(kin, 1)` (single-link, from the top genome down; approximate is fine).
+5. **turnover**: the top five genomes with shares; the page keeps a history of the leading kind, and counts **novelty**: genomes first seen within the last window that now hold at least 1% of the grid.
+6. **bodies**: connected components of live cells (4-neighbour, wrapping): count, and mean and largest size. Splits are not tracked yet.
+
+The readout shows each as a small sparkline over the last few thousand generations; `census()` returns plain numbers. Cost matters only in the headless runner: a census every 500 generations at 512² should cost under 10% of the stepping.
 
 ## Phase 2 rule, exact
 
@@ -154,6 +167,7 @@ Each phase or session appends what it did, what it measured and what it decided,
   - Runs (default pair, μ 1e-4, `rhi` 6, w −1..1, kin 2, L 0): D 1: 64% alive, 27% of cells changed per 500 generations, one continent with round holes. D 2: 67%, 24%, islands and a holed continent. D 3: 59%, 38%, winding bands 10 to 20 cells wide, with small crosses in the gaps. D 3 with L 32 looks the same (cells die of air long before 32). 21 to 38 genomes.
   - Live at D 3, early on (generation 100 to 300): thick bodies hollow out into rings and membranes, as predicted; whether they split or move later is not yet looked at.
   - Air ends the fill. Selection is unchanged: the leaders are still at the permissive corner (`R6`, births from 1, survival from 0), so air shapes where life sits but does not make an easy-birth rule costly.
+  - The strobe (seen live by the user): at D 1 and D 2, by generation 3 000, 55 to 62% of cells flip on every step, and the grid alternates 43/69% (D 1) and 48/72% (D 2) alive. Not at generation 300, and not at D 3 (1.9%). Mechanism: an easy-birth leader fills every hole in one step; the filled area has no air, so it dies in the next step; repeat. The census sampled even generations only, so it reported a steady 64% and missed it; phase 3 measures read consecutive steps.
 
 ## Prior work
 
