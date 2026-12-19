@@ -81,6 +81,16 @@ Each gate is stored too, so a run that fails one way shows which. The thresholds
 
 **First sweep** (phase 5, random): 256², 20 000 generations, census every 1 000, the default pair in patches at density 0.5, one random seed per run. Meta-rules drawn independently: μ log-uniform 1e-5 to 1e-3; `rlo` 1, `rhi` 3 to 8; `wlo` −2 to 0, `whi` `wlo` to 2; `kin` 0 to 4; `L` 0 (half the runs) or log-uniform 8 to 128; `D` 0 (a third) or 1 to 8; `P` 256 (half) or 128 to 255; `bw` 0 (a third) or 10 to 80; `sw` 0 (a third) or 20 to 120. About 200 runs. Then: the top ten with links and screenshots, and what the scatters say about each meta-rule.
 
+**Score v2: two-step worlds** (after the two-step test; decided 2026-12-20). A local strobe, where the odd step is close to the negative of the even one, is treated as a world of its own: rule F∘F, seen on even steps. A global strobe, where the whole grid swings between sparse and full, is not. Changes against the first score:
+1. `census()` adds **change2**: the share of cells that differ between `t − 2` and `t`, the change of the two-step world. The three states it already reads are enough. Census generations stay even (`every` even), so `alive` is always the even phase.
+2. The **alive** gate is taken on each phase: `A` is the mean of `alive` and `B` the mean of `2·aliveMean − alive` over the second half, and the gate is `min(g(A), g(B))` with the old curve `g`. This removes global strobes.
+3. The **change** gate reads `change2`: `min(1, change2 / 0.02)`. A world that only blinks has `change2` near 0 and fails.
+4. **Blink** is not penalised. Its second-half mean is stored, and a run with blink ≥ 10% is labelled `two-step` in `runs.jsonl` and on the live page.
+5. Structure, diversity and turnover are unchanged.
+6. `tools/evo-sweep.mjs --rescore <out>` recomputes gates and score from the stored series, without stepping. Sweep 1 stored `change` but not `change2`, so its rescore keeps the old change gate and says so.
+
+The page gets a **two-step view**: a toggle, also in the address, that draws only even generations and steps in pairs. A local strobe then shows as its two-step world instead of flashing.
+
 ## Phase 2 rule, exact
 
 Two implementations follow this text and must agree bit for bit: the GPU world in `evo/evo.js` and the CPU reference in `tools/evo-ref.mjs`. Every number below is an integer; there is no floating point anywhere in the update. If the text is ambiguous, fix the text first, then both implementations.
