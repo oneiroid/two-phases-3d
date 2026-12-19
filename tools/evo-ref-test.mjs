@@ -395,5 +395,52 @@ for (const Lv of [1, 2, 5]) {
   report('(f) different starting ages give different results under L 5', key(a) !== key(d));
 }
 
+// ---- Phase 2d: air D ----
+// (g) D 0 (and D absent) equals the 2c reference as committed in 96c49f7, on a mutating world with kin 2 and L 16.
+{
+  let old = null;
+  try {
+    const dir = mkdtempSync(join(tmpdir(), 'evo-ref-')), f = join(dir, 'evo-ref-2c.mjs');
+    writeFileSync(f, execSync('git show 96c49f7:tools/evo-ref.mjs', {cwd: dirname(fileURLToPath(import.meta.url))}));
+    old = await import(f);
+  } catch (e) {report('(g) D 0 equals the 2c reference (96c49f7)', false, 'could not load it from git: ' + e.message)}
+  if (old) for (const [label, Dv] of [['D 0', 0], ['D absent', undefined]]) {
+    const N = 64, rand = prng(44), meta = {mu32: 2 ** 29, rlo: 1, rhi: 8, wlo: -2, whi: 2, seed: 99, kin: 2, L: 16};
+    if (Dv !== undefined) meta.D = Dv;
+    const sp = [{r: 1, b0: 3, b1: 3, s0: 2, s1: 3, w: -1}, {r: 3, b0: 7, b1: 11, s0: 5, s1: 9, w: 1}, {r: 5, b0: 31, b1: 45, s0: 30, s1: 57, w: 0}, {r: 8, b0: 80, b1: 150, s0: 70, s1: 170, w: 2}];
+    let a = world(N, meta);a.age = new Uint8Array(N * N);
+    for (let p = 0; p < N * N; p++) if (rand() < 0.4) {a.alive[p] = 1;a.genome.set(pack(sp[Math.floor(rand() * 4)]), 4 * p);a.age[p] = Math.floor(rand() * 16)}
+    let b = {...a, meta: {...a.meta}}, bad = -1;
+    for (let t = 1; t <= 60 && bad < 0; t++) {
+      a = step(a);b = old.step(b);
+      if (Buffer.compare(Buffer.from(a.alive), Buffer.from(b.alive)) || Buffer.compare(Buffer.from(a.genome.buffer), Buffer.from(b.genome.buffer)) || Buffer.compare(Buffer.from(a.age), Buffer.from(b.age))) bad = t;
+    }
+    report(`(g) ${label} equals the 2c reference (96c49f7): 4 species, kin 2, L 16, mu32 2^29, 60 generations`, bad < 0, bad < 0 ? '' : `differs at generation ${bad}`);
+  }
+}
+// (g) hand-built air table. IMM survives on any count and never births, so only air kills.
+{
+  const N = 16, rows = [];let ok = true;
+  const check = (name, cells, probes) => {
+    for (const Dv of [0, 1, 2, 3]) {
+      const st = world(N, {rhi: 1, D: Dv});for (const [x, y] of cells) setA(st, x, y, IMM, 0);
+      const nx = step(st), got = probes.map(([x, y]) => nx.alive[y * N + x] ? 'L' : '.').join('');
+      const want = probes.map(([x, y, need]) => (Dv === 0 || Dv >= need) ? 'L' : '.').join('');   // need: smallest D at which (x, y) has air
+      if (got !== want) ok = false;
+      rows.push(`${name} D ${Dv}: ${got}${got === want ? '' : ` (want ${want})`}`);
+    }
+  };
+  // solid 7×7 block at 4..10: centre (7,7) is 4 from the nearest dead cell, (5,7) is 2, edge (4,7) is 1
+  const block = [];for (let y = 4; y <= 10; y++) for (let x = 4; x <= 10; x++) block.push([x, y]);
+  check('block', block, [[7, 7, 4], [5, 7, 2], [4, 7, 1], [6, 6, 3]]);
+  // horizontal stripe 4 high (2D wide for D 2), full width of the torus: rows 4..7. Row 5 is 2 from the dead row 3; no air along x.
+  const stripe = [];for (let y = 4; y <= 7; y++) for (let x = 0; x < N; x++) stripe.push([x, y]);
+  check('stripe', stripe, [[3, 5, 2], [3, 6, 2], [3, 4, 1], [3, 7, 1]]);
+  // 5×5 square 3..7 with a hole at (6,6): (5,5) touches the hole only diagonally, so it has no air until D 3 reaches (2,5) and (5,2)
+  const diag = [];for (let y = 3; y <= 7; y++) for (let x = 3; x <= 7; x++) if (!(x === 6 && y === 6)) diag.push([x, y]);
+  check('diagonal hole', diag, [[5, 5, 3], [6, 5, 1], [5, 6, 1]]);
+  report('(g) air: a live cell survives iff a dead cell lies within D along its row or column (L lives, . dies)', ok, rows.join('; '));
+}
+
 console.log(fails ? `${fails} test(s) failed` : 'all tests passed');
 process.exit(fails ? 1 : 0);
