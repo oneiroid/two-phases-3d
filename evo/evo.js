@@ -538,7 +538,7 @@ function sparks() {
 let cbusy = false, clast = 0;
 function pageCensus() {
   cbusy = true;clast = performance.now();
-  census().then(c => {chist.push(c);if (chist.length > CH) chist.shift();sparks()}).finally(() => {cbusy = false});
+  census().finally(() => {cbusy = false});
 }
 // o.of: genomes (text or packed) whose shares to report (the runner's starting species); o.window: generations for novelty (default 5000)
 async function census(o = {}) {
@@ -589,11 +589,13 @@ async function census(o = {}) {
   }
   const bs = new Map();for (let i = 0; i < NN; i++) if (bp[i] >= 0) {const r = bf(i);bs.set(r, (bs.get(r) || 0) + 1)}
   const [db, dr] = await sizes, sh = c => +(c / NN).toFixed(4);
-  return {gen, alive: sh(alive), aliveMean: sh((alive + prev) / 2), change: sh(flip - blink), blink: sh(blink),
+  const c = {gen, alive: sh(alive), aliveMean: sh((alive + prev) / 2), change: sh(flip - blink), blink: sh(blink),
     structure: +(dr ? db / dr : 1).toFixed(3), genomes: gs.length, genomesEff: +eff(gs.map(g => g[1])).toFixed(2), kinds: kinds.length, kindsEff: +eff(kinds.map(k => k[1])).toFixed(2),
     top: gs.slice(0, 5).map(([k, c]) => [gText(unpack(keyPack(k))), sh(c)]), lead, leadChanges, novelty,
     bodies: bs.size, bodyMean: bs.size ? +(alive / bs.size).toFixed(1) : 0, bodyMax: bs.size ? Math.max(...bs.values()) : 0,
     of: (o.of || []).map(q => sh(cnt.get(gkey(Array.isArray(q) ? q : pack(genomeOf(q)))) || 0)), ms: Math.round(performance.now() - t0)};
+  chist.push(c);if (chist.length > CH) chist.shift();sparks();                // every census feeds the readout, the runner's too
+  return c;
 }
 
 // ---- the world panel and the address ----
