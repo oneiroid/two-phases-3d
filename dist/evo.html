@@ -28,15 +28,15 @@ html,body{height:100%;margin:0;background:var(--void);color:var(--ink);overflow:
 .hud{position:fixed;font:300 11px/1.6 var(--mono);letter-spacing:.04em;color:var(--ink-dim);font-variant-numeric:tabular-nums}
 /* the two corner panels sit on a dark plate, because the grid behind them can be any colour */
 #tl,#tr{padding:9px 11px 10px;border-radius:5px;background:rgba(5,7,10,.72);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
-#tl{top:calc(5px + env(safe-area-inset-top,0px));left:max(5px,env(safe-area-inset-left,0px));pointer-events:none;width:170px}
+#tl{top:calc(5px + env(safe-area-inset-top,0px));left:max(5px,env(safe-area-inset-left,0px));width:190px}
 #tl .name{font-weight:500;font-size:10px;letter-spacing:.22em;text-transform:uppercase}
 #tl .phase{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink);font-weight:500;letter-spacing:.06em;margin-top:2px}
 #tl .dot{width:7px;height:7px;border-radius:50%;background:var(--change);box-shadow:0 0 8px currentColor;transition:background .4s}
 #cnt{white-space:nowrap}
-#plot{display:block;width:170px;height:40px;margin-top:8px}
-#tl .key{display:flex;gap:8px;white-space:nowrap;font-size:9px;letter-spacing:.06em;margin-top:3px}
-#tl .key span::before{content:"";display:inline-block;width:10px;height:2px;margin-right:5px;vertical-align:middle;border-radius:1px;background:var(--alive)}
-#tl .key .k2::before{background:var(--change)}
+#cens{margin-top:6px}
+.cs{display:grid;grid-template-columns:44px 70px 1fr;align-items:center;gap:6px;font-size:9px;line-height:14px}
+.cs canvas{width:70px;height:12px}
+.cs b{font-weight:300;color:var(--ink);text-align:right}
 #ev{margin-top:6px;font-size:10px;color:var(--ink);opacity:0;transition:opacity 1.5s}
 #ev.on{opacity:1;transition:opacity .2s}
 #tr{top:calc(5px + env(safe-area-inset-top,0px));right:max(5px,env(safe-area-inset-right,0px));width:248px;box-sizing:border-box}
@@ -85,7 +85,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 @media (max-width:640px){
   #tl{width:auto}
   #tr{top:calc(78px + env(safe-area-inset-top,0px));max-width:calc(100vw - 10px)}
-  #plot,#tl .key{display:none}
+  #cens{display:none}
   input[type=range]{width:64px}
   #bar{gap:6px 10px}
   button{padding:8px 7px}
@@ -100,8 +100,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
   <div class="name">Evo</div>
   <div class="phase"><span class="dot" id="dot"></span><span id="ph">soup</span></div>
   <div id="cnt">&nbsp;</div>
-  <canvas id="plot" width="340" height="80" aria-hidden="true"></canvas>
-  <div class="key"><span class="k1">alive</span><span class="k2">changing</span></div>
+  <div id="cens"><div class="cs" title="alive, mean of the last two generations"><span>alive</span><canvas id="cs-alive" width="140" height="24"></canvas><b id="cv-alive"></b></div><div class="cs" title="cells that flipped, not counting blink"><span>change</span><canvas id="cs-change" width="140" height="24"></canvas><b id="cv-change"></b></div><div class="cs" title="cells that flipped on both of the last two steps (period 2)"><span>blink</span><canvas id="cs-blink" width="140" height="24"></canvas><b id="cv-blink"></b></div><div class="cs" title="deflate size of the alive bitmap over a random one at the same density; 1 is noise"><span>struct</span><canvas id="cs-struct" width="140" height="24"></canvas><b id="cv-struct"></b></div><div class="cs" title="effective number of genomes, exp(entropy)"><span>genomes</span><canvas id="cs-genomes" width="140" height="24"></canvas><b id="cv-genomes"></b></div><div class="cs" title="effective number of kinds (genomes linked within kin notches)"><span>kinds</span><canvas id="cs-kinds" width="140" height="24"></canvas><b id="cv-kinds"></b></div><div class="cs" title="genomes first seen in the last 5 000 generations holding 1% or more"><span>new</span><canvas id="cs-new" width="140" height="24"></canvas><b id="cv-new"></b></div><div class="cs" title="connected groups of live cells"><span>bodies</span><canvas id="cs-bodies" width="140" height="24"></canvas><b id="cv-bodies"></b></div></div>
   <div id="ev">&nbsp;</div>
 </div>
 <details id="tr" class="hud">
@@ -487,12 +486,12 @@ function seedWorld(o = {}) {
   }
   upload(0, 0, N, N, alive, genomes, ages);
   rcap = Math.max(...species.map(q => q.r));
-  gen = 0;hist.length = 0;
+  gen = 0;hist.length = 0;censusReset(species.map(pack));
   showWorld();
 }
 // start: a density of random cells (a new seed), or null for an empty grid
 function reset(d = start.density) {
-  if (d === null) {upload(0, 0, N, N, new Uint8Array(N * N), new Uint16Array(4 * N * N));gen = 0;hist.length = 0;rcap = 1;return}
+  if (d === null) {upload(0, 0, N, N, new Uint8Array(N * N), new Uint16Array(4 * N * N));gen = 0;hist.length = 0;rcap = 1;censusReset([]);return}
   seedWorld({seed: (Math.random() * 2 ** 32) >>> 0, density: d});
 }
 // Writes live cells given as rows of 'O' (live) and anything else (dead), top row first, centred on a cell, all with one genome
@@ -619,7 +618,6 @@ function phase() {
 }
 function say(t) {const e = $('ev');e.textContent = t;e.classList.add('on');lastSay = performance.now()}
 const fmt = n => n < 1e4 ? '' + n : (n / 1000).toFixed(1) + 'k';
-const pctx = $('plot').getContext('2d');
 function hud() {
   const [name, colr] = phase();
   $('ph').textContent = name;$('dot').style.background = colr;$('dot').style.color = colr;
@@ -627,14 +625,98 @@ function hud() {
   $('cnt').textContent = `gen ${fmt(gen)} · alive ${a < 10 ? a.toFixed(1) : Math.round(a)}%`;
   if (calm === 8 && settledAt < 0 && !paused && pop) {settledAt = gen;say(`${name} by generation ${fmt(gen)}`)}
   if (performance.now() - lastSay > 4000) $('ev').classList.remove('on');
-  const w = 340, h = 80;
-  pctx.clearRect(0, 0, w, h);
-  let top = 1;for (const p of hist) top = Math.max(top, p.pop, p.act);     // alive and changing share a scale, so their ratio shows
-  for (const [k, col] of [['act', '#3fb8a5'], ['pop', '#ffd166']]) {
-    pctx.beginPath();
-    hist.forEach((p, i) => {const x = w - (hist.length - 1 - i) * 2, y = h - 3 - p[k] / top * (h - 6);i ? pctx.lineTo(x, y) : pctx.moveTo(x, y)});
-    pctx.strokeStyle = col;pctx.lineWidth = 2;pctx.stroke();
+}
+
+// ---- census (PLAN.md, "Phase 3 census") ----
+// Reads two consecutive states, t − 1 and t. Their ages give three: age 0 at t − 1 means the cell flipped from t − 2. If the page has
+// no snapshot of t − 1, census() takes one and steps one generation on the spot.
+const snapPx = new px.constructor(N * N);
+let snapGen = null;
+function snap() {count();snapPx.set(px);snapGen = gen}
+const firstSeen = new Map(), leadHist = [];        // genome key -> generation first seen; leading kind per census
+function censusReset(start) {chist.length = 0;if (typeof sparks === 'function' && $('cens')) sparks();firstSeen.clear();for (const p of start) firstSeen.set(gkey(p), -Infinity);leadHist.length = 0;snapGen = null}
+const gkey = p => ((p[0] * 4096 + p[1]) * 512 + p[2]) * 512 + p[3];
+const keyPack = k => [Math.floor(k / 2 ** 30), Math.floor(k / 2 ** 18) % 4096, Math.floor(k / 512) % 512, k % 512];
+const kdist = (g, h) => {
+  const st = Math.max(1, Math.floor(size(g.r) / 32)), c = a => Math.floor((Math.abs(a) + st - 1) / st);
+  return Math.abs(g.r - h.r) + Math.abs(g.w - h.w) + c(g.b0 - h.b0) + c(g.b1 - h.b1) + c(g.s0 - h.s0) + c(g.s1 - h.s1);
+};
+const deflated = b => new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer().then(a => a.byteLength);
+const KCAP = 1500;   // kinds are clustered over the most common KCAP genomes; rarer ones count as kinds of their own
+// The readout: one sparkline per measure over the last CH censuses (one every few seconds while running).
+const CH = 160, chist = [], pc = v => (v * 100 < 10 ? (v * 100).toFixed(1) : Math.round(v * 100)) + '%';
+const SPARK = [['alive', c => c.aliveMean, pc], ['change', c => c.change, pc], ['blink', c => c.blink, pc], ['struct', c => c.structure, v => v.toFixed(2)],
+  ['genomes', c => c.genomesEff, v => v.toFixed(1)], ['kinds', c => c.kindsEff, v => v.toFixed(1)], ['new', c => c.novelty, v => '' + v], ['bodies', c => c.bodies, fmt]];
+function sparks() {
+  for (const [k, f, t] of SPARK) {
+    const cv = $('cs-' + k), g = cv.getContext('2d'), v = chist.map(f), last = v[v.length - 1];
+    $('cv-' + k).textContent = v.length ? t(last) : '';
+    g.clearRect(0, 0, 140, 24);
+    if (v.length < 2) continue;
+    let lo = Math.min(...v), hi = Math.max(...v);if (hi - lo < 1e-9) {lo -= 1;hi += 1}
+    g.beginPath();v.forEach((y, i) => {const X = 1 + i * 138 / (v.length - 1), Y = 22 - (y - lo) / (hi - lo) * 20;i ? g.lineTo(X, Y) : g.moveTo(X, Y)});
+    g.strokeStyle = k === 'blink' ? '#ff5a45' : k === 'alive' ? '#ffd166' : '#3fb8a5';g.lineWidth = 2;g.stroke();
   }
+}
+let cbusy = false, clast = 0;
+function pageCensus() {
+  cbusy = true;clast = performance.now();
+  census().then(c => {chist.push(c);if (chist.length > CH) chist.shift();sparks()}).finally(() => {cbusy = false});
+}
+// o.of: genomes (text or packed) whose shares to report (the runner's starting species); o.window: generations for novelty (default 5000)
+async function census(o = {}) {
+  count();                                           // waits for any queued steps, so ms is the census alone
+  const t0 = performance.now();
+  if (snapGen !== gen - 1) {snap();step(1)}
+  count();readGenomes();
+  const NN = N * N, W = Math.ceil(N / 8), bits = new Uint8Array(W * N), cnt = new Map();
+  let alive = 0, prev = 0, flip = 0, blink = 0;
+  for (let i = 0; i < NN; i++) {
+    const a = px[i] & 1, b = snapPx[i] & 1;
+    alive += a;prev += b;
+    if (a !== b) {flip++;if ((snapPx[i] & 0xff00) === 0) blink++}
+    if (!a) continue;
+    bits[(i / N | 0) * W + ((i % N) >> 3)] |= 1 << (i & 7);
+    const k = gkey([gbuf[4 * i], gbuf[4 * i + 1], gbuf[4 * i + 2], gbuf[4 * i + 3]]);
+    cnt.set(k, (cnt.get(k) || 0) + 1);
+  }
+  // structure: deflate of the alive bitmap against a hashed random bitmap at the same density
+  const cut = Math.round(alive / NN * 2 ** 32), rb = new Uint8Array(W * N);
+  for (let i = 0; i < NN; i++) if (pcg((i ^ 0x5bd1e995) >>> 0) < cut) rb[(i / N | 0) * W + ((i % N) >> 3)] |= 1 << (i & 7);
+  const sizes = Promise.all([deflated(bits), deflated(rb)]);
+  // diversity: genomes, and kinds (single-link at distance <= max(kin, 1), most common genome first)
+  const gs = [...cnt].sort((a, b) => b[1] - a[1]), K = Math.min(gs.length, KCAP), kmax = Math.max(meta.kin, 1);
+  const un = gs.slice(0, K).map(([k]) => unpack(keyPack(k)));
+  const kp = Int32Array.from({length: K}, (_, i) => i), kf = i => {while (kp[i] !== i) i = kp[i] = kp[kp[i]];return i};
+  for (let i = 0; i < K; i++) for (let j = i + 1; j < K; j++) if (kdist(un[i], un[j]) <= kmax) {const a = kf(i), b = kf(j);if (a !== b) kp[Math.max(a, b)] = Math.min(a, b)}
+  const kc = new Map();
+  for (let i = 0; i < gs.length; i++) {const r = i < K ? kf(i) : i;kc.set(r, (kc.get(r) || 0) + gs[i][1])}
+  const eff = m => {let h = 0;for (const c of m) {const p = c / alive;h -= p * Math.log(p)}return alive ? Math.exp(h) : 0};
+  const kinds = [...kc].sort((a, b) => b[1] - a[1]), lead = kinds.length ? gText(unpack(keyPack(gs[kinds[0][0]][0]))) : '-';
+  // turnover
+  const win = o.window ?? 5000;
+  for (const [k] of gs) if (!firstSeen.has(k)) firstSeen.set(k, gen);
+  let novelty = 0;
+  for (const [k, c] of gs) if (c >= .01 * NN && firstSeen.get(k) >= gen - win) novelty++;
+  if (!leadHist.length || leadHist[leadHist.length - 1].gen !== gen) leadHist.push({gen, lead});
+  if (leadHist.length > 400) leadHist.shift();
+  let leadChanges = 0;for (let i = 1; i < leadHist.length; i++) if (leadHist[i].lead !== leadHist[i - 1].lead && leadHist[i].gen >= gen - win) leadChanges++;
+  // bodies: 4-neighbour components of live cells on the torus
+  const bp = new Int32Array(NN).fill(-1), bf = i => {while (bp[i] !== i) i = bp[i] = bp[bp[i]];return i};
+  for (let i = 0; i < NN; i++) if (px[i] & 1) bp[i] = i;
+  const join = (a, b) => {a = bf(a);b = bf(b);if (a !== b) bp[Math.max(a, b)] = Math.min(a, b)};
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x;if (bp[i] < 0) continue;
+    const r = y * N + (x + 1) % N, u = ((y + 1) % N) * N + x;
+    if (bp[r] >= 0) join(i, r);if (bp[u] >= 0) join(i, u);
+  }
+  const bs = new Map();for (let i = 0; i < NN; i++) if (bp[i] >= 0) {const r = bf(i);bs.set(r, (bs.get(r) || 0) + 1)}
+  const [db, dr] = await sizes, sh = c => +(c / NN).toFixed(4);
+  return {gen, alive: sh(alive), aliveMean: sh((alive + prev) / 2), change: sh(flip - blink), blink: sh(blink),
+    structure: +(dr ? db / dr : 1).toFixed(3), genomes: gs.length, genomesEff: +eff(gs.map(g => g[1])).toFixed(2), kinds: kinds.length, kindsEff: +eff(kinds.map(k => k[1])).toFixed(2),
+    top: gs.slice(0, 5).map(([k, c]) => [gText(unpack(keyPack(k))), sh(c)]), lead, leadChanges, novelty,
+    bodies: bs.size, bodyMean: bs.size ? +(alive / bs.size).toFixed(1) : 0, bodyMax: bs.size ? Math.max(...bs.values()) : 0,
+    of: (o.of || []).map(q => sh(cnt.get(gkey(Array.isArray(q) ? q : pack(genomeOf(q)))) || 0)), ms: Math.round(performance.now() - t0)};
 }
 
 // ---- the world panel and the address ----
@@ -767,7 +849,7 @@ function loop(now) {
   if (!paused) {
     owed = Math.min(owed + dt * rate / 1000, cap);
     const n = Math.floor(owed);owed -= n;
-    step(n);
+    if (n && !cbusy && now - clast > 3000) {step(n - 1);snap();step(1);pageCensus()} else step(n);
   }
   if (tick++ % 12 === 0) {count();hud()}
   draw();
@@ -777,7 +859,7 @@ resize();
 const seeded = location.hash.length > 1 && readAddress(location.hash);
 seedWorld(seeded ? {} : {seed: (Math.random() * 2 ** 32) >>> 0});
 setTimeout(hideHint, 16000);
-window.__evo = {N, step, count, reset, put, setMeta, seedWorld, state,
+window.__evo = {N, step, count, reset, put, setMeta, seedWorld, state, census,
   setRule: t => setRule(parseRule(t)), rule: () => ({...species[0]}), species: () => species.map(gText), meta: () => ({...meta}),
   grid: () => {count();return Array.from(px, v => v & 1)},        // alive cells, row by row from the bottom
   stats: () => ({gen, pop, alive: pop / (N * N), act, phase: phase()[0]}), pause: setPaused,
