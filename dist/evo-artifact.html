@@ -798,7 +798,7 @@ $('add').onchange = e => {
 };
 $('mu').oninput = e => {$('muv').textContent = muText(muAt(+e.target.value))};
 $('mu').onchange = e => {setMeta({mu: muAt(+e.target.value)});seedWorld()};
-for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D']) $(k).onchange = e => {setMeta({[k]: +e.target.value});seedWorld()};
+for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D']) $(k).onchange = e => {setMeta({[k]: +e.target.value});e.target.value = meta[k];seedWorld()};   // shows the clamped value even when nothing changed
 $('seed').onchange = e => seedWorld({seed: +e.target.value});
 $('lay').onchange = e => seedWorld({layout: e.target.value});
 $('dens').onchange = e => seedWorld({density: +e.target.value});
