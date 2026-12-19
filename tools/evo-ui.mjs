@@ -66,7 +66,9 @@ ok('seeded ages are below the lifespan', await E(() => {const s = window.__evo.s
 await set('#D', 2);
 ok('air input: meta, address and summary', (await E(() => window.__evo.meta().D)) === 2 && (await hash()).includes('&D=2&') && (await t()).endsWith('· D 2'), await t());
 await set('#D', 20);
-ok('air is clamped to 8', (await E(() => window.__evo.meta().D)) === 8 && (await page.$eval('#D', e => e.value)) === '8');
+ok('air takes 20', (await E(() => window.__evo.meta().D)) === 20 && (await page.$eval('#D', e => e.value)) === '20');
+await set('#D', 30);
+ok('air is clamped to 20', (await E(() => window.__evo.meta().D)) === 20 && (await page.$eval('#D', e => e.value)) === '20');
 await set('#L', 300);
 ok('lifespan is clamped to 255', (await E(() => window.__evo.meta().L)) === 255 && (await page.$eval('#L', e => e.value)) === '255');
 await page.selectOption('#lay', 'mixed');await set('#dens', .25);
@@ -80,7 +82,7 @@ await page.click('#reseed');
 ok('reseed picks a new seed', (await E(() => window.__evo.meta().seed)) !== 42);
 const kinLink = await E(() => location.href);
 await page.goto('about:blank');await page.goto(kinLink);await page.waitForFunction(() => window.__evo);await E(() => window.__evo.pause(true));
-ok('kin and lifespan come back from the address', (await E(() => window.__evo.meta().kin)) === 15 && (await page.$eval('#kin', e => e.value)) === '15' && (await E(() => window.__evo.meta().L)) === 255 && (await page.$eval('#L', e => e.value)) === '255' && (await E(() => window.__evo.meta().D)) === 8);
+ok('kin and lifespan come back from the address', (await E(() => window.__evo.meta().kin)) === 15 && (await page.$eval('#kin', e => e.value)) === '15' && (await E(() => window.__evo.meta().L)) === 255 && (await page.$eval('#L', e => e.value)) === '255' && (await E(() => window.__evo.meta().D)) === 20);
 await page.goto('about:blank');await page.goto(kinLink.replace(/&kin=\d+/, '').replace(/&L=\d+/, '').replace(/&D=\d+/, ''));await page.waitForFunction(() => window.__evo);await E(() => window.__evo.pause(true));
 ok('an address without kin, L or D means 0', (await E(() => window.__evo.meta().kin)) === 0 && (await E(() => window.__evo.meta().L)) === 0 && (await E(() => window.__evo.meta().D)) === 0);
 

@@ -23,7 +23,7 @@ void main(){gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1)*4. - 1., 
 // Genome texel: X = b0 + 512·r, Y = b1 + 512·(w + 2), Z = s0, W = s1; (0, 0, 0, 0) is a dead cell, so X != 0 means alive.
 const GLSL_COMMON = `
 uint pcg(uint v){uint s = v*747796405u + 2891336453u, t = ((s >> ((s >> 28u) + 4u)) ^ s)*277803737u; return (t >> 22u) ^ t;}
-int wx(int x){return x < 0 ? x + N : x >= N ? x - N : x;}   // offsets are at most 10 < N, so one fold wraps the torus (cheaper than %)
+int wx(int x){return x < 0 ? x + N : x >= N ? x - N : x;}   // offsets are at most 20 < N, so one fold wraps the torus (cheaper than %)
 int M(int r){return (2*r + 1)*(2*r + 1) - 1;}`;
 
 const SIM = `#version 300 es
@@ -300,7 +300,7 @@ function setMeta(o = {}) {
   if (meta.wlo > meta.whi) o.whi !== undefined ? meta.wlo = meta.whi : meta.whi = meta.wlo;
   if (o.kin !== undefined) meta.kin = lim(o.kin, 0, 15);
   if (o.L !== undefined) meta.L = lim(o.L, 0, 255);
-  if (o.D !== undefined) meta.D = lim(o.D, 0, 8);
+  if (o.D !== undefined) meta.D = lim(o.D, 0, 20);
   showWorld();
 }
 
