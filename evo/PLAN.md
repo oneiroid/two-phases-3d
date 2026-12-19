@@ -45,6 +45,7 @@ Headless batch runs scored on those five. Random sampling first, to see where an
 2. Genomes on cells, inheritance, mutation, colour by genome (similar genomes get similar colours). Done when two hand-picked species on one grid visibly compete, and with `μ > 0` new colours appear and spread. Go/no-go: if no `w` lets two species coexist for a few thousand generations, rethink the interaction before going on. **Done**, and the go/no-go passes narrowly: one pair coexists, at `w = 0` only. With `μ > 0` mutants either never take hold or freeze the grid, because kin is exact identity (see the progress log); phase 2b addresses that.
 2b. Kin by similarity (the amendment below): a neighbour whose genome is within `kin` notches of the cell's own counts as its own kind. Done when both implementations agree bit for bit with `kin > 0`, `kin = 0` still gives phase 2 exactly, and the go/no-go runs are repeated with `kin` 1 to 3. Go/no-go: some `kin` and `w` lets mutants take hold without the grid freezing or filling within 20 000 generations. If none does, the search (phase 5) gets `kin` as one more axis rather than a fixed value.
 2c. Lifespan (the amendment below): a live cell dies when its age reaches `L`, a meta-rule. Still lifes cannot last, so the grid has to keep regrowing, and a rule that only fills space no longer wins by default. Done when both implementations agree bit for bit (age included) with `L > 0`, and `L = 0` gives phase 2b exactly. Go/no-go: for some `L` with `kin ≥ 1` and `μ > 0`, over 20 000 generations on three seeds the grid neither dies, fills (above 80% alive) nor freezes, and the leading genome changes at least once after generation 5 000.
+2d. Air (the amendment below): a live cell dies when no empty cell lies within `D` steps along its row or column. A cost of crowding by all life, not by kind, because the filled grid of 2c was a mosaic of about 40 kinds each counting only its own (151 of 168 neighbours alive, 31 of them near-kin; every cell above its own `s1` counting all life, none counting kin). Densest pattern that passes: stripes `2D` wide, so at most `2D/(2D+1)` alive. Exploratory: a few runs at `D` = 1, 2, 3 to see what grows, no go/no-go threshold.
 3. Census of species and the five measures, in the page and in the readout.
 4. Headless runner on the real GPU through `jobq`, with a live progress page. If generations per second are too low, tile many small worlds into one texture.
 5. Search: random, then MAP-Elites. Output: ranked meta-rules with replay links.
@@ -120,6 +121,16 @@ Everything in phases 2 and 2b holds, with age now part of the rule and one new m
 **Meta-rule** `L`, an integer in `[0, 255]`, default 0 (no lifespan). It joins the others in `setMeta`, `state().meta` and the address (`L=`; left out means 0). With `L = 0` this is phase 2b exactly.
 
 **Page interface:** `state()` adds `age: [N·N uint8]` (0 to 255 per cell; compare only where alive). `seedWorld` gives each live cell age `rnd(x, y, 0, 0, 7) mod L` when `L > 0` (so the starting soup does not die all at once), and 255 when `L = 0` (as before: no birth flash). `put` writes age 0. `setMeta` does not change ages; lowering `L` below a cell's age kills it on the next step.
+
+## Phase 2d amendment, exact
+
+Everything in phases 2 to 2c holds, with one more survival condition and one new meta-rule.
+
+**Air.** For a live cell `p = (x, y)`: it has air iff `D = 0`, or some `t` in `1..D` has a dead cell at `(x + t, y)`, `(x − t, y)`, `(x, y + t)` or `(x, y − t)` (wrapping as usual) in the state being read. Any genome's live cell counts as not empty; only dead cells are air.
+
+**Live cell** `p` with genome `G` and age `a`: it stays alive iff `2·s0 ≤ c2(p, G) ≤ 2·s1`, and (`L = 0` or `a + 1 < L`), and it has air. Empty cells are unchanged.
+
+**Meta-rule** `D`, an integer in `[0, 8]`, default 0 (off). It joins the others in `setMeta`, `state().meta` and the address (`D=`; left out means 0). With `D = 0` this is phase 2c exactly.
 
 ## Progress log
 
