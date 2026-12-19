@@ -1,5 +1,5 @@
 // CPU reference for Evo. No DOM, runs in Node.
-// step() follows evo/PLAN.md, sections "Phase 2 rule, exact", "Phase 2b amendment, exact" (kin) and "Phase 2c amendment, exact" (age, lifespan L) and "Phase 2d amendment, exact" (air D), written from that text alone (not from evo/evo.js),
+// step() follows evo/PLAN.md, sections "Phase 2 rule, exact", "Phase 2b amendment, exact" (kin) and "Phase 2c amendment, exact" (age, lifespan L) "Phase 2d amendment, exact" (air D) and "Phase 2e amendment, exact" (update chance P), written from that text alone (not from evo/evo.js),
 // so that comparing it with the GPU world cell for cell catches bugs on either side.
 // stepPlain() is the phase 1 rule (one rule, no genomes) used by `check:` in tools/evo-shot.mjs.
 
@@ -43,13 +43,13 @@ export function mutate(g, h, {rlo, rhi, wlo, whi}) {
   return n;
 }
 
-// One generation. state = {N, gen, meta: {seed, mu32, rlo, rhi, wlo, whi, kin, L, D}, alive: [N·N 0/1], genome: [4·N·N], age: [N·N]}
-// (arrays or typed arrays, index y·N + x; kin, L and D default to 0, a missing age to all 0). Returns the next state with typed arrays and gen + 1,
+// One generation. state = {N, gen, meta: {seed, mu32, rlo, rhi, wlo, whi, kin, L, D, P}, alive: [N·N 0/1], genome: [4·N·N], age: [N·N]}
+// (arrays or typed arrays, index y·N + x; kin, L and D default to 0, P to 256, a missing age to all 0). Returns the next state with typed arrays and gen + 1,
 // plus counts of this step: births, mutations (newborns whose mutation draw fired, a no-op after clamping included),
-// aged (cells whose rule held but whose age ran out), smothered (rule and age held, no air).
+// aged (cells whose rule held but whose age ran out), smothered (rule and age held, no air), skipped (cells that did not update).
 // With trace = {x, y}, fills trace.log with how that cell was decided.
 export function step(state, trace) {
-  const {N, gen, meta} = state, {seed, mu32, rhi} = meta, kin = meta.kin ?? 0, L = meta.L ?? 0, D = meta.D ?? 0;
+  const {N, gen, meta} = state, {seed, mu32, rhi} = meta, kin = meta.kin ?? 0, L = meta.L ?? 0, D = meta.D ?? 0, P = meta.P ?? 256;
   const A = state.alive, GN = state.genome, NN = N * N, AG = state.age || new Uint8Array(NN);
   // Species id per live cell: equal ids exactly when all four channels are equal.
   const sp = new Int32Array(NN).fill(-1), ids = new Map(), G = [];
@@ -81,7 +81,7 @@ export function step(state, trace) {
     return c;
   };
   // age: a survivor's grows by one up to 255, a newborn's is 0. Dead cells keep the display age (0 when the cell flips, then +1 up to 255); not part of the rule.
-  const alive = new Uint8Array(NN), genome = new Uint16Array(4 * NN), age = new Uint8Array(NN);let births = 0, mutations = 0, aged = 0, smothered = 0;
+  const alive = new Uint8Array(NN), genome = new Uint16Array(4 * NN), age = new Uint8Array(NN);let births = 0, mutations = 0, aged = 0, smothered = 0, skipped = 0;
   // air (2d): a dead cell within D along the row or column, in the state being read
   const air = (x, y) => {
     if (D === 0) return true;
@@ -93,6 +93,16 @@ export function step(state, trace) {
   const put = (p, g) => {alive[p] = 1;genome.set(pack(g), 4 * p);age[p] = 0};   // a survivor then sets its age
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const p = y * N + x, tr = trace && trace.x === x && trace.y === y ? (trace.log = []) : null;
+    // update draw (2e): a skipping cell keeps its state; a live one ages like a survivor, unchecked for rule, lifespan and air
+    if (P < 256) {
+      const u = rnd(seed, x, y, gen, 1, 3) % 256;
+      if (u >= P) {
+        skipped++;
+        if (tr) tr.push(`skips: rnd(x, y, gen, 1, 3) mod 256 = ${u} >= P ${P}`);
+        if (A[p]) {put(p, G[sp[p]]);age[p] = Math.min(AG[p] + 1, 255)}
+        continue;
+      }
+    }
     if (A[p]) {
       const g = G[sp[p]], c = c2(x, y, sp[p]), a = AG[p], byRule = 2 * g.s0 <= c && c <= 2 * g.s1, byAge = L === 0 || a + 1 < L, byAir = air(x, y);
       if (tr) tr.push(`live ${fmt(g)}, age ${a}, c2 ${c}, rule ${byRule ? 'holds' : 'fails'} (${2 * g.s0} <= c2 <= ${2 * g.s1}), age ${byAge ? 'holds' : 'ends'} (L ${L}), air ${byAir ? 'yes' : 'no'} (D ${D})`);
@@ -123,7 +133,7 @@ export function step(state, trace) {
       put(p, m);mutations++;
     } else put(p, g);
   }
-  return {N, gen: gen + 1, meta: {...meta}, alive, genome, age, births, mutations, aged, smothered};
+  return {N, gen: gen + 1, meta: {...meta}, alive, genome, age, births, mutations, aged, smothered, skipped};
 }
 
 // Phase 1: one generation of one rule {r, b0, b1, s0, s1}, alive cells only (sliding window sums along rows, then columns, on the torus).

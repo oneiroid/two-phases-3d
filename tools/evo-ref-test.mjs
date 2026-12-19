@@ -442,5 +442,69 @@ for (const Lv of [1, 2, 5]) {
   report('(g) air: a live cell survives iff a dead cell lies within D along its row or column (L lives, . dies)', ok, rows.join('; '));
 }
 
+// ---- Phase 2e: update chance P ----
+// (h) P 256 (and P absent) equals the 2d reference as committed in 614255c, on a mutating world with kin 2, L 16, D 2.
+{
+  let old = null;
+  try {
+    const dir = mkdtempSync(join(tmpdir(), 'evo-ref-')), f = join(dir, 'evo-ref-2d.mjs');
+    writeFileSync(f, execSync('git show 614255c:tools/evo-ref.mjs', {cwd: dirname(fileURLToPath(import.meta.url))}));
+    old = await import(f);
+  } catch (e) {report('(h) P 256 equals the 2d reference (614255c)', false, 'could not load it from git: ' + e.message)}
+  if (old) for (const [label, Pv] of [['P 256', 256], ['P absent', undefined]]) {
+    const N = 64, rand = prng(55), meta = {mu32: 2 ** 29, rlo: 1, rhi: 8, wlo: -2, whi: 2, seed: 7, kin: 2, L: 16, D: 2};
+    if (Pv !== undefined) meta.P = Pv;
+    const sp = [{r: 5, b0: 31, b1: 45, s0: 30, s1: 57, w: 0}, {r: 3, b0: 11, b1: 17, s0: 8, s1: 18, w: 0}];
+    let a = world(N, meta);a.age = new Uint8Array(N * N);
+    for (let p = 0; p < N * N; p++) if (rand() < 0.5) {a.alive[p] = 1;a.genome.set(pack(sp[p % N < N / 2 ? 0 : 1]), 4 * p);a.age[p] = Math.floor(rand() * 16)}
+    let b = {...a, meta: {...a.meta}}, bad = -1;
+    for (let t = 1; t <= 60 && bad < 0; t++) {
+      a = step(a);b = old.step(b);
+      if (Buffer.compare(Buffer.from(a.alive), Buffer.from(b.alive)) || Buffer.compare(Buffer.from(a.genome.buffer), Buffer.from(b.genome.buffer)) || Buffer.compare(Buffer.from(a.age), Buffer.from(b.age))) bad = t;
+    }
+    report(`(h) ${label} equals the 2d reference (614255c): default pair, kin 2, L 16, D 2, mu32 2^29, 60 generations`, bad < 0, bad < 0 ? '' : `differs at generation ${bad}`);
+  }
+}
+// (h) the share of cells that skip is about 1 - P/256.
+for (const Pv of [128, 32, 200]) {
+  const N = 128, st = world(N, {P: Pv, rhi: 1});let sk = 0;
+  for (let g = 0; g < 4; g++) {st.gen = g;sk += step(st).skipped}
+  const share = sk / (4 * N * N), want = 1 - Pv / 256, sd = Math.sqrt(want * (1 - want) / (4 * N * N));
+  report(`(h) P ${Pv}: share of cells skipping`, Math.abs(share - want) < 5 * sd, `${share.toFixed(4)} (expected ${want.toFixed(4)})`);
+}
+// (h) a skipping cell keeps its state. Cells are placed where the draw says skip (gen 0, seed 1, P 128).
+{
+  const N = 16, Pv = 128, seed = 1, skips = (x, y) => rnd(seed, x, y, 0, 1, 3) % 256 >= Pv;
+  const pts = [];for (let y = 2; y < N - 2; y++) for (let x = 2; x < N - 2; x++) pts.push([x, y, skips(x, y)]);
+  const sk = pts.filter(p => p[2]), up = pts.filter(p => !p[2]);
+  const rows = [];let ok = true;
+  // live cell: a lone cell whose rule fails (S2..2 with 0 neighbours), age L - 1 (would die of age), D 1 inside a block (no air)
+  const R = {r: 1, b0: 2, b1: 1, s0: 2, s1: 2, w: 0};
+  for (const [x, y] of [sk[0], up[0]]) {
+    const st = world(N, {rhi: 1, seed, P: Pv, L: 5});setA(st, x, y, R, 4);
+    const nx = step(st), lives = !!nx.alive[y * N + x];
+    if (lives !== skips(x, y) || (lives && (nx.age[y * N + x] !== 5 || !same(get(nx, x, y), R)))) ok = false;
+    rows.push(`live, rule fails, age 4 under L 5, ${skips(x, y) ? 'skips' : 'updates'}: ${lives ? `lives, age ${nx.age[y * N + x]}` : 'dies'}`);
+  }
+  // a skipping cell keeps age 255 at the cap, and keeps living with no air
+  {
+    const [x, y] = sk.find(([x, y]) => x > 3 && y > 3 && x < N - 4 && y < N - 4) || sk[0];
+    const st = world(N, {rhi: 1, seed, P: Pv, D: 1});
+    for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) setA(st, x + i, y + j, IMM, 255);
+    const nx = step(st), lives = !!nx.alive[y * N + x];
+    if (!lives || nx.age[y * N + x] !== 255) ok = false;
+    rows.push(`live inside a 5×5 block under D 1 (no air), age 255, skips: ${lives ? `lives, age ${nx.age[y * N + x]}` : 'dies'}`);
+  }
+  // empty cell with one candidate whose rule births it (B1..1, c2 = 2): born iff it updates
+  for (const [x, y] of [sk[1], up[1]]) {
+    const st = world(N, {rhi: 1, seed, P: Pv});const B = {r: 1, b0: 1, b1: 1, s0: 0, s1: 8, w: 0};
+    setA(st, x + 1, y, B, 0);
+    const born = !!step(st).alive[y * N + x];
+    if (born !== !skips(x, y)) ok = false;
+    rows.push(`empty with a parent that births it, ${skips(x, y) ? 'skips' : 'updates'}: ${born ? 'born' : 'empty'}`);
+  }
+  report('(h) a skipping cell keeps its state (live ages and lives regardless of rule, L and air; empty stays empty)', ok, rows.join('; '));
+}
+
 console.log(fails ? `${fails} test(s) failed` : 'all tests passed');
 process.exit(fails ? 1 : 0);
