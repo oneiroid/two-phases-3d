@@ -252,6 +252,20 @@ Each phase or session appends what it did, what it measured and what it decided,
   - Replays of eight runs to 20 000 (alive matches the sweep exactly) with maps of T, NOT T+1, the cells changed from T to T+2, and blink: `evo/notes/sweep1-twostep.jpg`. In the local strobes NOT T+1 looks like T: 66 to 77% of cells flip each step and the odd step is close to the negative of the even one, as in B0 rules. The leaders are born on almost any count (`B1..`, `B4..`) and these runs have air (D 1 to 3): a filled interior suffocates, the emptied interior is reborn at once.
   - Seen at even steps only, four are structured worlds that move slowly: 113 a labyrinth of worms (`R8`, structure 0.65), 1 continents beside a lattice of crosses (0.65), 40 a blocky diamond maze (0.70), 154 blocky speckle (0.75). From T to T+2, 6 to 14% of cells change, mostly in patches; T+200 shows small shifts. 145 and 147 look like noise in both views. This structure (0.65 to 0.75) is lower than in the blink-free best (134, 199, 62: 0.80 to 0.92).
   - Reading: a local strobe is a two-step automaton (F∘F) shown with its odd frames inverted. Whether to count it is a choice about the world, not a measurement: score it on even steps (alive per phase, as above) or penalize blink.
+- Score v2 (`0864aa1` spec, `35d6eeb` code: `change2`, alive per phase, `two-step` label, `--rescore`, two-step view). Sweep 1 rescored: 74 of 200 above 0, 78 two-step; top 145, 40, 154, 113, 147 (all two-step), then 134. Screenshot `evo/notes/twostep-view-run113.png`.
+- Sweep 2 (sweep seed 2, same sampling as sweep 1, score v2 with `change2` stored; `0933438` runner, `df72c2a` notes). 66 of 200 above 0, 64 two-step (31 of them above 0), 8 died. Checked from `runs.jsonl`:
+
+    | run | score | label | alive (even/odd) | blink | change2 | structure | kindsEff | leader |
+    |---|---|---|---|---|---|---|---|---|
+    | 45 | 1.00 | | 59/58% | 2.7% | 17% | 0.81 | 8.9 | `R8,B76..100,S64..119,W1` |
+    | 101 | 1.00 | | 52/52% | 4.0% | 22% | 0.76 | 39 | `R8,B70..91,S26..143,W1` |
+    | 126 | 0.95 | | 61/61% | 3.1% | 16% | 0.70 | 17 | `R5,B46..58,S21..75,W1` |
+    | 38 | 0.86 | two-step | 64/42% | 86% | 7% | 0.46 | 9.6 | `R5,B1..36,S0..22,W0` |
+    | 176 | 0.63 | | 66/66% | 7.1% | 19% | 0.85 | 4.1 | `R6,B21..33,S10..62,W0` |
+
+  - The best three are blink-free and new in look (`evo/notes/sweep2-blinkfree-top3.png`): 45 is islands in empty space with rimmed borders and patterned interiors; 101 and 126 are continents with round holes, speckled interiors. All three have air (D 4 to 7), a short lifespan (L 10 to 25), a fixed narrow birth width (bw 19 to 27) and `w` from −1 up to 1 or 2; their leaders have `W1`. Two-step top three: `evo/notes/sweep2-twostep-top3.png` (38, 54, 1 in the two-step view).
+  - Run 38 is half a global strobe (64% on even steps, 42% on odd), which the per-phase alive gate lets through; a gate on the gap between the phases would remove it (not added).
+  - Scatters (GPU session's reading, not re-derived): bw 10 to 29 is the clearest (0.12, against 0.04 free and 0.02 at 30 to 54); D 0 fills (0.02); L 8 to 31 helps (0.11); kin 0 is poor; wlo −1 beats −2, the reverse of sweep 1's blink-free picture. Turnover is now the gate most often at 0.
 
 ## Prior work
 
