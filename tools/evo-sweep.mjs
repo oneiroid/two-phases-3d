@@ -4,7 +4,7 @@
 //        the live page reads it as index.html?runs=runs-v2.jsonl)
 // Run i (from .. from + count − 1) draws its meta-rules and world seed from pcg(sweep-seed, i) alone, so any batch can be regenerated.
 // Each run: setMeta (every meta-rule) + seedWorld (the default pair in patches at 0.5), census() every `every` generations, a final
-// frame to <out>/frames/run-<i>.jpg, and one line in <out>/runs.jsonl: i, meta, seed, replay address, census series, gates, score.
+// frame to <out>/frames/run-<i>.jpg (two-step runs also run-<i>-two.jpg, the two-step view of the same generation), and one line in <out>/runs.jsonl: i, meta, seed, replay address, census series, gates, score.
 // A run whose grid dies stops early. Writes <out>/index.html, the live page (it rereads runs.jsonl every few seconds).
 // GPU=0 uses SwiftShader; anything else the real GPU.
 import {createRequire} from 'node:module';
@@ -61,7 +61,7 @@ h1{font-size:14px;margin:0 0 6px}#sc{display:flex;flex-wrap:wrap;gap:8px;margin:
 table{border-collapse:collapse}td,th{padding:3px 6px;border-bottom:1px solid #222a35;text-align:right;vertical-align:middle}th{color:#8a95a5;font-weight:400}
 td.m{text-align:left;font:11px ui-monospace,monospace;color:#9aa6b6}img{display:block;width:96px;height:96px;image-rendering:pixelated}
 .g{display:inline-block;width:30px}.g i{display:block;height:4px;background:#3fb8a5}.z{color:#ff5a45}</style>
-<h1>Evo sweep <span id="st"></span></h1><div id="sc"></div><table><thead><tr><th>#</th><th></th><th>score</th><th></th><th>alive</th><th>change</th><th>struct</th><th>kinds</th><th>turnover</th><th>means</th><th>meta-rules</th><th></th></tr></thead><tbody id="tb"></tbody></table>
+<h1>Evo sweep <span id="st"></span></h1><div id="sc"></div><table><thead><tr><th>#</th><th></th><th>×2</th><th>score</th><th></th><th>alive</th><th>change</th><th>struct</th><th>kinds</th><th>turnover</th><th>means</th><th>meta-rules</th><th></th></tr></thead><tbody id="tb"></tbody></table>
 <script>
 const FILE = new URLSearchParams(location.search).get('runs') || 'runs.jsonl';
 const KEYS = [['μ', r => r.meta.mu32 / 2 ** 32, true], ['rhi', r => r.meta.rhi], ['wlo', r => r.meta.wlo], ['whi', r => r.meta.whi], ['kin', r => r.meta.kin], ['L', r => r.meta.L], ['D', r => r.meta.D], ['P', r => r.meta.P], ['bw', r => r.meta.bw], ['sw', r => r.meta.sw]];
@@ -77,7 +77,7 @@ async function load() {
   document.getElementById('st').textContent = FILE + ' · ' + (runs[0]?.changeGate ? 'change gate: ' + runs[0].changeGate + ' · ' : '') + runs.length + ' runs · ' + runs.filter(r => r.label === 'two-step').length + ' two-step · ' + runs.filter(r => r.score > 0).length + ' score above 0 · ' + new Date().toLocaleTimeString();
   if (runs.length) document.getElementById('sc').innerHTML = KEYS.map(([k, f, l]) => scatter(k, f, l, runs)).join('');
   document.getElementById('tb').innerHTML = runs.map((r, k) => {const m = r.meta, g = r.gates, e = r.means;
-    return '<tr><td>' + (k + 1) + '</td><td><a href="' + r.link + '"><img loading="lazy" src="' + r.frame + '"></a></td><td>' + r.score.toFixed(3) + '</td><td class="m">' + (r.label || '') + '</td><td>' + gate(g.alive) + '</td><td>' + gate(g.change) + '</td><td>' + gate(g.structure) + '</td><td>' + gate(g.diversity) + '</td><td>' + gate(g.turnover)
+    return '<tr><td>' + (k + 1) + '</td><td><a href="' + r.link + '"><img loading="lazy" src="' + r.frame + '"></a></td><td>' + (r.frame2 ? '<a href="' + r.link + '&two=1"><img loading="lazy" src="' + r.frame2 + '" title="two-step view"></a>' : '') + '</td><td>' + r.score.toFixed(3) + '</td><td class="m">' + (r.label || '') + '</td><td>' + gate(g.alive) + '</td><td>' + gate(g.change) + '</td><td>' + gate(g.structure) + '</td><td>' + gate(g.diversity) + '</td><td>' + gate(g.turnover)
       + '</td><td class="m">' + (e.structure !== undefined ? (e.aliveEven !== undefined ? 'alive ' + (e.aliveEven * 100).toFixed(0) + '/' + (e.aliveOdd * 100).toFixed(0) + '% chg' + (e.change2 !== undefined ? '2 ' + (e.change2 * 100).toFixed(1) : ' ' + (e.change * 100).toFixed(1)) + '% blink ' + (e.blink * 100).toFixed(0) + '%' : 'alive ' + (e.alive * 100).toFixed(0) + '% chg ' + (e.change * 100).toFixed(1) + '%') + ' str ' + e.structure + ' kinds ' + e.kindsEff + ' lead× ' + e.leadChanges + ' new ' + e.novel : '<span class="z">died at ' + r.gen + '</span>')
       + '</td><td class="m">μ ' + (m.mu32 / 2 ** 32).toExponential(1) + ' r 1..' + m.rhi + ' w ' + m.wlo + '..' + m.whi + ' kin ' + m.kin + ' L ' + m.L + ' D ' + m.D + ' P ' + m.P + ' bw ' + m.bw + ' sw ' + m.sw + '</td><td><a href="' + r.link + '">replay</a> · run ' + r.i + '</td></tr>'}).join('');
 }
@@ -133,8 +133,17 @@ for (let i = from; i < from + count; i++) {
   await page.evaluate(n => {window.__evo.cam(n / 2, n / 2, 512 / n);return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))}, n);
   const frame = `frames/run-${String(i).padStart(4, '0')}.jpg`;
   await page.screenshot({path: join(out, frame), type: 'jpeg', quality: 85});
-  const sc = score(series, gens), secs = (Date.now() - t0) / 1000, last = series[series.length - 1];
-  const line = {i, sweep, n, gens, every, meta, seed, address, link: `/evo/index.html?n=${n}${address}`, frame, gen: last.gen, ...sc, secs: +secs.toFixed(1), censusMs: cms, series};
+  const sc = score(series, gens), last = series[series.length - 1];
+  let frame2;
+  if (sc.label === 'two-step') {         // the same generation in the two-step view (even: census generations are even)
+    frame2 = frame.replace('.jpg', '-two.jpg');
+    await page.keyboard.press('2');
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await page.screenshot({path: join(out, frame2), type: 'jpeg', quality: 85});
+    await page.keyboard.press('2');
+  }
+  const secs = (Date.now() - t0) / 1000;
+  const line = {i, sweep, n, gens, every, meta, seed, address, link: `/evo/index.html?n=${n}${address}`, frame, ...(frame2 ? {frame2} : {}), gen: last.gen, ...sc, secs: +secs.toFixed(1), censusMs: cms, series};
   await appendFile(join(out, 'runs.jsonl'), JSON.stringify(line) + '\n');
   console.log(`run ${i} score ${sc.score}${sc.label ? ' two-step' : ''} gates ${Object.values(sc.gates).join('/')} alive ${sc.means.aliveEven ?? 0}/${sc.means.aliveOdd ?? 0} gen ${last.gen} ${secs.toFixed(1)} s (census ${(cms / 1000).toFixed(1)} s) ${JSON.stringify(meta)}`);
 }
