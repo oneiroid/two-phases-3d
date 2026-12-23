@@ -1,12 +1,15 @@
 // Search with takeover: runs many worlds, records their cells and a few measures of liveliness along the way.
 // Usage: NODE_PATH=$(npm root -g) node tools/evo-search.mjs <out> <gens> <every> known <world> [<world> ...]
 //        NODE_PATH=$(npm root -g) node tools/evo-search.mjs <out> <gens> <every> sample <search-seed> <from> <count>
+//        NODE_PATH=$(npm root -g) node tools/evo-search.mjs <out> <gens> <every> breed <search-seed> <from> <count> <sweep>:<run>
 //        a known world is <sweep>:<run>[:<meta>=<value>...], read from live/sweep<sweep>/runs.jsonl; seed=<number> gives another start
 //        a sampled world i is drawn from pcg(search-seed, i) alone: even i is a variation of one of PARENTS (new world seed, each
 //        meta-rule changed with chance 0.4), odd i a fresh draw from the ranges of evo-sweep.mjs; K is 32, 64, 128 or 256 in both
+//        a bred world i is a child of that one run: a new world seed, each meta-rule (K too) nudged with chance 0.4, at least one of them;
+//        children 0 and 1 change nothing but the seed, and show how far two runs of the parent differ. <out>/runs.jsonl lists the changes.
 // Every <every> generations (even): the genomes at g and who is alive at g + 2 go to <out>/raw/<id>.bin.gz (one gzip stream, per record
 // N*N*4 uint16 then N*N uint8), and the measures of tools/evo-measure.mjs to the world's line in <out>/runs.jsonl. A census every 5000.
-// A sampled world stops at generation 10 000 if it is dead, frozen, full or plain noise. <out>/index.html shows the worlds as they land.
+// A sampled or bred world stops at generation 10 000 if it is dead, frozen, full or plain noise. <out>/index.html shows the worlds as they land.
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import {createGzip} from 'node:zlib';
@@ -19,20 +22,22 @@ import {frame, pair, lively} from './evo-measure.mjs';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const [out, gensS, everyS, mode, ...rest] = process.argv.slice(2), gens = +gensS, every = +everyS, n = 256, CENS = 5000, STRIP = 10;
 if (!rest.length || every % 2 || gens % every || CENS % every) {console.log('usage: see the top of the file; <every> must be even and divide <gens> and 5000');process.exit(2)}
+const PAGE_AT = process.env.EVO_PAGE || 'evo/index.html?';      // another build of the page, for example 'live/lab/index.html?shape=2&'
 const SPECIES = ['R5,B31..45,S30..57,W0', 'R3,B11..17,S8..18,W0'];
 const PARENTS = [[1, 113], [1, 134], [2, 133], [1, 199], [1, 62]];
 const past = (s, i) => {const r = readFileSync(join(root, `live/sweep${s}/runs.jsonl`), 'utf8').trim().split('\n').map(JSON.parse).find(r => r.i === +i);if (!r) throw new Error(`no run ${s}:${i}`);return r};
 const pcg = v => {const s = (Math.imul(v >>> 0, 747796405) + 2891336453) >>> 0, t = Math.imul((s >>> ((s >>> 28) + 4)) ^ s, 277803737) >>> 0;return ((t >>> 22) ^ t) >>> 0};
-function sample(S, i) {
+function sample(S, i, parent) {
   let st = pcg(S ^ pcg(i + 0x51ed));
   const u = () => (st = pcg(st + 0x6d2b79f5)) / 2 ** 32, int = (lo, hi) => lo + Math.floor(u() * (hi - lo + 1)), cl = (v, a, b) => Math.max(a, Math.min(b, v));
   const K = [32, 64, 128, 256][int(0, 3)];
-  if (i % 2) {
+  if (i % 2 && !parent) {
     const mu = 10 ** (-5 + 2 * u()), wlo = int(-2, 0);
     return {from: 'fresh', seed: pcg(st ^ 0xa5a5a5a5), meta: {mu32: Math.round(mu * 2 ** 32), rlo: 1, rhi: int(3, 8), wlo, whi: int(wlo, 2), kin: int(0, 4), L: u() < .5 ? 0 : Math.round(8 * 16 ** u()),
       D: u() < 1 / 3 ? 0 : int(1, 8), P: u() < .5 ? 256 : int(128, 255), bw: u() < 1 / 3 ? 0 : int(10, 80), sw: u() < 1 / 3 ? 0 : int(20, 120), K}};
   }
-  const [s, r] = PARENTS[int(0, PARENTS.length - 1)], m = {K: 0, ...past(s, r).meta}, hit = () => u() < .4;
+  const [s, r] = parent || PARENTS[int(0, PARENTS.length - 1)], was = {K: 0, ...past(s, r).meta}, m = {...was}, hit = () => u() < .4;
+  if (parent && i < 2) return {from: `${s}:${r}`, seed: pcg(st ^ 0xa5a5a5a5), meta: m, changes: {}};
   if (hit()) m.mu32 = Math.round(cl(m.mu32 / 2 ** 32 * 10 ** (u() - .5), 1e-5, 1e-3) * 2 ** 32);
   if (hit()) m.rhi = cl(m.rhi + (u() < .5 ? -1 : 1), 3, 8);
   if (hit()) {m.wlo = cl(m.wlo + int(-1, 1), -2, 1);m.whi = cl(m.whi + int(-1, 1), m.wlo, 2)}
@@ -42,13 +47,16 @@ function sample(S, i) {
   if (hit()) m.P = cl(m.P + int(-40, 40), 96, 256);
   if (hit()) m.bw = m.bw ? Math.round(cl(m.bw * 2 ** (u() - .5), 8, 100)) : (u() < .5 ? 0 : int(15, 80));
   if (hit()) m.sw = m.sw ? Math.round(cl(m.sw * 2 ** (u() - .5), 15, 140)) : (u() < .5 ? 0 : int(30, 120));
-  m.whi = Math.max(m.wlo, m.whi);m.K = K;
-  return {from: `${s}:${r}`, seed: pcg(st ^ 0xa5a5a5a5), meta: m};
+  m.whi = Math.max(m.wlo, m.whi);
+  if (!parent) m.K = K;else if (hit()) m.K = cl(m.K * (u() < .5 ? .5 : 2), 8, 256);
+  const changes = Object.fromEntries(Object.keys(m).filter(k => m[k] !== was[k]).map(k => [k, [was[k], m[k]]]));
+  if (parent && !Object.keys(changes).length) return sample(pcg(S + 1), i, parent);
+  return {from: `${s}:${r}`, seed: pcg(st ^ 0xa5a5a5a5), meta: m, ...(parent && {changes})};
 }
 const jobs = mode === 'known' ? rest.map((t, k) => {
   const [s, i, ...o] = t.split(':'), r = past(s, i), set = Object.fromEntries(o.map(x => x.split('=')).map(([k, v]) => [k, +v])), {seed = r.seed, ...m} = set;
   return {i: k, id: `sweep${s}-${i}` + Object.entries(set).map(([k, v]) => '-' + k + v).join(''), from: t, seed, meta: {K: 0, ...r.meta, ...m}};
-}) : Array.from({length: +rest[2]}, (_, k) => {const i = +rest[1] + k;return {i, id: `w${String(i).padStart(3, '0')}`, ...sample(+rest[0] >>> 0, i)}});
+}) : Array.from({length: +rest[2]}, (_, k) => {const i = +rest[1] + k;return {i, id: `w${String(i).padStart(3, '0')}`, ...sample(+rest[0] >>> 0, i, mode === 'breed' && rest[3].split(':').map(Number))}});
 
 const PAGE = `<!doctype html><meta charset="utf-8"><title>Evo search</title>
 <style>body{font:13px/1.45 system-ui,sans-serif;margin:16px;background:#0b0d11;color:#cfd6e0}h1{font-size:15px;margin:0 0 12px}section{margin:0 0 16px}h2{font-size:13px;margin:0 0 4px;font-weight:600}small{color:#8a95a5;font-weight:400}
@@ -62,7 +70,7 @@ async function load() {
   const runs = t.trim().split('\\n').filter(Boolean).map(JSON.parse);if (runs.length === seen) return;
   g.textContent = '';
   for (const r of runs.sort((a, b) => a.score - b.score)) {const e = document.createElement('section');
-    e.innerHTML = '<h2>' + r.id + ' <small>from ' + r.from + ' · ' + 'score ' + r.score + ' · returns ' + r.returns + ' · ' + (r.stop ? 'stopped: ' + r.stop + ' · ' : '') + JSON.stringify({...r.meta, mu32: undefined, mu: (r.meta.mu32 / 2 ** 32).toExponential(1)}) + ' · <a href="' + r.link + '">open live</a></small></h2><div class="s">' + r.strip.map(f => '<img loading="lazy" src="' + f + '">').join('')
+    e.innerHTML = '<h2>' + r.id + ' <small>from ' + r.from + ' · ' + 'score ' + r.score + ' · returns ' + r.returns + ' · ' + (r.changes ? 'changed ' + (Object.entries(r.changes).map(([k, [a, b]]) => k === 'mu32' ? 'mu x' + (b / a).toFixed(2) : k + ' ' + a + '→' + b).join(', ') || 'only the seed') + ' · ' : '') + (r.stop ? 'stopped: ' + r.stop + ' · ' : '') + JSON.stringify({...r.meta, mu32: undefined, mu: (r.meta.mu32 / 2 ** 32).toExponential(1)}) + ' · <a href="' + r.link + '">open live</a></small></h2><div class="s">' + r.strip.map(f => '<img loading="lazy" src="' + f + '">').join('')
       + '</div><svg viewBox="0 0 100 20" preserveAspectRatio="none">' + P(r.frames, 'order', 0, .6, '#7fd1c7') + P(r.frames, 'speed', 0, 1, '#ff7a5c') + '</svg><small>teal: structure (bottom = noise) · orange: change in 2 generations (top = everything)</small>';
     g.prepend(e)}
   seen = runs.length;
@@ -83,7 +91,7 @@ const server = createServer(async (req, res) => {
 const browser = await chromium.launch({args: ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=vulkan', '--enable-features=Vulkan']});
 const page = await browser.newPage({viewport: {width: 256, height: 256}});
 page.on('pageerror', e => {console.log('page error: ' + e.message);process.exit(1)});
-await page.goto(`http://localhost:${server.address().port}/evo/index.html?n=${n}`);
+await page.goto(`http://localhost:${server.address().port}/${PAGE_AT}n=${n}`);
 await page.waitForFunction(() => window.__evo, null, {timeout: 20000});
 await page.evaluate(() => {window.__evo.pause(true);for (const x of document.querySelectorAll('.hud,#hint,#bar')) x.style.display = 'none'});
 await page.keyboard.press('2');       // the two-step view: kinds in flat colour, no birth flash
@@ -114,13 +122,13 @@ for (const [k, job] of jobs.entries()) {
     const f = frame(buf, n), m = {gen: g, ...f.m, ...(prev ? pair(prev, f) : {})};prev = f;frames.push(m);
     if (g % 5000 === 0) await writeFile(join(out, 'progress.txt'), `${id}, world ${k + 1} of ${jobs.length}, generation ${g} of ${gens}, ${Math.round((Date.now() - T0) / 60000)} min so far`);
     if (!m.alive) stop = 'died';
-    else if (mode === 'sample' && g === 10000) {
+    else if (mode !== 'known' && g === 10000) {
       const h = frames.slice(-5), av = q => h.reduce((s, x) => s + x[q], 0) / h.length;
       if (av('flips') < .001) stop = 'frozen';else if (av('alive') > .95) stop = 'full';else if (frames.slice(-10).every(x => x.clump < 1.4 && x.speed > .6)) stop = 'noise';
     }
   }
   gz.end();await new Promise(r => file.once('close', r));
-  const line = {...job, n, gens, every, address, link: `/evo/index.html?n=${n}${address}&two=1`, gen: frames.at(-1).gen, stop, ...lively(frames, gens), strip, secs: Math.round((Date.now() - t0) / 1000), frames, series};
+  const line = {...job, n, gens, every, address, link: `/${PAGE_AT}n=${n}${address}&two=1`, gen: frames.at(-1).gen, stop, ...lively(frames, gens), strip, secs: Math.round((Date.now() - t0) / 1000), frames, series};
   await appendFile(join(out, 'runs.jsonl'), JSON.stringify(line) + '\n');
   console.log(`${id} from ${job.from} ${line.secs} s gen ${line.gen} score ${line.score} (structure ${line.structure} calm ${line.calm} renewal ${line.renewal}) returns ${line.returns}${stop ? ' STOPPED ' + stop : ''}`);
 }

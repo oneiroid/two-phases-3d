@@ -1,0 +1,74 @@
+Lab version of the page with ?shape=0|1|2 (square, disc, hexagon), against evo/evo.js of this commit. A sketch for the round neighbourhood, not the final form.
+--- a/evo/evo.js
++++ b/evo/evo.js
+@@ -15,6 +15,8 @@
+ const $ = id => document.getElementById(id);
+ const canvas = $('c');
+ const N = Math.max(64, Math.min(2048, +(new URLSearchParams(location.search).get('n') || 512) | 0));
++const SHAPE = +(new URLSearchParams(location.search).get('shape') || 0);
++const DISC = Array.from({length: 11}, (_, r) => {let c = 0;for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if ((i || j) && i * i + j * j <= r * r + r) c++;return c});
+ const RMAX = 10, KMAX = (2 * RMAX + 1) ** 2 - 1;    // most candidates an empty cell can have
+ const gl = canvas.getContext('webgl2', {antialias: false, alpha: false, powerPreference: 'high-performance'});
+ if (!gl) {$('fail').hidden = false;throw new Error('WebGL 2 unavailable')}
+@@ -26,7 +28,9 @@
+ const GLSL_COMMON = `
+ uint pcg(uint v){uint s = v*747796405u + 2891336453u, t = ((s >> ((s >> 28u) + 4u)) ^ s)*277803737u; return (t >> 22u) ^ t;}
+ int wx(int x){return x < 0 ? x + N : x >= N ? x - N : x;}   // offsets are at most 20 < N, so one fold wraps the torus (cheaper than %)
+-int M(int r){return (2*r + 1)*(2*r + 1) - 1;}`;
++${SHAPE === 1 ? `const int DISC[11] = int[11](${DISC.join(', ')});` : ''}
++int M(int r){return ${['(2*r + 1)*(2*r + 1) - 1', 'DISC[r]', '3*r*(r + 1)'][SHAPE]};}
++bool inn(int i, int j, int r){return ${['true', 'i*i + j*j <= r*r + r', 'abs(i + j) <= r'][SHAPE]};}`;
+ 
+ const SIM = `#version 300 es
+ precision highp float;
+@@ -70,6 +74,7 @@
+     for(int j = -r; j <= r; j++){
+       int y = p.y + j; y += y < 0 ? N : y >= N ? -N : 0;
+       for(int i = -r; i <= r; i++){
++        if(!inn(i, j, r)) continue;
+         uvec4 q = texelFetch(G, ivec2(wx(p.x + i), y), 0);
+         if(q.x != 0u) c += q == g ? 2 : w;
+       }
+@@ -84,6 +89,7 @@
+   for(int j = -r; j <= r; j++){
+     int y = p.y + j; y += y < 0 ? N : y >= N ? -N : 0;
+     for(int i = -r; i <= r; i++){
++      if(!inn(i, j, r)) continue;
+       uvec4 q = texelFetch(G, ivec2(wx(p.x + i), y), 0);
+       if(q.x == 0u) continue;
+       int d = 0;
+@@ -136,7 +142,7 @@
+       uvec4 q = texelFetch(G, ivec2(wx(p.x + i), y), 0);
+       if(q.x == 0u || (i == 0 && j == 0)) continue;
+       if(seen.x == 0u) seen = q; else if(q != seen) uni = false;
+-      if(max(abs(i), aj) <= int(q.x >> 9u)){
++      if(max(abs(i), aj) <= int(q.x >> 9u) && inn(i, j, int(q.x >> 9u))){
+         k++;
+         if(k == 1u) par = first = q;
+         else if(mixed || q != first){
+@@ -224,6 +230,7 @@
+ void main(){
+   vec2 x = ctr + (gl_FragCoord.xy - .5*res)/zoom;
+   vec3 col;
++  ${SHAPE === 2 ? 'float row = floor(x.y/.8660254); x = vec2(x.x - row*.5, row + .5); x.x = mod(x.x, float(N)); x.y = mod(x.y, float(N));' : ''}
+   if(x.x < 0. || x.y < 0. || x.x >= float(N) || x.y >= float(N)) col = vec3(.075, .085, .105);
+   else if(zoom < 1.){
+     // more than one cell per pixel: add up the nearest k x k so thin structures do not flicker out
+@@ -300,7 +307,7 @@
+   ['Majorly', 'R7,B113..225,S112..224', .5], ['Waffle', 'R7,B75..170,S99..199', .5], ['Globe', 'R8,B74..252,S163..223', .5],
+   ['Bugsmovie', 'R10,B123..170,S122..211', .5],
+ ];
+-const size = r => (2 * r + 1) ** 2 - 1;
++const size = r => SHAPE === 1 ? DISC[r] : SHAPE === 2 ? 3 * r * (r + 1) : (2 * r + 1) ** 2 - 1;
+ const lim = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(+v) || 0));
+ // a valid genome (fits the packing); with meta, also inside the meta-rules' radius and w ranges
+ function fit({r, b0, b1, s0, s1, w = 2}, m) {
+@@ -381,7 +388,7 @@
+ // so the soup does not die all at once; without one at 255 (no birth flash). Sets the seed meta-rule; options left out keep their values.
+ function seedWorld(o = {}) {
+   if (o.seed !== undefined) meta.seed = +o.seed >>> 0;
+-  if (o.species) {const s = o.species.map(genomeOf).filter(Boolean);if (s.length) species = s}
++  if (o.species) {const s = o.species.map(t => {const q = genomeOf(t), f = size(q.r) / ((2 * q.r + 1) ** 2 - 1);for (const k of ['b0', 'b1', 's0', 's1']) q[k] = Math.round(q[k] * f);return q}).filter(Boolean);if (s.length) species = s}
+   species = species.map(q => fit(q, meta));
+   if (o.density !== undefined) start.density = Math.max(0, Math.min(1, +o.density || 0));
+   if (o.layout === 'patches' || o.layout === 'mixed') start.layout = o.layout;
