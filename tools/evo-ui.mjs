@@ -19,7 +19,7 @@ const hold = () => E(() => {window.__evo.pause(true);window.__evo.seedWorld()});
 await page.goto(base);await page.waitForFunction(() => window.__evo);await hold();
 ok('the default world has two species and μ 0', (await E(() => window.__evo.species().length)) === 2 && (await E(() => window.__evo.meta().mu32)) === 0 && (await t()) === '2 species', await t());
 ok('each species shows its colour', (await page.$$eval('#sp .sw', s => s.map(e => getComputedStyle(e).backgroundColor))).filter((c, i, a) => a.indexOf(c) === i).length === 2);
-ok('the address carries species, meta-rules, start and seed', /^#sp=R.+;R.+&mu32=0&r=1\.\.10&w=-2\.\.2&kin=0&L=0&D=0&P=256&bw=0&sw=0&start=patches,0\.5&seed=\d+$/.test(await hash()), await hash());
+ok('the address carries species, meta-rules, start and seed', /^#sp=R.+;R.+&mu32=0&r=1\.\.10&w=-2\.\.2&kin=0&L=0&D=0&P=256&bw=0&sw=0&K=0&start=patches,0\.5&seed=\d+$/.test(await hash()), await hash());
 
 // a link replays the same run
 await E(() => window.__evo.step(12));
@@ -73,6 +73,9 @@ await set('#P', 200);
 ok('update input: meta, address, summary and share', (await E(() => window.__evo.meta().P)) === 200 && (await hash()).includes('&P=200&') && (await t()).endsWith('· P 200') && (await page.$eval('#Pv', e => e.textContent)) === '/256 · 78%', await t());
 await set('#P', 0);
 ok('update is clamped to at least 1', (await E(() => window.__evo.meta().P)) === 1 && (await page.$eval('#P', e => e.value)) === '1');
+await set('#K', 64);
+ok('takeover: meta and address', (await E(() => window.__evo.meta().K)) === 64 && (await hash()).includes('&K=64&') && (await page.$eval('#Kv', e => e.textContent)) === '/256 · 25%', await hash());
+await set('#K', 0);
 await set('#bw', 31);await set('#sw', 55);
 ok('window widths: meta, address, fitted species, b1 and s1 locked', (await E(() => [window.__evo.meta().bw, window.__evo.meta().sw].join())) === '31,55' && (await hash()).includes('&bw=31&sw=55&')
   && (await E(() => window.__evo.state())).alive.length > 0 && (await page.$eval('#sp0-b1', e => e.disabled)) && (await page.$eval('#sp0-s1', e => e.disabled)) && (await page.$eval('#bwv', e => e.textContent)) === '/256 · 12% of M', await E(() => window.__evo.species().join(' ')));
@@ -115,5 +118,29 @@ await page.goto('about:blank');await page.goto(twoLink);await page.waitForFuncti
 ok('an address with two=1 opens in the two-step view', (await page.$eval('#two', e => e.getAttribute('aria-pressed'))) === 'true');
 await page.keyboard.press('2');
 ok('2 turns the two-step view off and drops it from the address', (await page.$eval('#two', e => e.getAttribute('aria-pressed'))) === 'false' && /&seed=\d+$/.test(await hash()), await hash());
+// the view: how far it zooms out, and where dragging stops
+{
+  const cam = () => E(() => window.__evo.camera()), wheel = async (d, n) => {for (let i = 0; i < n; i++) await page.mouse.wheel(0, d)}, near = (a, b) => Math.abs(a - b) < 1e-6;
+  const drag = async (dx, dy) => {await page.mouse.move(640, 400);await page.mouse.down();await page.mouse.move(640 + dx, 400 + dy, {steps: 4});await page.mouse.up()};
+  await page.mouse.move(700, 300);await wheel(400, 25);let c = await cam();
+  const share = c => (c.zoom * 128) ** 2 / (c.W * c.H), box = c => [c.W / 2 - c.cx * c.zoom, c.H / 2 - (128 - c.cy) * c.zoom, c.W / 2 + (128 - c.cx) * c.zoom, c.H / 2 + c.cy * c.zoom];   // left, top, right, bottom
+  ok('wheel out stops where the grid covers 30% of the screen', near(share(c), .3), share(c).toFixed(3));
+  await drag(3000, 3000);c = await cam();
+  ok('a small grid stops at the bottom right corner', near(box(c)[2], c.W) && near(box(c)[3], c.H), box(c).map(Math.round).join(' '));
+  await drag(-3000, -3000);c = await cam();
+  ok('and at the top left corner', near(box(c)[0], 0) && near(box(c)[1], 0), box(c).map(Math.round).join(' '));
+  await drag(50, 30);const d = await cam();
+  ok('between the edges it follows the pointer', near(box(d)[0], 50) && near(box(d)[1], 30), box(d).map(Math.round).join(' '));
+  await page.setViewportSize({width: 900, height: 1000});await page.waitForTimeout(200);c = await cam();
+  ok('resizing keeps the grid on the screen and above the limit', c.W === 900 && share(c) >= .3 - 1e-9 && box(c)[0] >= -1e-6 && box(c)[1] >= -1e-6 && box(c)[2] <= c.W + 1e-6 && box(c)[3] <= c.H + 1e-6, box(c).map(Math.round).join(' '));
+  await page.setViewportSize({width: 1280, height: 800});await page.waitForTimeout(200);
+  await page.focus('#c');await page.keyboard.press('r');await wheel(-400, 2);
+  await drag(20000, 20000);c = await cam();
+  ok('a grid larger than the screen stops at its own edges', near(box(c)[0], 0) && near(box(c)[1], 0) && box(c)[2] > c.W && box(c)[3] > c.H, box(c).map(Math.round).join(' '));
+  await drag(-20000, -20000);c = await cam();
+  ok('on the other side too', near(box(c)[2], c.W) && near(box(c)[3], c.H), box(c).map(Math.round).join(' '));
+  await E(() => window.__evo.cam(-500, 900, .001));c = await cam();
+  ok('a programmatic view is limited too', near(share(c), .3) && box(c)[0] >= -1e-6 && box(c)[3] <= c.H + 1e-6, box(c).map(Math.round).join(' '));
+}
 ok('no page errors', !errs.length, errs.join(' | '));
 await b.close();server.close();console.log(fails ? `${fails} failed` : 'all passed');process.exit(fails ? 1 : 0);

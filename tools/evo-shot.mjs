@@ -94,12 +94,12 @@ for (const it of plan.length ? plan : ['run:2000', 'snap:start']) {
     if (m.L === undefined) console.log('  note: state().meta has no L; the reference uses L 0');
     if (m.kin === undefined) console.log('  note: state().meta has no kin; the reference uses kin 0');
     const k0 = kinds(ref), one = k0.size === 1 && !m.mu32 && !m.L ? unpack(...[...k0][0].split(',').map(Number)) : null;
-    let plain = one ? Uint8Array.from(ref.alive) : null, bad = null, births = 0, muts = 0, aged = 0, smo = 0, skp = 0, plainOk = !!one;
+    let plain = one ? Uint8Array.from(ref.alive) : null, bad = null, births = 0, muts = 0, aged = 0, smo = 0, skp = 0, chal = 0, took = 0, plainOk = !!one;
     const pop = st => st.alive.reduce((a, c) => a + c, 0), pop0 = pop(ref), t0 = Date.now();
     console.log(`check2 n ${N} gen ${s0.gen} meta ${JSON.stringify(m)}: ${pop0} live, ${k0.size} genome${k0.size === 1 ? '' : 's'}, ${radii(ref)}${one ? ` (${fmt(one)}; also checked against phase 1)` : ''}`);
     for (let t = 1; t <= +v && !bad; t++) {
       const prev = ref;
-      ref = refStep(prev);births += ref.births;muts += ref.mutations;aged += ref.aged;smo += ref.smothered || 0;skp += ref.skipped || 0;
+      ref = refStep(prev);births += ref.births;muts += ref.mutations;aged += ref.aged;smo += ref.smothered || 0;skp += ref.skipped || 0;chal += ref.challenged || 0;took += ref.taken || 0;
       await page.evaluate(() => window.__evo.step(1));
       const g = await state();
       if (g.gen !== ref.gen) {bad = {t, msg: `GPU reports gen ${g.gen}, reference ${ref.gen}`};break}
@@ -124,10 +124,10 @@ for (const it of plan.length ? plan : ['run:2000', 'snap:start']) {
           (was ? `\n  before: age ${prev.age ? prev.age[first] : 0}, genome [${ch(prev)}] ${fmt(unpack(...ch(prev)))}` : '') +
           `\n  reference decision at generation ${prev.gen}:\n    ` + trim(tr.log || []).join('\n    ')};
       }
-      if (t % 50 === 0 || t === +v) console.log(`  gen ${ref.gen}: ${pop(ref)} live, ${kinds(ref).size} genomes, ${radii(ref)}, ${births} births, ${muts} mutations, ${aged} age deaths, ${smo} air deaths, ${skp} skips so far, ${((Date.now() - t0) / t).toFixed(0)} ms per generation`);
+      if (t % 50 === 0 || t === +v) console.log(`  gen ${ref.gen}: ${pop(ref)} live, ${kinds(ref).size} genomes, ${radii(ref)}, ${births} births, ${muts} mutations, ${aged} age deaths, ${smo} air deaths, ${skp} skips, ${took} of ${chal} challenges won so far, ${((Date.now() - t0) / t).toFixed(0)} ms per generation`);
     }
     if (bad || (one && !plainOk)) fails++;
-    console.log(bad ? `check2 FAIL: ${bad.msg}` : `check2: GPU and reference agree on alive, genome${s0.age ? ' and age (live)' : ''} of every cell for ${v} generations (live ${pop0} -> ${pop(ref)}, ${kinds(ref).size} genomes, ${radii(ref)}, ${births} births, ${muts} mutations, ${aged} age deaths, ${smo} air deaths, ${skp} skips)${one ? (plainOk ? '; equal to phase 1 throughout' : '; but NOT equal to phase 1') : ''}`);
+    console.log(bad ? `check2 FAIL: ${bad.msg}` : `check2: GPU and reference agree on alive, genome${s0.age ? ' and age (live)' : ''} of every cell for ${v} generations (live ${pop0} -> ${pop(ref)}, ${kinds(ref).size} genomes, ${radii(ref)}, ${births} births, ${muts} mutations, ${aged} age deaths, ${smo} air deaths, ${skp} skips, ${took} of ${chal} challenges won)${one ? (plainOk ? '; equal to phase 1 throughout' : '; but NOT equal to phase 1') : ''}`);
   }
   else if (k === 'meta') await page.evaluate(m => window.__evo.setMeta(m), JSON.parse(v));
   else if (k === 'world') await page.evaluate(o => window.__evo.seedWorld(o), JSON.parse(v));

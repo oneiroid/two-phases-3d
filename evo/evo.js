@@ -9,7 +9,8 @@
 // stepped together in one fragment shader with two outputs. Age feeds the display and the census, and (phase 2c) the lifespan L: with L > 0
 // a live cell of age a survives only if also a + 1 < L. Phase 2d: with air D > 0 it also needs a dead cell within D along its row or
 // column. Phase 2e: with P < 256 a cell updates with chance P/256 and otherwise keeps its state. Phase 2f: meta-rules bw, sw can fix
-// the birth and survival window widths; mutation then moves a window as a whole. No libraries.
+// the birth and survival window widths; mutation then moves a window as a whole. Phase 2g: with K > 0 a surviving cell can be taken over
+// by a cell of another kind whose birth test holds there. No libraries.
 
 const $ = id => document.getElementById(id);
 const canvas = $('c');
@@ -42,11 +43,12 @@ uniform int kin;          // phase 2b: neighbours within kin mutation notches co
 uniform int L;            // phase 2c: lifespan; 0 is none
 uniform int D;            // phase 2d: air; 0 is off
 uniform int P;            // phase 2e: a cell updates with chance P/256 (256: always)
+uniform int K;            // phase 2g: a surviving cell is challenged with chance K/256; 0 is off
 uniform ivec2 wid;        // phase 2f: bw, sw; > 0 fixes the birth / survival window width at floor(bw·M(r)/256)
 // T[k] = pcg(gen ^ pcg(seed ^ pcg(8k))) for k = 0..440, T[441] and T[442] the same with k = 0 and salts 1 and 2, T[443] with k = 1
-// and salt 3 (the update draw),
+// and salt 3 (the update draw), T[444] with k = 2 and salt 3 (the challenge draw),
 // so that rnd(x, y, gen, k, salt) = pcg(x ^ pcg(y ^ T[...])). Filled on the CPU every generation.
-uniform uvec4 T[111];
+uniform uvec4 T[112];
 layout(location = 0) out vec4 o;
 layout(location = 1) out uvec4 og;
 ${GLSL_COMMON}
@@ -109,6 +111,45 @@ uvec4 mutate(uvec4 g, uint h){
   if(wid.y > 0){int ws = wid.y*m/256; s0 = min(s0, m - ws); s1 = s0 + ws;}
   return uvec4(uint(b0 + 512*r), uint(b1 + 512*(w + 2)), uint(s0), uint(s1));
 }
+// d(g, q) <= kin: whether q is g's own kind, as g sees it (phase 2b)
+bool own(uvec4 g, uvec4 q){
+  if(g == q) return true;
+  if(kin == 0) return false;
+  int r = int(g.x >> 9u), st = max(1, M(r)/32);
+  ivec4 n = (abs(ivec4(q.x & 511u, q.y & 511u, q.z, q.w) - ivec4(g.x & 511u, g.y & 511u, g.z, g.w)) + (st - 1))/st;
+  return abs(int(q.x >> 9u) - r) + abs(int(q.y >> 9u) - int(g.y >> 9u)) + n.x + n.y + n.z + n.w <= kin;
+}
+// Reservoir pick over the live cells whose own square reaches p (p itself left out), rows from the bottom, cells left to right.
+// k is the number of candidates (0: none, par stays zero).
+// While every candidate so far has the same genome, which of them holds the pick does not matter, so the draws start
+// at the first candidate that differs; from there on every candidate draws, exactly as the rule says.
+// And while every live cell in the scanned square has one genome (uni), the candidates are exactly the live cells in that
+// genome's own square (if its radius is within the scan), so its weighted count is 2k and needs no second pass
+// (with any kin, since a genome is at distance 0 from itself).
+void pick(ivec2 p, uvec2 u, out uvec4 par, out uint k, out bool uni){
+  uvec4 first = uvec4(0u), seen = uvec4(0u);
+  bool mixed = false;
+  par = uvec4(0u); k = 0u; uni = true;
+  for(int j = -RS; j <= RS; j++){
+    int y = p.y + j, aj = abs(j); y += y < 0 ? N : y >= N ? -N : 0;
+    for(int i = -RS; i <= RS; i++){
+      uvec4 q = texelFetch(G, ivec2(wx(p.x + i), y), 0);
+      if(q.x == 0u || (i == 0 && j == 0)) continue;
+      if(seen.x == 0u) seen = q; else if(q != seen) uni = false;
+      if(max(abs(i), aj) <= int(q.x >> 9u)){
+        k++;
+        if(k == 1u) par = first = q;
+        else if(mixed || q != first){
+          mixed = true;
+          if(pcg(u.x ^ pcg(u.y ^ tab(k))) % k == 0u) par = q;
+        }
+      }
+    }
+  }
+}
+uvec4 child(uvec2 u, uvec4 par){                       // a newborn's genome
+  return mu32 != 0u && pcg(u.x ^ pcg(u.y ^ tab(441u))) < mu32 ? mutate(par, pcg(u.x ^ pcg(u.y ^ tab(442u)))) : par;
+}
 void main(){
   ivec2 p = ivec2(gl_FragCoord.xy);
   uvec2 u = uvec2(p);
@@ -125,40 +166,24 @@ void main(){
       int c = count2(p, g) - 2;                        // without itself
       next = c >= 2*int(g.z) && c <= 2*int(g.w);
     }
-    if(next) ng = g;
-  } else {
-    // reservoir pick over the live cells whose own square reaches p, rows from the bottom, cells left to right
-    // While every candidate so far has the same genome, which of them holds the pick does not matter, so the draws start
-    // at the first candidate that differs; from there on every candidate draws, exactly as the rule says.
-    // And while every live cell in the scanned square has one genome (uni), the candidates are exactly the live cells in that
-    // genome's own square (if its radius is within the scan), so its weighted count is 2k and needs no second pass
-    // (with any kin, since a genome is at distance 0 from itself).
-    uvec4 par = uvec4(0u), first = uvec4(0u), seen = uvec4(0u);
-    uint k = 0u;
-    bool mixed = false, uni = true;
-    for(int j = -RS; j <= RS; j++){
-      int y = p.y + j, aj = abs(j); y += y < 0 ? N : y >= N ? -N : 0;
-      for(int i = -RS; i <= RS; i++){
-        uvec4 q = texelFetch(G, ivec2(wx(p.x + i), y), 0);   // the centre is dead, so it is never a candidate
-        if(q.x == 0u) continue;
-        if(seen.x == 0u) seen = q; else if(q != seen) uni = false;
-        if(max(abs(i), aj) <= int(q.x >> 9u)){
-          k++;
-          if(k == 1u) par = first = q;
-          else if(mixed || q != first){
-            mixed = true;
-            if(pcg(u.x ^ pcg(u.y ^ tab(k))) % k == 0u) par = q;
-          }
+    if(next){
+      ng = g;
+      if(K > 0 && int(pcg(u.x ^ pcg(u.y ^ tab(444u))) & 255u) < K){      // challenged (phase 2g)
+        uvec4 par; uint k; bool uni;
+        pick(p, u, par, k, uni);
+        if(k > 0u && !own(par, g)){
+          int c = count2(p, par) - (int(par.y >> 9u) - 2);               // without p, which counts w here
+          if(c >= 2*int(par.x & 511u) && c <= 2*int(par.y & 511u)){ng = child(u, par); age = 0;}   // taken: its age becomes 1
         }
       }
     }
+  } else {
+    uvec4 par; uint k; bool uni;
+    pick(p, u, par, k, uni);
     if(k > 0u){
       int c = uni && int(par.x >> 9u) <= RS ? 2*int(k) : count2(p, par);   // the centre is dead and adds nothing
       next = c >= 2*int(par.x & 511u) && c <= 2*int(par.y & 511u);
-      if(next){
-        ng = par;
-        if(mu32 != 0u && pcg(u.x ^ pcg(u.y ^ tab(441u))) < mu32) ng = mutate(par, pcg(u.x ^ pcg(u.y ^ tab(442u))));
-      }
+      if(next) ng = child(u, par);
     }
   }
   o = vec4(next ? 1. : 0., next == live ? float(min(age + 1, 255))/255. : 0., 0., 1.);
@@ -199,10 +224,14 @@ vec3 cell(ivec2 p){
 void main(){
   vec2 x = ctr + (gl_FragCoord.xy - .5*res)/zoom;
   vec3 col;
-  if(zoom < 1.){
-    // more than one cell per pixel: add up the four nearest so thin structures do not flicker out
-    ivec2 s = ivec2(floor(x - .5));
-    col = min(vec3(1.), .5*(cell(s) + cell(s + ivec2(1, 0)) + cell(s + ivec2(0, 1)) + cell(s + ivec2(1, 1))));
+  if(x.x < 0. || x.y < 0. || x.x >= float(N) || x.y >= float(N)) col = vec3(.075, .085, .105);
+  else if(zoom < 1.){
+    // more than one cell per pixel: add up the nearest k x k so thin structures do not flicker out
+    int k = clamp(int(ceil(1./zoom)), 2, 8);
+    ivec2 s = ivec2(floor(x - .5*float(k - 1)));
+    col = vec3(0.);
+    for(int j = 0; j < k; j++) for(int i = 0; i < k; i++) col += cell(s + ivec2(i, j));
+    col = min(vec3(1.), col*2./float(k*k));
   } else {
     col = cell(ivec2(floor(x)));
     vec2 f = fract(x)*zoom;
@@ -304,7 +333,7 @@ function gcol(q) {
 }
 
 // ---- meta-rules and the world's starting settings ----
-const meta = {seed: 1, mu32: 0, rlo: 1, rhi: RMAX, wlo: -2, whi: 2, kin: 0, L: 0, D: 0, P: 256, bw: 0, sw: 0};
+const meta = {seed: 1, mu32: 0, rlo: 1, rhi: RMAX, wlo: -2, whi: 2, kin: 0, L: 0, D: 0, P: 256, bw: 0, sw: 0, K: 0};
 const DEFAULT = ['R5,B31..45,S30..57,W0', 'R3,B11..17,S8..18,W0'];   // they coexist: the first holds about 90% of the grid, the second keeps moving pockets
 let species = DEFAULT.map(parseRule), start = {density: .5, layout: 'patches'};
 function setMeta(o = {}) {
@@ -322,6 +351,7 @@ function setMeta(o = {}) {
   if (o.D !== undefined) meta.D = lim(o.D, 0, 20);
   if (o.P !== undefined) meta.P = lim(o.P, 1, 256);
   if (o.bw !== undefined) meta.bw = lim(o.bw, 0, 255);
+  if (o.K !== undefined) meta.K = lim(o.K, 0, 256);
   if (o.sw !== undefined) meta.sw = lim(o.sw, 0, 255);
   showWorld();
 }
@@ -411,15 +441,15 @@ function setRule(q) {
   gl.bindTexture(gl.TEXTURE_2D, src.g);gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, genomes.map((v, i) => alive[i >> 2] ? v : 0));
   rcap = q.r;stir();showWorld();
 }
-const inner = new Uint32Array(444), T = new Uint32Array(444);
+const inner = new Uint32Array(448), T = new Uint32Array(448);     // 445 used, rounded up to whole uvec4s
 let innerSeed = -1;
 function table(g) {
   if (innerSeed !== meta.seed) {
     innerSeed = meta.seed;
     for (let k = 0; k <= KMAX; k++) inner[k] = pcg((meta.seed ^ pcg(k * 8)) >>> 0);
-    inner[441] = pcg((meta.seed ^ pcg(1)) >>> 0);inner[442] = pcg((meta.seed ^ pcg(2)) >>> 0);inner[443] = pcg((meta.seed ^ pcg(11)) >>> 0);
+    inner[441] = pcg((meta.seed ^ pcg(1)) >>> 0);inner[442] = pcg((meta.seed ^ pcg(2)) >>> 0);inner[443] = pcg((meta.seed ^ pcg(11)) >>> 0);inner[444] = pcg((meta.seed ^ pcg(19)) >>> 0);
   }
-  for (let k = 0; k < 444; k++) T[k] = pcg((g ^ inner[k]) >>> 0);
+  for (let k = 0; k < 445; k++) T[k] = pcg((g ^ inner[k]) >>> 0);
 }
 function step(n) {
   if (n <= 0) return;
@@ -434,6 +464,7 @@ function step(n) {
   gl.uniform1i(sim.u.D, meta.D);
   gl.uniform1i(sim.u.P, meta.P);
   gl.uniform2i(sim.u.wid, meta.bw, meta.sw);
+  gl.uniform1i(sim.u.K, meta.K);
   for (let i = 0; i < n; i++) {
     table(gen >>> 0);gl.uniform4uiv(sim.u.T, T);
     gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
@@ -456,7 +487,7 @@ function state() {
   return {N, gen, meta: {...meta}, alive: Array.from(px, v => v & 1), age: Array.from(px, v => v >> 8 & 255), genome: Array.from(gbuf)};
 }
 
-// ---- camera: centre in cells, zoom in device pixels per cell. The grid wraps, so any view is full. ----
+// ---- camera: centre in cells, zoom in device pixels per cell. The grid is drawn once: past its edges there is only the backdrop. ----
 let cx = N / 2, cy = N / 2, zoom = 1, dpr = 1, W = 1, H = 1;
 const home = () => Math.max(Math.max(W, H) / N, 3 * dpr);
 function resize() {
@@ -465,15 +496,18 @@ function resize() {
   if (w === W && h === H) return;
   const k = first ? 1 : Math.max(w, h) / Math.max(W, H);
   W = canvas.width = w;H = canvas.height = h;
-  zoom = first ? home() : zclamp(zoom * k);
+  zoom = first ? home() : zclamp(zoom * k);hold();
 }
-// The grid wraps, so zooming out past the point where it spans the screen's longer side would show the same cells twice.
-const zmin = () => Math.max(W, H) / N, zclamp = z => Math.min(Math.max(48 * dpr, zmin()), Math.max(zmin(), z));
+// Zooming out stops where the grid covers SMALLEST of the screen's area (or, on a very long screen, spans its shorter side).
+const SMALLEST = .3, zmin = () => Math.min(Math.sqrt(SMALLEST * W * H), W, H) / N, zclamp = z => Math.min(Math.max(48 * dpr, zmin()), Math.max(zmin(), z));
 function zoomAt(px, py, k) {
   const ox = px * dpr - W / 2, oy = H / 2 - py * dpr, z = zclamp(zoom * k);
-  cx += ox / zoom - ox / z;cy += oy / zoom - oy / z;zoom = z;
+  cx += ox / zoom - ox / z;cy += oy / zoom - oy / z;zoom = z;hold();
 }
-const pan = (dx, dy) => {cx -= dx * dpr / zoom;cy += dy * dpr / zoom};
+// Along each axis: a grid longer than the screen always fills it, a shorter one stays wholly on it.
+const within = (c, px) => {const h = px / 2 / zoom;return Math.max(Math.min(h, N - h), Math.min(Math.max(h, N - h), c))};
+function hold() {cx = within(cx, W);cy = within(cy, H)}
+const pan = (dx, dy) => {cx -= dx * dpr / zoom;cy += dy * dpr / zoom;hold()};
 function draw() {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.viewport(0, 0, W, H);
@@ -651,14 +685,14 @@ function speciesRows() {
   $('add').disabled = species.length >= 6;
 }
 function address() {
-  return `sp=${species.map(gText).join(';')}&mu32=${meta.mu32}&r=${meta.rlo}..${meta.rhi}&w=${meta.wlo}..${meta.whi}&kin=${meta.kin}&L=${meta.L}&D=${meta.D}&P=${meta.P}&bw=${meta.bw}&sw=${meta.sw}&start=${start.layout},${start.density}&seed=${meta.seed}` + (two ? '&two=1' : '');
+  return `sp=${species.map(gText).join(';')}&mu32=${meta.mu32}&r=${meta.rlo}..${meta.rhi}&w=${meta.wlo}..${meta.whi}&kin=${meta.kin}&L=${meta.L}&D=${meta.D}&P=${meta.P}&bw=${meta.bw}&sw=${meta.sw}&K=${meta.K}&start=${start.layout},${start.density}&seed=${meta.seed}` + (two ? '&two=1' : '');
 }
 function readAddress(h) {
   h = decodeURIComponent(h.replace(/^#/, ''));
   if (!h.includes('=')) {const q = parseRule(h);if (q) species = [q];return}     // a phase 1 address: one rule
   const a = Object.fromEntries(h.split('&').map(kv => {const i = kv.indexOf('=');return [kv.slice(0, i), kv.slice(i + 1)]}));
   const pair = (t, lo, hi) => {const m = /(-?\d+)\.\.(-?\d+)/.exec(t || '');return m ? {[lo]: +m[1], [hi]: +m[2]} : {}};
-  setMeta({...pair(a.r, 'rlo', 'rhi'), ...pair(a.w, 'wlo', 'whi'), ...(a.mu32 ? {mu32: +a.mu32} : {}), kin: +a.kin || 0, L: +a.L || 0, D: +a.D || 0, P: +a.P || 256, bw: +a.bw || 0, sw: +a.sw || 0, ...(a.seed ? {seed: +a.seed} : {})});
+  setMeta({...pair(a.r, 'rlo', 'rhi'), ...pair(a.w, 'wlo', 'whi'), ...(a.mu32 ? {mu32: +a.mu32} : {}), kin: +a.kin || 0, L: +a.L || 0, D: +a.D || 0, P: +a.P || 256, bw: +a.bw || 0, sw: +a.sw || 0, K: +a.K || 0, ...(a.seed ? {seed: +a.seed} : {})});
   const sp = (a.sp || '').split(';').map(parseRule).filter(Boolean);
   if (sp.length) species = sp;
   const [lay, d] = (a.start || '').split(',');
@@ -680,8 +714,9 @@ function showWorld() {
     const m = muNow();
     $('mu').value = m ? Math.max(1, Math.min(MU_STEPS, Math.round(4 * (Math.log10(m) + 7)) + 1)) : 0;
     $('muv').textContent = muText(m);
-    for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P', 'bw', 'sw', 'seed']) $(k).value = meta[k];
+    for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P', 'bw', 'sw', 'K', 'seed']) $(k).value = meta[k];
     $('Pv').textContent = `/256 · ${Math.round(meta.P / 2.56)}%`;
+    $('Kv').textContent = meta.K ? `/256 · ${Math.round(meta.K / 2.56)}%` : 'off';
     for (const k of ['bw', 'sw']) $(k + 'v').textContent = meta[k] ? `/256 · ${Math.round(meta[k] / 2.56)}% of M` : 'free';
     $('lay').value = start.layout;$('dens').value = start.density;
     try {history.replaceState(null, '', '#' + address())} catch {}
@@ -715,7 +750,7 @@ $('add').onchange = e => {
 };
 $('mu').oninput = e => {$('muv').textContent = muText(muAt(+e.target.value))};
 $('mu').onchange = e => {setMeta({mu: muAt(+e.target.value)});seedWorld()};
-for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P', 'bw', 'sw']) $(k).onchange = e => {setMeta({[k]: +e.target.value});e.target.value = meta[k];seedWorld()};   // shows the clamped value even when nothing changed
+for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P', 'bw', 'sw', 'K']) $(k).onchange = e => {setMeta({[k]: +e.target.value});e.target.value = meta[k];seedWorld()};   // shows the clamped value even when nothing changed
 $('seed').onchange = e => seedWorld({seed: +e.target.value});
 $('lay').onchange = e => seedWorld({layout: e.target.value});
 $('dens').onchange = e => seedWorld({density: +e.target.value});
@@ -746,7 +781,7 @@ addEventListener('keydown', e => {
   if (k === ' ') {if (e.target.tagName === 'BUTTON' || e.target.tagName === 'SUMMARY') return;setPaused(!paused);e.preventDefault()}
   else if (k === 'p') setPaused(!paused); else if (k === '.') one(); else if (k === '2') {setTwo(!two);showWorld()}
   else if (k === 'n') reseed(); else if (k === 'b') restart(); else if (k === 'c') clear();
-  else if (k === 'r') {cx = cy = N / 2;zoom = home()}
+  else if (k === 'r') {cx = cy = N / 2;zoom = home();hold()}
 });
 
 // ---- loop ----
@@ -774,5 +809,5 @@ window.__evo = {N, step, count, reset, put, setMeta, seedWorld, state, census,
   setRule: t => setRule(parseRule(t)), rule: () => ({...species[0]}), species: () => species.map(gText), meta: () => ({...meta}),
   grid: () => {count();return Array.from(px, v => v & 1)},        // alive cells, row by row from the bottom
   stats: () => ({gen, pop, alive: pop / (N * N), act, phase: phase()[0]}), pause: setPaused,
-  cam: (x, y, z) => {cx = x;cy = y;zoom = zclamp(z * dpr)}, camera: () => ({cx, cy, zoom, zmin: zmin(), W, H, dpr})};
+  cam: (x, y, z) => {cx = x;cy = y;zoom = zclamp(z * dpr);hold()}, camera: () => ({cx, cy, zoom, zmin: zmin(), W, H, dpr})};
 requestAnimationFrame(loop);

@@ -58,13 +58,14 @@ export function fit(g, meta) {
   return n;
 }
 
-// One generation. state = {N, gen, meta: {seed, mu32, rlo, rhi, wlo, whi, kin, L, D, P, bw, sw}, alive: [N·N 0/1], genome: [4·N·N], age: [N·N]}
-// (arrays or typed arrays, index y·N + x; kin, L, D, bw and sw default to 0, P to 256, a missing age to all 0). Returns the next state with typed arrays and gen + 1,
+// One generation. state = {N, gen, meta: {seed, mu32, rlo, rhi, wlo, whi, kin, L, D, P, bw, sw, K}, alive: [N·N 0/1], genome: [4·N·N], age: [N·N]}
+// (arrays or typed arrays, index y·N + x; kin, L, D, bw, sw and K default to 0, P to 256, a missing age to all 0). Returns the next state with typed arrays and gen + 1,
 // plus counts of this step: births, mutations (newborns whose mutation draw fired, a no-op after clamping included),
-// aged (cells whose rule held but whose age ran out), smothered (rule and age held, no air), skipped (cells that did not update).
+// aged (cells whose rule held but whose age ran out), smothered (rule and age held, no air), skipped (cells that did not update),
+// challenged and taken (2g: survivors challenged, and those another kind took over).
 // With trace = {x, y}, fills trace.log with how that cell was decided.
 export function step(state, trace) {
-  const {N, gen, meta} = state, {seed, mu32, rhi} = meta, kin = meta.kin ?? 0, L = meta.L ?? 0, D = meta.D ?? 0, P = meta.P ?? 256;
+  const {N, gen, meta} = state, {seed, mu32, rhi} = meta, kin = meta.kin ?? 0, L = meta.L ?? 0, D = meta.D ?? 0, P = meta.P ?? 256, K = meta.K ?? 0;
   const A = state.alive, GN = state.genome, NN = N * N, AG = state.age || new Uint8Array(NN);
   // Species id per live cell: equal ids exactly when all four channels are equal.
   const sp = new Int32Array(NN).fill(-1), ids = new Map(), G = [];
@@ -96,7 +97,7 @@ export function step(state, trace) {
     return c;
   };
   // age: a survivor's grows by one up to 255, a newborn's is 0. Dead cells keep the display age (0 when the cell flips, then +1 up to 255); not part of the rule.
-  const alive = new Uint8Array(NN), genome = new Uint16Array(4 * NN), age = new Uint8Array(NN);let births = 0, mutations = 0, aged = 0, smothered = 0, skipped = 0;
+  const alive = new Uint8Array(NN), genome = new Uint16Array(4 * NN), age = new Uint8Array(NN);let births = 0, mutations = 0, aged = 0, smothered = 0, skipped = 0, challenged = 0, taken = 0;
   // air (2d): a dead cell within D along the row or column, in the state being read
   const air = (x, y) => {
     if (D === 0) return true;
@@ -106,6 +107,27 @@ export function step(state, trace) {
   };
   for (let i = 0; i < NN; i++) age[i] = A[i] ? 0 : Math.min(AG[i] + 1, 255);
   const put = (p, g) => {alive[p] = 1;genome.set(pack(g), 4 * p);age[p] = 0};   // a survivor then sets its age
+  // The reservoir pick: the live cells q != p whose own square reaches p, in scan order. Returns the index of the picked cell, or -1.
+  const pickParent = (x, y, tr) => {
+    let k = 0, parent = -1;
+    for (let j = -rhi; j <= rhi; j++) for (let i = -rhi; i <= rhi; i++) {
+      if (i === 0 && j === 0) continue;
+      const q = wrap(y + j) * N + wrap(x + i);
+      if (!A[q] || Math.max(Math.abs(i), Math.abs(j)) > G[sp[q]].r) continue;
+      k++;
+      const h = rnd(seed, x, y, gen, k, 0);
+      if (h % k === 0) parent = q;
+      if (tr) tr.push(`candidate ${k} at (${i},${j}) ${fmt(G[sp[q]])}, rnd ${h}${h % k === 0 ? ' taken' : ''}`);
+    }
+    return parent;
+  };
+  const child = (x, y, g, tr) => {       // the genome a newborn (or a taken cell) gets from parent genome g
+    const u = rnd(seed, x, y, gen, 0, 1);
+    if (u >= mu32) return g;
+    const h = rnd(seed, x, y, gen, 0, 2), m = mutate(g, h, meta);
+    if (tr) tr.push(`mutates: rnd1 ${u} < mu32 ${mu32}, h ${h}, gene ${GENES[h % 6]}, dir ${(h >>> 8) & 1 ? '+' : '-'} -> ${fmt(m)}`);
+    mutations++;return m;
+  };
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const p = y * N + x, tr = trace && trace.x === x && trace.y === y ? (trace.log = []) : null;
     // update draw (2e): a skipping cell keeps its state; a live one ages like a survivor, unchecked for rule, lifespan and air
@@ -121,34 +143,31 @@ export function step(state, trace) {
     if (A[p]) {
       const g = G[sp[p]], c = c2(x, y, sp[p]), a = AG[p], byRule = 2 * g.s0 <= c && c <= 2 * g.s1, byAge = L === 0 || a + 1 < L, byAir = air(x, y);
       if (tr) tr.push(`live ${fmt(g)}, age ${a}, c2 ${c}, rule ${byRule ? 'holds' : 'fails'} (${2 * g.s0} <= c2 <= ${2 * g.s1}), age ${byAge ? 'holds' : 'ends'} (L ${L}), air ${byAir ? 'yes' : 'no'} (D ${D})`);
-      if (byRule && byAge && byAir) {put(p, g);age[p] = Math.min(a + 1, 255)}
+      if (byRule && byAge && byAir) {
+        put(p, g);age[p] = Math.min(a + 1, 255);
+        if (K > 0 && rnd(seed, x, y, gen, 2, 3) % 256 < K) {       // challenged (2g)
+          challenged++;
+          const q = pickParent(x, y, tr);
+          if (q >= 0 && !kinOf(sp[q], sp[p])) {
+            const h = G[sp[q]], ch = c2(x, y, sp[q]), won = 2 * h.b0 <= ch && ch <= 2 * h.b1;
+            if (tr) tr.push(`challenged by ${fmt(h)}, c2 ${ch}, ${won ? 'taken' : 'holds'}`);
+            if (won) {put(p, child(x, y, h, tr));age[p] = 1;taken++}
+          }
+        }
+      }
       else if (byRule && !byAge) aged++;
       else if (byRule) smothered++;
       continue;
     }
-    let k = 0, parent = -1;
-    for (let j = -rhi; j <= rhi; j++) for (let i = -rhi; i <= rhi; i++) {
-      if (i === 0 && j === 0) continue;
-      const q = wrap(y + j) * N + wrap(x + i);
-      if (!A[q] || Math.max(Math.abs(i), Math.abs(j)) > G[sp[q]].r) continue;
-      k++;
-      const h = rnd(seed, x, y, gen, k, 0);
-      if (h % k === 0) parent = q;
-      if (tr) tr.push(`candidate ${k} at (${i},${j}) ${fmt(G[sp[q]])}, rnd ${h}${h % k === 0 ? ' taken' : ''}`);
-    }
+    const parent = pickParent(x, y, tr);
     if (parent < 0) continue;
     const g = G[sp[parent]], c = c2(x, y, sp[parent]);
     if (tr) tr.push(`empty, parent ${fmt(g)}, c2 ${c}, born iff ${2 * g.b0} <= c2 <= ${2 * g.b1}`);
     if (!(2 * g.b0 <= c && c <= 2 * g.b1)) continue;
     births++;
-    const u = rnd(seed, x, y, gen, 0, 1);
-    if (u < mu32) {
-      const h = rnd(seed, x, y, gen, 0, 2), m = mutate(g, h, meta);
-      if (tr) tr.push(`mutates: rnd1 ${u} < mu32 ${mu32}, h ${h}, gene ${GENES[h % 6]}, dir ${(h >>> 8) & 1 ? '+' : '-'} -> ${fmt(m)}`);
-      put(p, m);mutations++;
-    } else put(p, g);
+    put(p, child(x, y, g, tr));
   }
-  return {N, gen: gen + 1, meta: {...meta}, alive, genome, age, births, mutations, aged, smothered, skipped};
+  return {N, gen: gen + 1, meta: {...meta}, alive, genome, age, births, mutations, aged, smothered, skipped, challenged, taken};
 }
 
 // Phase 1: one generation of one rule {r, b0, b1, s0, s1}, alive cells only (sliding window sums along rows, then columns, on the torus).

@@ -569,5 +569,34 @@ for (const Pv of [128, 32, 200]) {
   report('(i) fit at the top edge', ok, rows.join('; '));
 }
 
+// (j) takeover (2g): one step with K 256 leaves alive as with K 0; every cell that changes hands was and stays alive, has age 1 and, with
+// mu32 0, carries a kind whose birth test holds there. K absent is K 0. One genome, or kin wide enough, never changes hands.
+{
+  const N = 64, rand = prng(91), meta = {mu32: 0, rlo: 1, rhi: 6, wlo: -2, whi: 2, seed: 21, kin: 2, D: 3}, sp = [{r: 5, b0: 31, b1: 45, s0: 30, s1: 57, w: 0}, {r: 3, b0: 11, b1: 17, s0: 8, s1: 18, w: 0}];
+  const start = m => {const st = world(N, m), rnd = prng(91);for (let p = 0; p < N * N; p++) if (rnd() < 0.5) set(st, p % N, Math.floor(p / N), sp[p % N < N / 2 ? 0 : 1]);return st};
+  let st = start({...meta, K: 256}), taken = 0, chal = 0, bad = '';
+  const gen = (s, p) => s.genome.slice(4 * p, 4 * p + 4).join();
+  for (let t = 0; t < 25 && !bad; t++) {
+    const a = step(st), {K, ...rest} = st.meta, b = step({...st, meta: rest});
+    taken += a.taken;chal += a.challenged;let moved = 0;
+    for (let p = 0; p < N * N && !bad; p++) {
+      if (a.alive[p] !== b.alive[p]) bad = 'alive differs from K 0';
+      else if (a.alive[p] && gen(a, p) !== gen(b, p)) {
+        moved++;const g = unpack(...a.genome.slice(4 * p, 4 * p + 4));let c = 0;
+        for (let j = -g.r; j <= g.r; j++) for (let i = -g.r; i <= g.r; i++) {
+          const q = (Math.floor(p / N) + j + N) % N * N + (p % N + i + N) % N;
+          if ((i || j) && st.alive[q]) c += gen(st, q) === gen(a, p) ? 2 : g.w;       // the two species are further apart than kin 2
+        }
+        if (!st.alive[p] || a.age[p] !== 1 || c < 2 * g.b0 || c > 2 * g.b1) bad = `cell ${p}: age ${a.age[p]}, ${fmt(g)}, c2 ${c}`;
+      }
+    }
+    if (!bad && moved !== a.taken) bad = `${moved} cells changed hands, ${a.taken} counted`;
+    st = a;
+  }
+  report('(j) K 256: alive as with K absent; taken cells were alive, have age 1 and meet the taker\'s birth test', !bad && taken > 0, bad || `${taken} of ${chal} challenges won`);
+  const wide = step(start({...meta, K: 256, kin: 500})), off = step(start({...meta, K: 0}));
+  report('(j) no takeover when every genome is kin, nor at K 0', wide.challenged > 0 && wide.taken === 0 && off.challenged === 0, `${wide.challenged} challenged, ${wide.taken} taken; K 0: ${off.challenged} challenged`);
+}
+
 console.log(fails ? `${fails} test(s) failed` : 'all tests passed');
 process.exit(fails ? 1 : 0);

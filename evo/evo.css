@@ -28,7 +28,7 @@ html,body{height:100%;margin:0;background:var(--void);color:var(--ink);overflow:
 .cs b{font-weight:300;color:var(--ink);text-align:right}
 #ev{margin-top:6px;font-size:10px;color:var(--ink);opacity:0;transition:opacity 1.5s}
 #ev.on{opacity:1;transition:opacity .2s}
-#tr{top:calc(5px + env(safe-area-inset-top,0px));right:max(5px,env(safe-area-inset-right,0px));width:248px;box-sizing:border-box}
+#tr{top:calc(5px + env(safe-area-inset-top,0px));right:max(5px,env(safe-area-inset-right,0px));width:260px;box-sizing:border-box}
 #tr summary{display:flex;justify-content:space-between;gap:10px;font-size:9px;letter-spacing:.12em;text-transform:uppercase;cursor:pointer;list-style:none}
 #tr summary::-webkit-details-marker{display:none}
 #tr summary span:first-child{white-space:nowrap}
@@ -37,7 +37,7 @@ html,body{height:100%;margin:0;background:var(--void);color:var(--ink);overflow:
 #tr:not([open]){width:auto}
 #wname{color:var(--ink);letter-spacing:.04em;text-transform:none;font-weight:500;font-size:11px}
 #tr .row{display:flex;align-items:center;gap:6px;margin-top:7px}
-#tr .lab{width:44px;font-size:9px;letter-spacing:.08em}
+#tr .lab{width:54px;font-size:9px;letter-spacing:.08em}
 #tr .row span{font-size:9px}
 input[type=number]{font:500 11px/1 var(--mono);width:52px;box-sizing:border-box;color:var(--ink);background:rgba(5,7,10,.55);border:1px solid var(--line);border-radius:3px;padding:5px 4px;font-variant-numeric:tabular-nums}
 #tr .scroll{max-height:calc(100vh - 130px);overflow-y:auto;margin-right:-6px;padding-right:6px}
