@@ -48,6 +48,7 @@ Headless batch runs scored on those five. Random sampling first, to see where an
 2d. Air (the amendment below): a live cell dies when no empty cell lies within `D` steps along its row or column. A cost of crowding by all life, not by kind, because the filled grid of 2c was a mosaic of about 40 kinds each counting only its own (151 of 168 neighbours alive, 31 of them near-kin; every cell above its own `s1` counting all life, none counting kin). Densest pattern that passes: stripes `2D` wide, so at most `2D/(2D+1)` alive. Exploratory: a few runs at `D` = 1, 2, 3 to see what grows, no go/no-go threshold.
 2e. Update chance (the amendment below): each cell updates with chance `P/256` per generation and otherwise keeps its state. A whole-grid period-2 flip cannot stay in step, which should break the strobe that air runs end in. `P = 256` is phase 2d exactly. Exploratory: a few runs at D 1 and D 3, read with the census (blink should fall).
 2f. Fixed window widths (the amendment below): the widths of the birth and survival windows are meta-rules, as shares of `M(r)`; genes only place the windows (and set `r`, `w`). A genome can no longer be permissive by widening its windows, so selection has to act on which densities a kind lives at. The lesson from Petri, where form left the genes for the same reason. Exploratory: a few runs with the default pair's widths, with and without air.
+2g. Takeover (the amendment below): a live cell can be claimed by a cell of another kind whose own birth test holds there. Until now an occupied cell was never contested, so the fastest filler won and a settled pattern stayed. Exploratory: worlds 133, 199, 134 of the sweeps and 113 (two-step), with and without, judged on video; dropped if one kind sweeps in all four.
 3. Census of species and the five measures, in the page and in the readout. Spec in "Phase 3 census" below. Done when the page shows them live, `__evo.census()` returns them, and `tools/evo-census.mjs` logs them, on the 2d worlds (D 1, D 3) where the strobe and the bands should read differently.
 4. Headless runner on the real GPU through `jobq`, with a live progress page. If generations per second are too low, tile many small worlds into one texture. Spec in "Phases 4 and 5" below.
 5. Search: random, then MAP-Elites. Output: ranked meta-rules with replay links.
@@ -195,6 +196,19 @@ Everything in phases 2 to 2e holds, except that window widths may be fixed.
 
 **Default widths** that keep the default pair close to itself: `bw = 31`, `sw = 55` give `R5,B31..45,S30..55` and `R3,B11..16,S8..18`.
 
+## Phase 2g amendment, exact
+
+Everything in phases 2 to 2f holds, except that a live cell can be taken over by another kind.
+
+**Meta-rule** `K`, an integer in `[0, 256]`, default 0 (off: phase 2f exactly). It joins the others in `setMeta`, `state().meta` and the address (`K=`; left out means 0).
+
+**Takeover.** A live cell `p` with genome `H` that updates this generation (2e) and survives by every test (rule, lifespan, air) is challenged iff `rnd(x, y, gen, 2, 3) mod 256 < K`. A challenged cell:
+1. picks a challenger exactly as an empty cell picks a parent: the same candidates, scan order and reservoir draws `rnd(x, y, gen, k, 0)`, with `(0, 0)` skipped. With no candidates nothing happens.
+2. With challenger genome `G`: if `d(G, H) <= kin` (as `G` sees it, 2b) the challenger is of the cell's own kind and nothing happens.
+3. Otherwise the cell is taken iff `2·b0 ≤ c2(p, G) ≤ 2·b1`, the challenger's birth test at `p`; `c2` leaves out `p` itself, as always. The cell then carries `G`, mutated by the same draws as a newborn's (`rnd(x, y, gen, 0, 1)` and `rnd(x, y, gen, 0, 2)`), and its age becomes 1.
+
+If it is not taken it survives as before. Only cells that survive are contested, so in the step where it happens a takeover changes who holds the cell and never how many cells are alive. The age is 1 and not 0 because the census reads age 0 as "flipped in the last step", and a taken cell was alive before and after.
+
 ## Progress log
 
 Each phase or session appends what it did, what it measured and what it decided, with the commit.
@@ -297,6 +311,56 @@ Each phase or session appends what it did, what it measured and what it decided,
   - Steady worlds (blink < 10%, 5 to 80% alive, change ≥ 1%, structure < 0.93, kindsEff ≥ 2, second half): 18 of 400. bw 10 to 29 gives 9 of 76, bw free 2 of 128; kin 0 1 of 77. Twelve of them: `evo/notes/steady-12.jpg`.
   - In the real two-step picks of sweep 1 with bw free the leader's birth window widens during the run (run 113: 33 to 120 counts of 288; run 1: 78 to 98 of 120): the same drift to the permissive corner as in 2b to 2e, with air making the pattern.
   - The score misleads at the top: 1.00 went to run 45, whose last frame is a crash, and to run 101, whose 39 kinds are one-notch variants (kin 0). All judgement so far is from still frames and at most 20 000 generations, against the 50 000 in the goal.
+
+- 2026-12-22, phase 2g and time-lapses. `tools/evo-timelapse.mjs` replays sweep worlds to video, with the census along the way. Eight worlds to 100 000 generations (`live/timelapse/`); the user ranked them from least to most lively: 126 (devolved into noise), 101 (too fast), 5 (too noisy), 134 and 62, 133 and 199, 113 (green worms, two-step view). The sweep score puts 101 and 126 on top (rank correlation with the user -0.4); less change goes with a higher place (-0.66, eight worlds). World 126 turned to noise only after generation 20 000, so sweeps of that length miss it. World 113 to 300 000 keeps its worms: they drift, few new genomes appear.
+  - Takeover (2g) built; the GPU agrees with the CPU reference on five worlds, and K 0 replays run 134 of sweep 1 to generation 20 000. One seed each, 100 000 generations, K 0 against K 256 (`evo/notes/phase2g-takeover.jpg`, `live/takeover/`), means over the second half:
+
+    | world | kindsEff | novelty | change2 | what it looks like with K 256 |
+    |---|---|---|---|---|
+    | 133 | 7.4 → 2.4 | 3.0 → 4.0 | 0.125 → 0.098 | one kind fills most of the grid, then another invades; calmer than without |
+    | 134 | 3.2 → 1.6 | 3.5 → 4.0 | 0.058 → 0.050 | the same: repeated replacement, still going at the end |
+    | 199 | 6.0 → 2.4 | 4.7 → 0.7 | 0.028 → 0.042 | sinks into one speckled mass |
+    | 113 | 13.7 → 5.4 | 1.3 → 0.8 | 0.053 → 0.206 | no lasting worms, but stripes that spread over most of the grid, dissolve into noise and come back, to the end (`evo/notes/phase2g-113-boom-bust.png`) |
+
+  - Reading: takeover turns coexistence into succession. It lowers the number of kinds in all four, keeps renewal going in 133 and 134, harms 199, and turns 113 from a settled pattern into a boom and bust. Clumping there (spread of the alive share in 5 × 5 squares over that of the same cells shuffled, 1 = noise) swings between about 1.1 and 3.3 every few thousand generations, and wider after 60 000; without takeover it sits at 3.9 from 25 000 on. The six frames first looked at missed every peak; the user saw it on the video. No world is held by one kind for good. K 16 was only run to 10 000, where it looked much like K 0. One seed per case, so differences of this size in one world may be chance; the drop in kinds is the same in all four.
+  - The user on the videos: 133 and 134 definitely more alive with takeover; 113 unsure, but structure keeps reappearing out of the noise until the end. Takeover stays.
+  - Middle strengths, 133 and 134, same seed, 100 000 generations (`live/takeover-middle/`, `evo/notes/phase2g-{133,134}-strengths.jpg`), second half; "monopoly" is the number of the 20 censuses with kindsEff under 1.3:
+
+    | world | K | kindsEff | novelty | monopoly |
+    |---|---|---|---|---|
+    | 133 | 0 / 64 / 128 / 256 | 7.4 / 3.1 / 2.6 / 2.4 | 3.0 / 2.5 / 3.7 / 4.0 | 0 / 1 / 1 / 3 |
+    | 134 | 0 / 64 / 128 / 256 | 3.2 / 3.7 / 2.6 / 1.6 | 3.5 / 7.5 / 6.1 / 4.0 | 0 / 0 / 3 / 8 |
+
+    K 64 keeps the most kinds of the three strengths in both. In 134 it has as many kinds as without takeover and twice the novelty. In 133 every strength costs about half the kinds. One seed each.
+  - What drives the boom and bust of 113 at K 256. `tools/evo-record.mjs` stores every cell's genome along a run (`live/record-113/`), `tools/evo-branch.mjs` continues from a stored generation under changed conditions (random starting ages, so branches are compared with each other). Clumping: 1 is noise. Picture: `evo/notes/phase2g-113-causes.png`.
+    - Before generation 10 000 the rounds follow the radius: a kind of radius 6, then 7, then 8 brings structure back, and its descendants' birth limit b1 then rises and fills the gaps. After that the radius stays at the cap of 8 and the cycle goes on without it.
+    - Each of five leading genomes alone makes a clear pattern (3.7 to 4.4) within 100 generations, from a striped start or a noisy one. No kind makes noise by itself.
+    - K 0 from the same states: a fixed pattern at 3.4 to 4.0 within 400 generations (two starts). mu 0 with K 256: no deep collapse from one start (2.6 to 3.0), shallower dips (1.8) from the other. Everything on: 1.2 to 3.2, the cycle continues.
+    - mu 0 with the leading 5 or 10 genomes of a noisy moment: patches of stripes and of noise side by side, trading ground (10 kinds: 1.7 to 2.8 after the start). With the leading 2 or 3: no noise phase after the start. Where the mix loses kinds until 2 or 3 are left, stripes take the whole grid.
+    - Refuted: kinds with a low survival limit (s0 < 105) as the trigger. Their share rises 50 to 100 generations before clumping falls (-0.67), but giving all of them a strict genome just before four natural collapses did not prevent any, and three of the four then stayed at noise; the same swap on random other cells did less. They seem to help recovery.
+    - Not found: what sets off a given collapse. The effective number of genomes does not predict it in the recording (correlation -0.11).
+- 2026-12-23, search with takeover (sweep 3). `tools/evo-search.mjs`, 40 worlds at 256², 40 000 generations, 46 minutes (`live/sweep3/`): even runs vary one of worlds 113, 134, 133, 199, 62 with a new seed, odd runs are fresh draws; K is 32, 64, 128 or 256 in all.
+  - Score (`lively()` in `tools/evo-measure.mjs`): structure x calm x renewal. Set by hand on the user's ranking of eight worlds, so it is a filter, not a verdict. On those eight it puts 126, 101 and 5 at the bottom and 113 on top, and 134 and 62 above 133 and 199, where the user has them the other way round. It scores 113 at K 256 zero; `returns` counts recoveries from noise separately. Clumping misses stripes one or two cells wide, so `order` (how well a cell is foretold by its neighbours) was added.
+  - Variations did far better than fresh draws: of the runs picked by eye, only 31 is fresh. Five of the 20 fresh ones stopped at 10 000 (full, frozen or noise), one of the 20 variations did.
+  - Time-lapses to 100 000 of runs 32, 26, 22, 28, 31, 30, 18, 14 in the two-step view (`live/timelapse3/`, `evo/notes/sweep3-timelapse.jpg`), all equal to the search runs at 40 000. Second half: 26, 28, 30 and 18 have a different leading genome in 15 to 20 of 20 censuses, with patterned territories to the end. 31 is a lasting mosaic: a purple kind against a mixed pink and yellow front, no new kinds. 14 settles into a labyrinth, like 113 without takeover. Blink is at most 3% except in 14 (69%).
+  - Luck check (`live/sweep3-check/`, 40 000 generations): score of the run / other seeds / same seed at K 0.
+
+    | run | score | other seeds | K 0 | |
+    |---|---|---|---|---|
+    | 32 | 0.93 | 0.23, 0.20 | 0.08 | the top score is luck: the other seeds and K 0 freeze |
+    | 26 | 0.62 | 0.51 | 0.48 | holds up; lively without takeover too |
+    | 22 | 0.61 | 0.66 | 0.43 | holds up; lively without takeover too |
+    | 28 | 0.43 | 0.48 | 0.10 | holds up; without takeover it flickers |
+    | 31 | 0.21 | 0.22 | 0.40 | the mosaic holds up; at K 0 the purple kind is lost and the rest sets |
+
+  - Run 22 dies out at about 86 700 (`live/death22/`, `evo/notes/sweep3-22-extinction.jpg`). The leading kinds' lower birth limit rises from about a third of the neighbourhood to 62% at 85 000. Holes open at 83 500 and never close. Test with one kind, no mutation, a hole of 41 x 41 cells, two seeds each: `B43..56` closes it; `B58..71` closes it once and dies away once; `B67..80` fills the grid steadily without a hole and dies out completely with one; `B76..89` cannot live alone from a soup. So selection in a crowded grid favoured kinds that cannot regrow into empty space. Three other seeds and K 0 to 100 000 (`live/death22-check/`) did not die: the average limit wandered up to 0.54 and came back; seed 1 and K 0 set after about 60 000. One extinction in four seeds. Not shown: why the limit ran away in that seed.
+  - The user's ratings of the eight time-lapses (1 to 8, bigger is better; given as loose, "all 8 quite cool"): 32: 8 (almost freezes, then recovers), 18: 8 (novelty to the end), 30: 7 (its patterns change over time), 22: 6, 28: 6, 26: 5 (a bit monotonous), 31: 4 (settles on one pattern of change), 14: 4 (good first half, then the worms stay the same for ever). The score agrees only weakly (rank correlation about 0.2): it has 32 on top too, but puts 18 (0.34) and 30 (0.22) near the bottom and 26 (0.62) second. What it lacks is novelty: whether the kind of pattern itself keeps changing, late in the run. See the next entry for 18 and 30 from other seeds.
+- 2026-12-23, novelty of the look, and 18 and 30 from other seeds.
+  - `tools/evo-novelty.py` reads the films (two-step view) or the recorded cells. A frame's texture is the shares of 3 x 3 live and dead patterns at spacings of 1, 2 and 4 cells; novelty at t is the distance to the nearest texture shown at least 2 000 generations earlier; `late` is its mean over the second half. Cells read from the films agree with the raw records in at least 99.4%.
+  - On the films the user rated (`late` / rating): 18 0.046 / 8, 32 0.041 / 8, 30 0.039 / 7, 26 0.038 / 5, 28 0.036 / 6, 31 0.023 / 4, 14 0.023 / 4. Noise gives 0.019 to 0.020, a frozen labyrinth moved about 0.004. 22 (0.100) is left out: its second half holds the extinction. The two groups (settled 31 and 14, the other five) stay apart for every gap (1 000, 2 000, 5 000), stretch of the run and spacing tried; the order inside the upper group does not (rank correlation with the ratings 0.56 to 0.95). So it tells worlds that keep bringing new textures from settled ones, no finer.
+  - Not enough alone: run 16 (speckle) scores 0.054 at 40 000, above 30. Use it next to `lively()`. Values at 40 000 are higher than at 100 000 and must be compared among themselves.
+  - 18 and 30, seeds 1 and 2, 100 000 generations (`live/rerun/`, `evo/notes/sweep3-18-30-reruns.jpg`): 18 0.046 and 0.054, 30 0.033 and 0.033, against 0.046 and 0.039 for the first seeds. All four keep patterned territories changing hands to the end, by eye too. Neither was luck.
+  - Worlds not yet filmed that stand high on both measures at 40 000: 0 (score 0.53, novelty 0.058), 20 (0.30, 0.054), 2 (0.27, 0.061).
 
 ## Prior work
 
