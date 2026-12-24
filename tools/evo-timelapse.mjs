@@ -1,7 +1,7 @@
 // Time-lapse videos of sweep worlds, with the census along the way.
 // Usage: NODE_PATH=$(npm root -g) node tools/evo-timelapse.mjs <out> <gens> <world> [<world> ...]
 //        a world is <sweep>:<run>[:two][:<meta>=<value>...], read from live/sweep<sweep>/runs.jsonl: two = the two-step view,
-//        K=64 and the like change a meta-rule, seed=1 the start (the clip is then <id>-K64, and there is no replay check)
+//        K=64, shape=1 and the like change a meta-rule (shape=1 also takes the default pair's limits for the disc), seed=1 the start (the clip is then <id>-K64, and there is no replay check)
 // Each world is replayed as the sweep runner starts it (setMeta + seedWorld). Two clips at 20 frames a second:
 //   <id>.mp4        the whole run, FRAMES frames (default 400) spread evenly over <gens>
 //   <id>-close.mp4  CLOSE frames (default 200) from <gens> on, CSTEP (default 2) generations apart
@@ -14,6 +14,7 @@ import {readFile, writeFile, mkdir} from 'node:fs/promises';
 import {readFileSync} from 'node:fs';
 import {join, extname, dirname, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {founders} from './evo-founders.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const [out, gensS, ...ids] = process.argv.slice(2);
@@ -21,15 +22,13 @@ if (!ids.length) {console.log('usage: evo-timelapse.mjs <out> <gens> <sweep>:<ru
 const gens = +gensS, FRAMES = +(process.env.FRAMES || 400), CLOSE = +(process.env.CLOSE || 200), CSTEP = +(process.env.CSTEP || 2), FPS = 20, n = 256;
 const every = gens / FRAMES, cens = +(process.env.CENSUS || 2500);
 if (every % 2 || cens % every || CSTEP % 2) {console.log('gens / FRAMES must be even and divide CENSUS, and CSTEP must be even');process.exit(2)}
-const SPECIES = ['R5,B31..45,S30..57,W0', 'R3,B11..17,S8..18,W0'];
 const jobs = ids.map(t => {
   const [s, i, ...o] = t.split(':'), set = o.filter(x => x.includes('=')).map(x => x.split('='));
   const run = readFileSync(join(root, `live/sweep${s}/runs.jsonl`), 'utf8').trim().split('\n').map(JSON.parse).find(r => r.i === +i);
   if (!run) throw new Error('no run ' + t);
   const {seed = run.seed, ...meta} = Object.fromEntries(set.map(([k, v]) => [k, +v]));
-  const address = set.reduce((a, [k, v]) => a.replace(new RegExp(`&${k}=[^&]*`), '') + `&${k}=${v}`, run.address);
   return {id: `sweep${s}-${i}` + set.map(([k, v]) => '-' + k + v).join(''), two: o.includes('two'), changed: set.length > 0,
-    run: {...run, address, seed, meta: {...run.meta, ...meta}}};
+    run: {...run, seed, meta: {K: 0, shape: 0, ...run.meta, ...meta}}};
 });
 
 const PAGE = `<!doctype html><meta charset="utf-8"><title>Evo time-lapse</title>
@@ -101,10 +100,11 @@ const shot = async (g, id) => {
   return page.screenshot({type: 'jpeg', quality: 92});
 };
 for (const {id, two, changed, run} of jobs) {
-  const t0 = Date.now(), w = {id, two, gen: 0, meta: run.meta, seed: run.seed, link: `/evo/index.html?n=${n}${run.address}${two ? '&two=1' : ''}`, series: [], done: false};
+  const t0 = Date.now(), w = {id, two, gen: 0, meta: run.meta, seed: run.seed, link: '', series: [], done: false};
   state.worlds.push(w);
   if ((await page.getAttribute('#two', 'aria-pressed') === 'true') !== two) await page.keyboard.press('2');
-  await page.evaluate(([m, seed, sp]) => {const e = window.__evo;e.setMeta({K: 0, ...m, seed});e.seedWorld({seed, species: sp, density: .5, layout: 'patches'})}, [run.meta, run.seed, SPECIES]);
+  // the link is the page's own address for the world it just started, so it carries the limits and the view (two=1) that are filmed
+  w.link = `/evo/index.html?n=${n}` + await page.evaluate(([m, seed, sp]) => {const e = window.__evo;e.setMeta({...m, seed});e.seedWorld({seed, species: sp, density: .5, layout: 'patches'});return location.hash}, [run.meta, run.seed, founders(run.meta.shape)]);
   const long = encoder(join(out, id + '.mp4'));
   await long.add(await shot(0, id));
   for (let g = every; g <= gens; g += every) {

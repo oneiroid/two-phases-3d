@@ -1,8 +1,10 @@
 // Evo sweep runner (PLAN.md, "Phases 4 and 5: runner and first sweep"). One Chromium, one page, many runs in a row.
-// Usage: NODE_PATH=$(npm root -g) node tools/evo-sweep.mjs <out> <sweep-seed> <from> <count> [gens=20000] [every=1000] [n=256]
+// Usage: NODE_PATH=$(npm root -g) node tools/evo-sweep.mjs <out> <sweep-seed> <from> <count> [gens=20000] [every=1000] [n=256] [shape=1]
 //        node tools/evo-sweep.mjs --rescore <out>   (recomputes gates and score from <out>/runs.jsonl into <out>/runs-v2.jsonl, no stepping;
 //        the live page reads it as index.html?runs=runs-v2.jsonl)
 // Run i (from .. from + count − 1) draws its meta-rules and world seed from pcg(sweep-seed, i) alone, so any batch can be regenerated.
+// shape=1 (last argument) runs the whole batch on the disc, with the default pair's limits for the disc; it is not drawn, so run i has the
+// same other meta-rules and seed in both shapes. Left out: the square.
 // Each run: setMeta (every meta-rule) + seedWorld (the default pair in patches at 0.5), census() every `every` generations, a final
 // frame to <out>/frames/run-<i>.jpg (two-step runs also run-<i>-two.jpg, the two-step view of the same generation), and one line in <out>/runs.jsonl: i, meta, seed, replay address, census series, gates, score.
 // A run whose grid dies stops early. Writes <out>/index.html, the live page (it rereads runs.jsonl every few seconds).
@@ -13,14 +15,15 @@ import {readFile, writeFile, mkdir, appendFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {join, extname, dirname, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {founders, shapeArg} from './evo-founders.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const rescore = process.argv[2] === '--rescore';
-const [out, sweepS, fromS, countS, gensS = '20000', everyS = '1000', nS = '256'] = process.argv.slice(rescore ? 3 : 2);
-if (rescore ? !out : !countS) {console.log('usage: evo-sweep.mjs <out> <sweep-seed> <from> <count> [gens] [every] [n]\n       evo-sweep.mjs --rescore <out>');process.exit(2)}
+const argv = process.argv.slice(rescore ? 3 : 2), shape = shapeArg(argv) ?? 0;
+const [out, sweepS, fromS, countS, gensS = '20000', everyS = '1000', nS = '256'] = argv;
+if (rescore ? !out : !countS) {console.log('usage: evo-sweep.mjs <out> <sweep-seed> <from> <count> [gens] [every] [n] [shape=1]\n       evo-sweep.mjs --rescore <out>');process.exit(2)}
 const sweep = +sweepS >>> 0, from = +fromS, count = +countS, gens = +gensS, every = +everyS, n = +nS;
 if (!rescore && every % 2) {console.log('every must be even: census generations are the even phase (score v2)');process.exit(2)}
-const SPECIES = ['R5,B31..45,S30..57,W0', 'R3,B11..17,S8..18,W0'];
 
 // ---- sampling: a small PRNG seeded from pcg(sweep, i) ----
 const pcg = v => {const s = (Math.imul(v >>> 0, 747796405) + 2891336453) >>> 0, t = Math.imul((s >>> ((s >>> 28) + 4)) ^ s, 277803737) >>> 0;return ((t >>> 22) ^ t) >>> 0};
@@ -30,7 +33,7 @@ function sample(i) {
   const mu = 10 ** (-5 + 2 * u()), wlo = int(-2, 0);
   const meta = {mu32: Math.round(mu * 2 ** 32), rlo: 1, rhi: int(3, 8), wlo, whi: int(wlo, 2), kin: int(0, 4),
     L: u() < .5 ? 0 : Math.round(8 * 16 ** u()), D: u() < 1 / 3 ? 0 : int(1, 8), P: u() < .5 ? 256 : int(128, 255),
-    bw: u() < 1 / 3 ? 0 : int(10, 80), sw: u() < 1 / 3 ? 0 : int(20, 120)};
+    bw: u() < 1 / 3 ? 0 : int(10, 80), sw: u() < 1 / 3 ? 0 : int(20, 120), shape};
   return {meta, seed: pcg(st ^ 0xa5a5a5a5)};
 }
 
@@ -79,7 +82,7 @@ async function load() {
   document.getElementById('tb').innerHTML = runs.map((r, k) => {const m = r.meta, g = r.gates, e = r.means;
     return '<tr><td>' + (k + 1) + '</td><td><a href="' + r.link + '"><img loading="lazy" src="' + r.frame + '"></a></td><td>' + (r.frame2 ? '<a href="' + r.link + '&two=1"><img loading="lazy" src="' + r.frame2 + '" title="two-step view"></a>' : '') + '</td><td>' + r.score.toFixed(3) + '</td><td class="m">' + (r.label || '') + '</td><td>' + gate(g.alive) + '</td><td>' + gate(g.change) + '</td><td>' + gate(g.structure) + '</td><td>' + gate(g.diversity) + '</td><td>' + gate(g.turnover)
       + '</td><td class="m">' + (e.structure !== undefined ? (e.aliveEven !== undefined ? 'alive ' + (e.aliveEven * 100).toFixed(0) + '/' + (e.aliveOdd * 100).toFixed(0) + '% chg' + (e.change2 !== undefined ? '2 ' + (e.change2 * 100).toFixed(1) : ' ' + (e.change * 100).toFixed(1)) + '% blink ' + (e.blink * 100).toFixed(0) + '%' : 'alive ' + (e.alive * 100).toFixed(0) + '% chg ' + (e.change * 100).toFixed(1) + '%') + ' str ' + e.structure + ' kinds ' + e.kindsEff + ' lead× ' + e.leadChanges + ' new ' + e.novel : '<span class="z">died at ' + r.gen + '</span>')
-      + '</td><td class="m">μ ' + (m.mu32 / 2 ** 32).toExponential(1) + ' r 1..' + m.rhi + ' w ' + m.wlo + '..' + m.whi + ' kin ' + m.kin + ' L ' + m.L + ' D ' + m.D + ' P ' + m.P + ' bw ' + m.bw + ' sw ' + m.sw + '</td><td><a href="' + r.link + '">replay</a> · run ' + r.i + '</td></tr>'}).join('');
+      + '</td><td class="m">μ ' + (m.mu32 / 2 ** 32).toExponential(1) + ' r 1..' + m.rhi + ' w ' + m.wlo + '..' + m.whi + ' kin ' + m.kin + ' L ' + m.L + ' D ' + m.D + ' P ' + m.P + ' bw ' + m.bw + ' sw ' + m.sw + (m.shape ? ' disc' : '') + '</td><td><a href="' + r.link + '">replay</a> · run ' + r.i + '</td></tr>'}).join('');
 }
 load();setInterval(load, 5000);
 </script>`;
@@ -121,7 +124,7 @@ for (let i = from; i < from + count; i++) {
   const address = await page.evaluate(([m, seed, sp]) => {
     const e = window.__evo;e.setMeta({...m, seed});e.seedWorld({seed, species: sp, density: .5, layout: 'patches'});
     return location.hash;
-  }, [meta, seed, SPECIES]);
+  }, [meta, seed, founders(shape)]);
   const series = [];let cms = 0;
   for (let g = every; g <= gens; g += every) {
     const c = await page.evaluate(async g => {const e = window.__evo;e.step(g - 1 - e.stats().gen);return e.census()}, g);

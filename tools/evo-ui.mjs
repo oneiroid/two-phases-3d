@@ -19,7 +19,7 @@ const hold = () => E(() => {window.__evo.pause(true);window.__evo.seedWorld()});
 await page.goto(base);await page.waitForFunction(() => window.__evo);await hold();
 ok('the default world has two species and μ 0', (await E(() => window.__evo.species().length)) === 2 && (await E(() => window.__evo.meta().mu32)) === 0 && (await t()) === '2 species', await t());
 ok('each species shows its colour', (await page.$$eval('#sp .sw', s => s.map(e => getComputedStyle(e).backgroundColor))).filter((c, i, a) => a.indexOf(c) === i).length === 2);
-ok('the address carries species, meta-rules, start and seed', /^#sp=R.+;R.+&mu32=0&r=1\.\.10&w=-2\.\.2&kin=0&L=0&D=0&P=256&bw=0&sw=0&K=0&start=patches,0\.5&seed=\d+$/.test(await hash()), await hash());
+ok('the address carries species, meta-rules, start and seed', /^#sp=R.+;R.+&mu32=0&r=1\.\.10&w=-2\.\.2&kin=0&L=0&D=0&P=256&bw=0&sw=0&K=0&shape=0&start=patches,0\.5&seed=\d+$/.test(await hash()), await hash());
 
 // a link replays the same run
 await E(() => window.__evo.step(12));
@@ -27,8 +27,36 @@ const run = await print(), link = await E(() => location.href);
 await page.goto('about:blank');await page.goto(link);await page.waitForFunction(() => window.__evo);await hold();await E(() => window.__evo.step(12));
 ok('the address replays the run', (await print()) === run, run);
 
+// phase 2h: the shape. The panel converts the limits, an address and the calls never do
+{
+  const sp = () => E(() => window.__evo.species().join(' ')), sh = () => E(() => window.__evo.meta().shape), open = async h => {await page.goto('about:blank');await page.goto(base + h);await page.waitForFunction(() => window.__evo);await hold()};
+  await open('#sp=R5,B32..45,S30..57,W0;R3,B11..17,S8..18,W0&seed=5');
+  const sq = await print(), was = await sp();
+  await page.selectOption('#shape', '1');
+  ok('shape input: meta, address, summary and neighbourhood size', (await sh()) === 1 && (await hash()).includes('&shape=1&') && (await t()).endsWith('· disc') && (await page.$eval('#sp .of', e => e.textContent)) === 'of 96', await t());
+  ok('the panel keeps the limits\' shares', (await sp()) === 'R5,B26..36,S24..46,W0 R3,B8..13,S6..14,W0' && (await page.$eval('#sp0-b0', e => e.value)) === '26', await sp());
+  ok('and restarts from the same seed', (await E(() => window.__evo.meta().seed)) === 5 && (await E(() => window.__evo.stats().gen)) === 0);
+  await page.selectOption('#shape', '0');
+  ok('switching back restores the limits and the world', (await sp()) === was && (await print()) === sq, await sp());
+  await page.selectOption('#shape', '1');await set('#sp0-b0', 27);await page.selectOption('#shape', '0');
+  ok('after an edit it converts again', (await sp()) === 'R5,B34..45,S30..58,W0 R3,B11..17,S8..19,W0', await sp());
+  await open('#sp=R5,B32..45,S30..57,W0;R3,B11..17,S8..18,W0&shape=1&seed=5');
+  ok('limits in an address are taken as they are', (await sh()) === 1 && (await sp()) === was && (await page.$eval('#shape', e => e.value)) === '1', await sp());
+  await E(() => window.__evo.seedWorld({species: ['R5,B31..45,S30..57,W0']}));
+  ok('and in seedWorld', (await sp()) === 'R5,B31..45,S30..57,W0', await sp());
+  await E(() => {window.__evo.setMeta({shape: 0});window.__evo.setMeta({shape: 1});window.__evo.reset(null);window.__evo.put(9, 9, ['O'], 'R7,B75..170,S99..176,W1')});
+  ok('setMeta and put change no limits', (await sp()) === 'R5,B31..45,S30..57,W0' && (await E(() => window.__evo.state().genome.filter(Boolean).join())) === [75 + 512 * 7, 170 + 512 * 3, 99, 176].join(), await sp());
+  await page.selectOption('#add', '3');
+  ok('a preset added to a disc world is converted', (await sp()) === 'R5,B31..45,S30..57,W0 R7,B89..176,S88..176,W0', await sp());
+  const link = await E(() => location.href);await E(() => window.__evo.step(6));const run = await print();
+  await page.goto('about:blank');await page.goto(link);await page.waitForFunction(() => window.__evo);await hold();await E(() => window.__evo.step(6));
+  ok('the address replays a disc world', (await print()) === run, run);
+  await open('#sp=R5,B34..45,S33..57,W2&shape=1&seed=5');
+  ok('a square preset\'s name is not shown on the disc', !(await t()).includes('Bosco'), await t());
+}
+
 await page.goto('about:blank');await page.goto(base + '#R5,C0,M1,S34..58,B34..45,NM');await page.waitForFunction(() => window.__evo);await E(() => window.__evo.pause(true));
-ok('a Golly M1 string in the address loads Bosco as one species', (await t()) === 'R5,B34..45,S33..57 · Bosco', await t());
+ok('a Golly M1 string in the address loads Bosco as one species, on the square', (await E(() => window.__evo.meta().shape)) === 0 && (await t()) === 'R5,B34..45,S33..57 · Bosco', await t());
 await set('#sp0-r', 3);
 ok('radius input changes the species', (await E(() => window.__evo.species()[0])) === 'R3,B34..45,S33..48,W2', await E(() => window.__evo.species()[0]));
 ok('limits are clamped to the neighbourhood', (await page.$eval('#sp .of', e => e.textContent)) === 'of 48');

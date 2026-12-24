@@ -1,5 +1,5 @@
 // Measures of one recorded state (tools/evo-search.mjs), and of two states a fixed time apart.
-// frame(buf, n): buf holds the genome texels at g (n*n*4 uint16) and who is alive at g + 2 (n*n uint8).
+// frame(buf, n, shape = 0): buf holds the genome texels at g (n*n*4 uint16) and who is alive at g + 2 (n*n uint8).
 //   alive   share of live cells
 //   clump   spread of the alive share in 5 x 5 squares over the spread expected of the same number of cells scattered at random (1 = noise)
 //   order   how much of a cell's state its neighbours to the left and above foretell: 1 - H(cell | 10 of them) / H(cell). 0 = noise.
@@ -9,6 +9,7 @@
 //   mix     effective number of kind bins (radius x birth centre in twelfths of the neighbourhood x survival centre in sixths)
 // pair(a, b): keep = correlation of the 5 x 5 alive shares (1 = the same pattern in the same place); shift = total variation distance
 //   of the kind bins (0 = same kinds in the same shares, 1 = no kind in common)
+import {M as cells} from './evo-ref.mjs';
 const BINS = 11 * 12 * 6;
 function box(l, n) {                     // sums over 5 x 5 on the torus
   const t = new Float32Array(n * n), o = new Float32Array(n * n);
@@ -23,13 +24,13 @@ function order(l, n) {
   let h = 0;for (let k = 0; k < 2048; k += 2) h += H(c[k], c[k + 1]);
   const all = H(one, n * n - one);return all ? 1 - h / all : 0;
 }
-export function frame(buf, n) {
+export function frame(buf, n, shape = 0) {
   const N = n * n, g = new Uint16Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + N * 8)), later = buf.subarray(N * 8);
   const live = new Uint8Array(N), bin = new Int16Array(N).fill(-1), hist = new Float64Array(BINS);let p = 0, diff = 0;
   for (let i = 0; i < N; i++) {
     const X = g[4 * i];if (X) {
       live[i] = 1;p++;
-      const r = X >> 9, M = (2 * r + 1) ** 2 - 1, b = ((X & 511) + (g[4 * i + 1] & 511)) / 2 / M, s = (g[4 * i + 2] + g[4 * i + 3]) / 2 / M;
+      const r = X >> 9, M = cells(r, shape), b = ((X & 511) + (g[4 * i + 1] & 511)) / 2 / M, s = (g[4 * i + 2] + g[4 * i + 3]) / 2 / M;
       hist[bin[i] = r * 72 + Math.min(11, Math.floor(b * 12)) * 6 + Math.min(5, Math.floor(s * 6))]++;
     }
     if (live[i] !== later[i]) diff++;

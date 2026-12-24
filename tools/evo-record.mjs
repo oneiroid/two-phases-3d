@@ -10,17 +10,19 @@ import {readFileSync} from 'node:fs';
 import {gzipSync} from 'node:zlib';
 import {join, extname, dirname, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {founders} from './evo-founders.mjs';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const [out, gensS, everyS, world, ...dense] = process.argv.slice(2), gens = +gensS, n = 256;
 const [s, i, ...o] = world.split(':'), set = Object.fromEntries(o.map(x => x.split('=')).map(([k, v]) => [k, +v]));
 const run = readFileSync(join(root, `live/sweep${s}/runs.jsonl`), 'utf8').trim().split('\n').map(JSON.parse).find(r => r.i === +i);
+const meta = {K: 0, shape: 0, ...run.meta, ...set};
 const at = new Set();
 for (let g = 0; g <= gens; g += +everyS) at.add(g);
 for (const d of dense) {const [, a, b, e] = d.match(/^(\d+)-(\d+):(\d+)$/).map(Number);for (let g = a; g <= b; g += e) at.add(g)}
 const list = [...at].sort((a, b) => a - b);
 if (list.some(g => g % 2)) {console.log('generations must be even');process.exit(2)}
 await mkdir(out, {recursive: true});
-await writeFile(join(out, 'meta.json'), JSON.stringify({world, n, meta: {K: 0, ...run.meta, ...set}, seed: run.seed, gens: list}));
+await writeFile(join(out, 'meta.json'), JSON.stringify({world, n, meta, seed: run.seed, gens: list}));
 await writeFile(join(out, 'index.html'), `<!doctype html><meta charset="utf-8"><title>Evo recording</title><body style="font:14px system-ui;background:#0b0d11;color:#cfd6e0;margin:16px"><p id="p"></p><img id="i" width="512"><script>const f=async()=>{p.textContent=await fetch('progress.txt?'+Date.now()).then(r=>r.text());i.src='now.jpg?'+Date.now()};f();setInterval(f,2000)</script>`);
 const {chromium} = createRequire(import.meta.url)('playwright');
 const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css'};
@@ -36,10 +38,10 @@ const page = await browser.newPage({viewport: {width: 512, height: 512}});
 page.on('pageerror', e => {console.log('page error: ' + e.message);process.exit(1)});
 await page.goto(`http://localhost:${server.address().port}/evo/index.html?n=${n}`);
 await page.waitForFunction(() => window.__evo, null, {timeout: 20000});
-await page.evaluate(([m, seed]) => {
+await page.evaluate(([m, seed, sp]) => {
   const e = window.__evo;e.pause(true);for (const x of document.querySelectorAll('.hud,#hint,#bar')) x.style.display = 'none';
-  e.setMeta({K: 0, ...m, seed});e.seedWorld({seed, species: ['R5,B31..45,S30..57,W0', 'R3,B11..17,S8..18,W0'], density: .5, layout: 'patches'});
-}, [{...run.meta, ...set}, run.seed]);
+  e.setMeta({...m, seed});e.seedWorld({seed, species: sp, density: .5, layout: 'patches'});
+}, [meta, run.seed, founders(meta.shape)]);
 await page.keyboard.press('2');
 const t0 = Date.now();
 for (const [k, g] of list.entries()) {

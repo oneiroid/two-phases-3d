@@ -1,6 +1,6 @@
 // Self-test of the Evo CPU reference (tools/evo-ref.mjs) against evo/PLAN.md, "Phase 2 rule, exact". Node only.
 // Usage: node tools/evo-ref-test.mjs   (npm run evo-ref). Prints pass/fail per test; exits non-zero on any failure.
-import {pcg, rnd, M, pack, unpack, fmt, step, stepPlain, dist, mutate, fit, Wb} from './evo-ref.mjs';
+import {pcg, rnd, M, pack, unpack, fmt, step, stepPlain, dist, mutate, fit, Wb, inside, offsets} from './evo-ref.mjs';
 import {execSync} from 'node:child_process';
 import {writeFileSync, mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -596,6 +596,86 @@ for (const Pv of [128, 32, 200]) {
   report('(j) K 256: alive as with K absent; taken cells were alive, have age 1 and meet the taker\'s birth test', !bad && taken > 0, bad || `${taken} of ${chal} challenges won`);
   const wide = step(start({...meta, K: 256, kin: 500})), off = step(start({...meta, K: 0}));
   report('(j) no takeover when every genome is kin, nor at K 0', wide.challenged > 0 && wide.taken === 0 && off.challenged === 0, `${wide.challenged} challenged, ${wide.taken} taken; K 0: ${off.challenged} challenged`);
+}
+
+// ---- Phase 2h: shape ----
+// (k) the cells of each shape: counts as in the table of the text, outlines of the disc drawn by hand, radius 1 the same in both.
+{
+  const sq = [8, 24, 48, 80, 120, 168, 224, 288, 360, 440], di = [8, 20, 36, 68, 96, 136, 176, 224, 292, 348], rs = [...Array(10).keys()].map(i => i + 1);
+  report('(k) M(r) for r 1..10, square and disc', rs.every((r, i) => M(r) === sq[i] && M(r, 0) === sq[i] && M(r, 1) === di[i] && offsets(r, 0).length === sq[i] && offsets(r, 1).length === di[i]), `disc ${rs.map(r => M(r, 1)).join(' ')}`);
+  const draw = r => [...Array(2 * r + 1).keys()].map(j => [...Array(2 * r + 1).keys()].map(i => inside(i - r, j - r, r, 1) ? 'o' : '.').join('')).join('/');
+  const want = {1: 'ooo/o.o/ooo', 2: '.ooo./ooooo/oo.oo/ooooo/.ooo.', 3: '..ooo../.ooooo./ooooooo/ooo.ooo/ooooooo/.ooooo./..ooo..', 4: '..ooooo../.ooooooo./ooooooooo/ooooooooo/oooo.oooo/ooooooooo/ooooooooo/.ooooooo./..ooooo..'};
+  report('(k) the disc at r 1 to 4, against outlines drawn by hand', Object.entries(want).every(([r, w]) => draw(+r) === w), Object.keys(want).map(r => draw(+r)).join('  '));
+}
+// (k) shape 0 (and absent) equals the 2g reference as committed in ce7c2ec, with every meta-rule on.
+{
+  let old = null;
+  try {
+    const dir = mkdtempSync(join(tmpdir(), 'evo-ref-')), f = join(dir, 'evo-ref-2g.mjs');
+    writeFileSync(f, execSync('git show ce7c2ec:tools/evo-ref.mjs', {cwd: dirname(fileURLToPath(import.meta.url))}));
+    old = await import(f);
+  } catch (e) {report('(k) shape 0 equals the 2g reference (ce7c2ec)', false, 'could not load it from git: ' + e.message)}
+  if (old) for (const [label, extra] of [['shape 0', {shape: 0}], ['shape absent', {}], ['shape 1 (must differ)', {shape: 1}]]) {
+    const N = 64, rand = prng(88), meta = {mu32: 2 ** 29, rlo: 1, rhi: 8, wlo: -2, whi: 2, seed: 17, kin: 2, L: 40, D: 3, P: 200, bw: 31, sw: 55, K: 128, ...extra};
+    const sp = [{r: 5, b0: 31, b1: 45, s0: 30, s1: 55, w: 0}, {r: 3, b0: 11, b1: 16, s0: 8, s1: 18, w: 0}];
+    let a = world(N, meta);a.age = new Uint8Array(N * N);
+    for (let p = 0; p < N * N; p++) if (rand() < 0.5) {a.alive[p] = 1;a.genome.set(pack(sp[p % N < N / 2 ? 0 : 1]), 4 * p);a.age[p] = Math.floor(rand() * 40)}
+    let b = {...a, meta: {...a.meta}}, bad = -1, muts = 0, taken = 0;
+    for (let t = 1; t <= 60 && bad < 0; t++) {
+      a = step(a);b = old.step(b);muts += a.mutations;taken += a.taken;
+      if (Buffer.compare(Buffer.from(a.alive), Buffer.from(b.alive)) || Buffer.compare(Buffer.from(a.genome.buffer), Buffer.from(b.genome.buffer)) || Buffer.compare(Buffer.from(a.age), Buffer.from(b.age))) bad = t;
+    }
+    report(`(k) ${label} against the 2g reference (ce7c2ec): kin 2, L 40, D 3, P 200, bw 31, sw 55, K 128, mu32 2^29`, extra.shape ? bad > 0 : bad < 0, bad < 0 ? `equal for 60 generations, ${muts} mutations, ${taken} takeovers` : `differs at generation ${bad}`);
+  }
+}
+// (k) disc, one genome, mu32 0: equal to the phase 1 rule on the disc.
+for (const [rule, N, d, gens] of [
+  [{r: 2, b0: 5, b1: 7, s0: 4, s1: 9, w: 0}, 48, 0.4, 40], [{r: 5, b0: 25, b1: 36, s0: 24, s1: 46, w: -1}, 64, 0.5, 40], [{r: 10, b0: 119, b1: 198, s0: 95, s1: 221, w: 2}, 64, 0.3, 30],
+]) {
+  let st = soup(N, {shape: 1, seed: 3}, rule, d, prng(4)), plain = Uint8Array.from(st.alive), bad = -1;
+  for (let t = 1; t <= gens && bad < 0; t++) {st = step(st);plain = stepPlain(plain, N, rule, 1);if (Buffer.compare(Buffer.from(st.alive), Buffer.from(plain))) bad = t}
+  const live = plain.reduce((a, c) => a + c, 0);
+  report(`(k) disc, one genome ${fmt(rule)}: equals the phase 1 rule on the disc for ${gens} generations`, bad < 0 && live > 0, bad < 0 ? `${live} live` : `differs at generation ${bad}`);
+}
+// (k) radius 1 only: both shapes give the same world.
+{
+  const N = 64, rand = prng(6), meta = {mu32: 2 ** 29, rlo: 1, rhi: 1, wlo: -2, whi: 2, seed: 8, kin: 1, L: 30, K: 64};
+  let a = world(N, {...meta, shape: 0});for (let p = 0; p < N * N; p++) if (rand() < 0.4) {a.alive[p] = 1;a.genome.set(pack({r: 1, b0: 3, b1: 3 + p % 2, s0: 2, s1: 3, w: 1}), 4 * p)}
+  let b = {...a, meta: {...a.meta, shape: 1}}, bad = -1;
+  for (let t = 1; t <= 40 && bad < 0; t++) {a = step(a);b = step(b);if (Buffer.compare(Buffer.from(a.genome.buffer), Buffer.from(b.genome.buffer))) bad = t}
+  report('(k) radius 1 only: square and disc agree for 40 generations', bad < 0 && a.alive.some(Boolean), bad < 0 ? '' : `differ at generation ${bad}`);
+}
+// (k) which cells are counted, can be a parent and can take over: one neighbour at (i, j) from the cell, radius 2 (and 5).
+{
+  const rows = [];let ok = true;
+  for (const [r, i, j, disc] of [[2, 2, 1, true], [2, -1, 2, true], [2, 2, 2, false], [2, -2, 2, false], [2, 0, -2, true], [5, 5, 2, true], [5, 5, 3, false], [5, 4, 3, true], [5, -4, -4, false], [5, 3, -4, true]]) for (const shape of [0, 1]) {
+    const m = M(r, shape), want = shape ? disc : true, B = {r, b0: 1, b1: 1, s0: 1, s1: 1, w: 0}, C = {r, b0: 0, b1: m, s0: 0, s1: m, w: 0};
+    const s = world(16, {shape, K: 256, rhi: 5});set(s, 8, 8, {...B, s0: 1});set(s, 8 + i, 8 + j, B);                      // survives iff the other is counted
+    const e = world(16, {shape, rhi: 5});set(e, 8 + i, 8 + j, B);                                                             // born iff it can be the parent
+    const k = world(16, {shape, K: 256, rhi: 5});set(k, 8, 8, C);set(k, 8 + i, 8 + j, {...C, w: 2, s1: m - 1});               // taken over iff it can challenge
+    k.genome[4 * (8 * 16 + 8) + 2] = 0;
+    const got = [!!get(step(s), 8, 8), !!get(step(e), 8, 8), step(k).genome[4 * (8 * 16 + 8) + 3] === m - 1];
+    if (got.some(g => g !== want)) ok = false;
+    if (shape) rows.push(`r ${r} (${i},${j}) ${got.map(g => g ? 'yes' : 'no').join('/')}`);
+  }
+  report('(k) counted / parent / takes over: always in the square, on the disc only inside it', ok, rows.join('; '));
+}
+// (k) the steps and clamps that use M(r): kin distance, mutation, widths. Worked out by hand from the text.
+{
+  const g = (r, b0, b1, s0, s1, w = 0) => ({r, b0, b1, s0, s1, w}), hFor = (gene, dir) => {let h = 0;while (h % 6 !== gene || ((h >>> 8) & 1) !== dir) h++;return h};
+  const R = {rlo: 1, rhi: 10, wlo: -2, whi: 2};
+  const d = [dist(g(6, 40, 60, 40, 80), g(6, 45, 60, 40, 80), 0), dist(g(6, 40, 60, 40, 80), g(6, 45, 60, 40, 80), 1), dist(g(8, 40, 60, 40, 80), g(8, 40, 60, 40, 89), 0), dist(g(8, 40, 60, 40, 80), g(8, 40, 60, 40, 89), 1)];
+  report('(k) kin distance: limits 5 apart at r 6 (steps 5 and 4) and 9 apart at r 8 (steps 9 and 7)', d.join() === '1,2,1,2', `square ${d[0]}, disc ${d[1]}; square ${d[2]}, disc ${d[3]}`);
+  const cases = [
+    ['r 6, b0 +: step 4', mutate(g(6, 40, 60, 40, 80), hFor(1, 1), {...R, shape: 1}), 'R6,B44..60,S40..80,W0'],
+    ['r 5, s1 + at the top: clamps to 96', mutate(g(5, 25, 36, 24, 95), hFor(4, 1), {...R, shape: 1}), 'R5,B25..36,S24..96,W0'],
+    ['r 5 to 4: limits clamp to 68', mutate(g(5, 25, 90, 24, 96), hFor(0, 0), {...R, shape: 1}), 'R4,B25..68,S24..68,W0'],
+    ['the same on the square: 80', mutate(g(5, 25, 90, 24, 96), hFor(0, 0), {...R, shape: 0}), 'R4,B25..80,S24..80,W0'],
+    ['fit at r 5, bw 47, sw 55: 17 and 20 wide', fit(g(5, 25, 36, 24, 46), {bw: 47, sw: 55, shape: 1}), 'R5,B25..42,S24..44,W0'],
+    ['fit at the top edge, r 3, bw 47: B30..36', fit(g(3, 35, 36, 6, 14), {bw: 47, sw: 0, shape: 1}), 'R3,B30..36,S6..14,W0'],
+    ['r 5 to 6 with bw 47: 24 wide', mutate(g(5, 25, 42, 24, 46), hFor(0, 1), {...R, bw: 47, shape: 1}), 'R6,B25..49,S24..46,W0'],
+  ], bad = cases.filter(([, got, want]) => fmt(got) !== want);
+  report('(k) mutation steps, clamps and widths on the disc', !bad.length, bad.length ? bad.map(([n, got, want]) => `${n}: got ${fmt(got)}, want ${want}`).join('; ') : cases.map(c => c[0]).join('; '));
 }
 
 console.log(fails ? `${fails} test(s) failed` : 'all tests passed');

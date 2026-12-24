@@ -6,7 +6,7 @@
 //   put:<name>,<x>,<y>  place a pattern centred on a cell (glider, r-pentomino, bosco: Bosco's rule period-166 oscillator)
 //   run:<gens>          step, printing the census every 2000 generations
 //   check:<gens>        step one at a time on the GPU and on a CPU reference from the same cells; print the first generation that differs
-//   meta:<json>         __evo.setMeta(json), e.g. meta:{"seed":7,"mu32":42949673,"rlo":1,"rhi":10,"wlo":-2,"whi":2,"kin":1}
+//   meta:<json>         __evo.setMeta(json), e.g. meta:{"seed":7,"mu32":42949673,"rlo":1,"rhi":10,"wlo":-2,"whi":2,"kin":1,"shape":1}
 //   world:<json>        __evo.seedWorld(json): start a phase 2 world (options as the page defines them)
 //   check2:<gens>       phase 2: from __evo.state(), step the GPU and the CPU reference (tools/evo-ref.mjs) one generation at a time and compare
 //                       alive and genome on every cell; on the first difference print the generation, the cell, both values and how the
@@ -74,18 +74,18 @@ for (const it of plan.length ? plan : ['run:2000', 'snap:start']) {
     console.log(JSON.stringify(await census()));
   }
   else if (k === 'check') {
-    const q = await page.evaluate(() => window.__evo.rule());
+    const [q, shape] = await page.evaluate(() => [window.__evo.rule(), window.__evo.meta().shape]);
     let g = Uint8Array.from(await grid()), bad = -1, diff = 0;
     const pop0 = g.reduce((a, c) => a + c, 0);
     for (let t = 1; t <= +v && bad < 0; t++) {
-      g = stepPlain(g, n, q);
+      g = stepPlain(g, n, q, shape);
       await page.evaluate(() => window.__evo.step(1));
       const gpu = await grid();
       diff = gpu.reduce((d, c, i) => d + (c !== g[i]), 0);
       if (diff) bad = t;
     }
     if (bad >= 0) fails++;
-    console.log(`check R${q.r},B${q.b0}..${q.b1},S${q.s0}..${q.s1}: ${bad < 0 ? `GPU and CPU agree on every cell for ${v} generations (live cells ${pop0} -> ${g.reduce((a, c) => a + c, 0)})` : `FAIL: ${diff} cells differ at generation ${bad}`}`);
+    console.log(`check R${q.r},B${q.b0}..${q.b1},S${q.s0}..${q.s1}${shape ? ' disc' : ''}: ${bad < 0 ? `GPU and CPU agree on every cell for ${v} generations (live cells ${pop0} -> ${g.reduce((a, c) => a + c, 0)})` : `FAIL: ${diff} cells differ at generation ${bad}`}`);
   }
   else if (k === 'check2') {
     const s0 = await state(), N = s0.N, m = s0.meta;
@@ -111,7 +111,7 @@ for (const it of plan.length ? plan : ['run:2000', 'snap:start']) {
         if (d) {diff++;if (first < 0) first = p}
       }
       if (plain) {
-        plain = stepPlain(plain, N, one);
+        plain = stepPlain(plain, N, one, m.shape);
         if (plainOk && plain.some((a, p) => a !== ref.alive[p])) {plainOk = false;console.log(`  reference differs from the phase 1 rule at generation ${ref.gen}`)}
       }
       if (first >= 0) {

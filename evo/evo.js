@@ -1,16 +1,17 @@
 // Evo, phase 2: Larger than Life where every live cell carries its own rule (its genome), inherited at birth and mutated now and then.
 // The update rule is written out exactly in PLAN.md, section "Phase 2 rule, exact"; this file follows that text, and so does the CPU
 // reference in tools/evo-ref.mjs, so the two can be compared cell for cell. In short:
-//   a genome is (r, b0, b1, s0, s1, w). A cell counts the live cells in the (2r+1)² square around it, without itself; a neighbour with
+//   a genome is (r, b0, b1, s0, s1, w). A cell counts the live cells within radius r around it (a square or a disc), without itself; a neighbour with
 //   another genome counts w/2 instead of 1 (all counts are kept doubled, so they stay integers).
-//   A live cell stays by its own genome when the count is in [s0, s1]. An empty cell picks one of the live cells whose square reaches it,
+//   A live cell stays by its own genome when the count is in [s0, s1]. An empty cell picks one of the live cells whose neighbourhood reaches it,
 //   at random, and is born by that cell's genome when the count is in [b0, b1]; it inherits the genome, which mutates with chance μ.
 // With one genome and μ = 0 this is the phase 1 rule. State: an RG8 texture (alive, age) and an RGBA16UI texture (the genome, zero when dead),
 // stepped together in one fragment shader with two outputs. Age feeds the display and the census, and (phase 2c) the lifespan L: with L > 0
 // a live cell of age a survives only if also a + 1 < L. Phase 2d: with air D > 0 it also needs a dead cell within D along its row or
 // column. Phase 2e: with P < 256 a cell updates with chance P/256 and otherwise keeps its state. Phase 2f: meta-rules bw, sw can fix
 // the birth and survival window widths; mutation then moves a window as a whole. Phase 2g: with K > 0 a surviving cell can be taken over
-// by a cell of another kind whose birth test holds there. No libraries.
+// by a cell of another kind whose birth test holds there. Phase 2h: the meta-rule shape makes every neighbourhood a square (0) or a disc
+// (1: i² + j² <= r² + r); the shaders are compiled once per shape. No libraries.
 
 const $ = id => document.getElementById(id);
 const canvas = $('c');
@@ -22,11 +23,28 @@ if (!gl) {$('fail').hidden = false;throw new Error('WebGL 2 unavailable')}
 const VS = `#version 300 es
 void main(){gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1)*4. - 1., 0., 1.);}`;
 
+// Phase 2h: M(r), the cells inside radius r, is (2r+1)² - 1 for the square; for the disc it is counted here.
+const DISC = Array.from({length: RMAX + 1}, (_, r) => {let c = -1;for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) c += i * i + j * j <= r * r + r;return c});
+
 // Genome texel: X = b0 + 512·r, Y = b1 + 512·(w + 2), Z = s0, W = s1; (0, 0, 0, 0) is a dead cell, so X != 0 means alive.
+// SHAPE is defined by prog(): 0 square, 1 disc. inside(i, row(j), r): whether offset (i, j) is inside radius r (the centre included);
+// row(j) is taken out so that a scan works it out once per row.
 const GLSL_COMMON = `
 uint pcg(uint v){uint s = v*747796405u + 2891336453u, t = ((s >> ((s >> 28u) + 4u)) ^ s)*277803737u; return (t >> 22u) ^ t;}
 int wx(int x){return x < 0 ? x + N : x >= N ? x - N : x;}   // offsets are at most 20 < N, so one fold wraps the torus (cheaper than %)
-int M(int r){return (2*r + 1)*(2*r + 1) - 1;}`;
+#if SHAPE == 1
+const int DISC[${RMAX + 1}] = int[](${DISC.join(', ')});
+int M(int r){return DISC[r];}
+int row(int j){return j*j;}
+bool inside(int i, int a, int r){return i*i + a <= r*r + r;}
+// the largest |i| inside radius r on row j; r² + r - j² <= 110, where a root below a whole number is at least 0.05 below it
+int reach(int r, int j){return int(sqrt(float(r*r + r - j*j)) + 1e-2);}
+#else
+int M(int r){return (2*r + 1)*(2*r + 1) - 1;}
+int row(int j){return abs(j);}
+bool inside(int i, int a, int r){return max(abs(i), a) <= r;}
+int reach(int r, int j){return r;}
+#endif`;
 
 const SIM = `#version 300 es
 precision highp float;
@@ -61,15 +79,15 @@ bool air(ivec2 p){
        texelFetch(G, ivec2(p.x, wx(p.y + t)), 0).x == 0u || texelFetch(G, ivec2(p.x, wx(p.y - t)), 0).x == 0u) return true;
   return false;
 }
-// Twice the weighted count over the square of radius g.r around p, the centre included (the caller takes it out):
+// Twice the weighted count over the cells inside radius g.r around p, the centre included (the caller takes it out):
 // 2 for a live cell of g's kin, w for any other live cell. Kin (phase 2b): d(g, q) <= kin, where d counts mutation notches
 // as g sees them; kin = 0 is the same genome, the phase 2 rule, and keeps its own cheaper loop.
 int count2(ivec2 p, uvec4 g){
   int r = int(g.x >> 9u), w = int(g.y >> 9u) - 2, c = 0;
   if(kin == 0){
     for(int j = -r; j <= r; j++){
-      int y = p.y + j; y += y < 0 ? N : y >= N ? -N : 0;
-      for(int i = -r; i <= r; i++){
+      int y = p.y + j, e = reach(r, j); y += y < 0 ? N : y >= N ? -N : 0;
+      for(int i = -e; i <= e; i++){
         uvec4 q = texelFetch(G, ivec2(wx(p.x + i), y), 0);
         if(q.x != 0u) c += q == g ? 2 : w;
       }
@@ -82,8 +100,8 @@ int count2(ivec2 p, uvec4 g){
   float ist = 1./float(st);
   ivec4 lim = ivec4(uvec4(g.x & 511u, g.y & 511u, g.z, g.w));
   for(int j = -r; j <= r; j++){
-    int y = p.y + j; y += y < 0 ? N : y >= N ? -N : 0;
-    for(int i = -r; i <= r; i++){
+    int y = p.y + j, e = reach(r, j); y += y < 0 ? N : y >= N ? -N : 0;
+    for(int i = -e; i <= e; i++){
       uvec4 q = texelFetch(G, ivec2(wx(p.x + i), y), 0);
       if(q.x == 0u) continue;
       int d = 0;
@@ -119,24 +137,24 @@ bool own(uvec4 g, uvec4 q){
   ivec4 n = (abs(ivec4(q.x & 511u, q.y & 511u, q.z, q.w) - ivec4(g.x & 511u, g.y & 511u, g.z, g.w)) + (st - 1))/st;
   return abs(int(q.x >> 9u) - r) + abs(int(q.y >> 9u) - int(g.y >> 9u)) + n.x + n.y + n.z + n.w <= kin;
 }
-// Reservoir pick over the live cells whose own square reaches p (p itself left out), rows from the bottom, cells left to right.
+// Reservoir pick over the live cells whose own neighbourhood holds p (p itself left out), rows from the bottom, cells left to right.
 // k is the number of candidates (0: none, par stays zero).
 // While every candidate so far has the same genome, which of them holds the pick does not matter, so the draws start
 // at the first candidate that differs; from there on every candidate draws, exactly as the rule says.
 // And while every live cell in the scanned square has one genome (uni), the candidates are exactly the live cells in that
-// genome's own square (if its radius is within the scan), so its weighted count is 2k and needs no second pass
+// genome's own neighbourhood (if its radius is within the scan), so its weighted count is 2k and needs no second pass
 // (with any kin, since a genome is at distance 0 from itself).
 void pick(ivec2 p, uvec2 u, out uvec4 par, out uint k, out bool uni){
   uvec4 first = uvec4(0u), seen = uvec4(0u);
   bool mixed = false;
   par = uvec4(0u); k = 0u; uni = true;
   for(int j = -RS; j <= RS; j++){
-    int y = p.y + j, aj = abs(j); y += y < 0 ? N : y >= N ? -N : 0;
+    int y = p.y + j, a = row(j); y += y < 0 ? N : y >= N ? -N : 0;
     for(int i = -RS; i <= RS; i++){
       uvec4 q = texelFetch(G, ivec2(wx(p.x + i), y), 0);
       if(q.x == 0u || (i == 0 && j == 0)) continue;
       if(seen.x == 0u) seen = q; else if(q != seen) uni = false;
-      if(max(abs(i), aj) <= int(q.x >> 9u)){
+      if(inside(i, a, int(q.x >> 9u))){
         k++;
         if(k == 1u) par = first = q;
         else if(mixed || q != first){
@@ -241,7 +259,8 @@ void main(){
   o = vec4(col*(1. - .45*dot(v, v)), 1.);
 }`;
 
-function prog(fs) {
+function prog(fs, shape) {
+  fs = fs.replace('#version 300 es', '#version 300 es\n#define SHAPE ' + shape);
   const p = gl.createProgram();
   for (const [t, s] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) {
     const sh = gl.createShader(t);
@@ -258,11 +277,17 @@ function prog(fs) {
   }
   return {p, u};
 }
-const sim = prog(SIM), show = prog(SHOW);
 let two = false;                 // the two-step view (setTwo)
 gl.bindVertexArray(gl.createVertexArray());
 gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-for (const q of [sim, show]) {gl.useProgram(q.p);gl.uniform1i(q.u.N, N);gl.uniform1i(q.u.A, 0);gl.uniform1i(q.u.G, 1)}
+// The step and display programs for the shape in force, compiled when a shape is first used.
+const built = [];
+function programs() {
+  if (built[meta.shape]) return built[meta.shape];
+  const b = {sim: prog(SIM, meta.shape), show: prog(SHOW, meta.shape)};
+  for (const q of [b.sim, b.show]) {gl.useProgram(q.p);gl.uniform1i(q.u.N, N);gl.uniform1i(q.u.A, 0);gl.uniform1i(q.u.G, 1)}
+  return built[meta.shape] = b;
+}
 function tex(format) {
   const t = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, t);
@@ -300,7 +325,7 @@ const PRESETS = [
   ['Majorly', 'R7,B113..225,S112..224', .5], ['Waffle', 'R7,B75..170,S99..199', .5], ['Globe', 'R8,B74..252,S163..223', .5],
   ['Bugsmovie', 'R10,B123..170,S122..211', .5],
 ];
-const size = r => (2 * r + 1) ** 2 - 1;
+const size = (r, shape = meta.shape) => shape ? DISC[r] : (2 * r + 1) ** 2 - 1;       // M(r)
 const lim = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(+v) || 0));
 // a valid genome (fits the packing); with meta, also inside the meta-rules' radius and w ranges
 function fit({r, b0, b1, s0, s1, w = 2}, m) {
@@ -311,13 +336,17 @@ function fit({r, b0, b1, s0, s1, w = 2}, m) {
   if (m?.sw) {const ws = Math.floor(m.sw * k / 256);q.s0 = Math.min(q.s0, k - ws);q.s1 = q.s0 + ws}
   return q;
 }
+// The same rule for another shape: each limit keeps its share of the neighbourhood, rounded. Only the panel converts (PLAN.md, phase 2h);
+// limits from an address or a call are cell counts of the world's own shape and are taken as they are.
+const reshape = (q, from, to) => {const f = v => Math.round(v * size(q.r, to) / size(q.r, from));return {...q, b0: f(q.b0), b1: f(q.b1), s0: f(q.s0), s1: f(q.s1)}};
 // Reads R5,B34..45,S33..57,W-1 and Golly's forms (R5,C0,M1,S34..58,B34..45,NM, or with '-' for '..'). M1 counts a live centre, so its survival limits drop by one.
-function parseRule(t) {
+const parseRule = t => {const q = readRule(t);return q && fit(q)};
+function readRule(t) {
   t = String(t);
   const g = k => new RegExp(k + '(\\d+)(?:\\.\\.|-)(\\d+)', 'i').exec(t), r = /R(\d+)/i.exec(t), b = g('B'), s = g('S'), w = /(?:^|,)W(-?\d+)/i.exec(t);
   if (!r || !b || !s) return null;
   const m1 = /M1/i.test(t) ? 1 : 0;
-  return fit({r: +r[1], b0: +b[1], b1: +b[2], s0: s[1] - m1, s1: s[2] - m1, w: w ? +w[1] : 2});
+  return {r: +r[1], b0: +b[1], b1: +b[2], s0: s[1] - m1, s1: s[2] - m1, w: w ? +w[1] : 2};
 }
 const ruleText = q => `R${q.r},B${q.b0}..${q.b1},S${q.s0}..${q.s1}`;
 const gText = q => ruleText(q) + `,W${q.w}`;
@@ -333,7 +362,7 @@ function gcol(q) {
 }
 
 // ---- meta-rules and the world's starting settings ----
-const meta = {seed: 1, mu32: 0, rlo: 1, rhi: RMAX, wlo: -2, whi: 2, kin: 0, L: 0, D: 0, P: 256, bw: 0, sw: 0, K: 0};
+const meta = {seed: 1, mu32: 0, rlo: 1, rhi: RMAX, wlo: -2, whi: 2, kin: 0, L: 0, D: 0, P: 256, bw: 0, sw: 0, K: 0, shape: 0};
 const DEFAULT = ['R5,B31..45,S30..57,W0', 'R3,B11..17,S8..18,W0'];   // they coexist: the first holds about 90% of the grid, the second keeps moving pockets
 let species = DEFAULT.map(parseRule), start = {density: .5, layout: 'patches'};
 function setMeta(o = {}) {
@@ -353,6 +382,7 @@ function setMeta(o = {}) {
   if (o.bw !== undefined) meta.bw = lim(o.bw, 0, 255);
   if (o.K !== undefined) meta.K = lim(o.K, 0, 256);
   if (o.sw !== undefined) meta.sw = lim(o.sw, 0, 255);
+  if (o.shape !== undefined) meta.shape = lim(o.shape, 0, 1);
   showWorld();
 }
 
@@ -454,6 +484,7 @@ function table(g) {
 function step(n) {
   if (n <= 0) return;
   if (meta.mu32) rcap = Math.max(rcap, meta.rhi);       // mutation can raise a radius up to rhi
+  const {sim} = programs();
   gl.useProgram(sim.p);
   gl.viewport(0, 0, N, N);
   gl.uniform1i(sim.u.RS, Math.min(meta.rhi, rcap));
@@ -509,6 +540,7 @@ const within = (c, px) => {const h = px / 2 / zoom;return Math.max(Math.min(h, N
 function hold() {cx = within(cx, W);cy = within(cy, H)}
 const pan = (dx, dy) => {cx -= dx * dpr / zoom;cy += dy * dpr / zoom;hold()};
 function draw() {
+  const {show} = programs();
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.viewport(0, 0, W, H);
   gl.useProgram(show.p);
@@ -664,7 +696,8 @@ function muText(m) {
   const e = Math.floor(Math.log10(m) + 1e-9), f = m / 10 ** e;
   return (Math.abs(f - Math.round(f)) < .05 ? Math.round(f) : f.toFixed(1)) + 'e' + e;
 }
-const nameOf = q => (PRESETS.find(p => p[1] === ruleText(q)) || [])[0];
+// presets are rules for the square; at radius 1 the disc is the same cells
+const nameOf = q => meta.shape && q.r > 1 ? undefined : (PRESETS.find(p => p[1] === ruleText(q)) || [])[0];
 const FIELDS = [['r', 'radius'], ['w', 'w'], ['b0', 'born'], ['b1', 'to'], ['s0', 'stays'], ['s1', 'to']];
 function speciesRows() {
   const box = $('sp');box.textContent = '';
@@ -685,14 +718,14 @@ function speciesRows() {
   $('add').disabled = species.length >= 6;
 }
 function address() {
-  return `sp=${species.map(gText).join(';')}&mu32=${meta.mu32}&r=${meta.rlo}..${meta.rhi}&w=${meta.wlo}..${meta.whi}&kin=${meta.kin}&L=${meta.L}&D=${meta.D}&P=${meta.P}&bw=${meta.bw}&sw=${meta.sw}&K=${meta.K}&start=${start.layout},${start.density}&seed=${meta.seed}` + (two ? '&two=1' : '');
+  return `sp=${species.map(gText).join(';')}&mu32=${meta.mu32}&r=${meta.rlo}..${meta.rhi}&w=${meta.wlo}..${meta.whi}&kin=${meta.kin}&L=${meta.L}&D=${meta.D}&P=${meta.P}&bw=${meta.bw}&sw=${meta.sw}&K=${meta.K}&shape=${meta.shape}&start=${start.layout},${start.density}&seed=${meta.seed}` + (two ? '&two=1' : '');
 }
 function readAddress(h) {
   h = decodeURIComponent(h.replace(/^#/, ''));
   if (!h.includes('=')) {const q = parseRule(h);if (q) species = [q];return}     // a phase 1 address: one rule
   const a = Object.fromEntries(h.split('&').map(kv => {const i = kv.indexOf('=');return [kv.slice(0, i), kv.slice(i + 1)]}));
   const pair = (t, lo, hi) => {const m = /(-?\d+)\.\.(-?\d+)/.exec(t || '');return m ? {[lo]: +m[1], [hi]: +m[2]} : {}};
-  setMeta({...pair(a.r, 'rlo', 'rhi'), ...pair(a.w, 'wlo', 'whi'), ...(a.mu32 ? {mu32: +a.mu32} : {}), kin: +a.kin || 0, L: +a.L || 0, D: +a.D || 0, P: +a.P || 256, bw: +a.bw || 0, sw: +a.sw || 0, K: +a.K || 0, ...(a.seed ? {seed: +a.seed} : {})});
+  setMeta({...pair(a.r, 'rlo', 'rhi'), ...pair(a.w, 'wlo', 'whi'), ...(a.mu32 ? {mu32: +a.mu32} : {}), kin: +a.kin || 0, L: +a.L || 0, D: +a.D || 0, P: +a.P || 256, bw: +a.bw || 0, sw: +a.sw || 0, K: +a.K || 0, shape: +a.shape || 0, ...(a.seed ? {seed: +a.seed} : {})});
   const sp = (a.sp || '').split(';').map(parseRule).filter(Boolean);
   if (sp.length) species = sp;
   const [lay, d] = (a.start || '').split(',');
@@ -704,7 +737,7 @@ function readAddress(h) {
 let shown = '';
 function showWorld() {
   const one = species.length === 1, nm = one && nameOf(species[0]);
-  $('wname').textContent = (one ? (species[0].w === 2 ? ruleText(species[0]) : gText(species[0])) + (nm ? ' · ' + nm : '') : `${species.length} species`) + (meta.mu32 ? ' · μ ' + muText(muNow()) : '') + (meta.kin ? ' · kin ' + meta.kin : '') + (meta.L ? ' · L ' + meta.L : '') + (meta.D ? ' · D ' + meta.D : '') + (meta.P < 256 ? ' · P ' + meta.P : '') + (meta.bw ? ' · bw ' + meta.bw : '') + (meta.sw ? ' · sw ' + meta.sw : '');
+  $('wname').textContent = (one ? (species[0].w === 2 ? ruleText(species[0]) : gText(species[0])) + (nm ? ' · ' + nm : '') : `${species.length} species`) + (meta.mu32 ? ' · μ ' + muText(muNow()) : '') + (meta.kin ? ' · kin ' + meta.kin : '') + (meta.L ? ' · L ' + meta.L : '') + (meta.D ? ' · D ' + meta.D : '') + (meta.P < 256 ? ' · P ' + meta.P : '') + (meta.bw ? ' · bw ' + meta.bw : '') + (meta.sw ? ' · sw ' + meta.sw : '') + (meta.shape ? ' · disc' : '');
   const key = address() + '|' + JSON.stringify(meta);
   if (key !== shown) {
     shown = key;
@@ -714,7 +747,7 @@ function showWorld() {
     const m = muNow();
     $('mu').value = m ? Math.max(1, Math.min(MU_STEPS, Math.round(4 * (Math.log10(m) + 7)) + 1)) : 0;
     $('muv').textContent = muText(m);
-    for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P', 'bw', 'sw', 'K', 'seed']) $(k).value = meta[k];
+    for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P', 'bw', 'sw', 'K', 'shape', 'seed']) $(k).value = meta[k];
     $('Pv').textContent = `/256 · ${Math.round(meta.P / 2.56)}%`;
     $('Kv').textContent = meta.K ? `/256 · ${Math.round(meta.K / 2.56)}%` : 'off';
     for (const k of ['bw', 'sw']) $(k + 'v').textContent = meta[k] ? `/256 · ${Math.round(meta[k] / 2.56)}% of M` : 'free';
@@ -746,11 +779,23 @@ PRESETS.forEach((p, i) => $('add').add(new Option(p[0], i)));
 $('add').onchange = e => {
   const p = PRESETS[+e.target.value];e.target.value = '';
   if (!p || species.length >= 6) return;
-  species.push(fit({...parseRule(p[1]), w: species[0]?.w ?? 2}, meta));seedWorld();say('added ' + p[0]);
+  species.push(fit({...reshape(readRule(p[1]), 0, meta.shape), w: species[0]?.w ?? 2}, meta));seedWorld();say('added ' + p[0]);
 };
 $('mu').oninput = e => {$('muv').textContent = muText(muAt(+e.target.value))};
 $('mu').onchange = e => {setMeta({mu: muAt(+e.target.value)});seedWorld()};
 for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P', 'bw', 'sw', 'K']) $(k).onchange = e => {setMeta({[k]: +e.target.value});e.target.value = meta[k];seedWorld()};   // shows the clamped value even when nothing changed
+// Switching the shape keeps every limit's share of the neighbourhood. Switching back with the species untouched restores the numbers
+// from before, so a look at the other shape does not round them twice.
+let before = null;
+$('shape').onchange = e => {
+  const from = meta.shape, to = +e.target.value, was = species.map(gText).join(';');
+  if (from === to) return;
+  const next = before?.now === was && before.shape === to ? before.species : species.map(q => reshape(q, from, to));
+  setMeta({shape: to});
+  before = {species, shape: from};
+  seedWorld({species: next});
+  before.now = species.map(gText).join(';');
+};
 $('seed').onchange = e => seedWorld({seed: +e.target.value});
 $('lay').onchange = e => seedWorld({layout: e.target.value});
 $('dens').onchange = e => seedWorld({density: +e.target.value});
@@ -803,6 +848,7 @@ function loop(now) {
 }
 resize();
 const seeded = location.hash.length > 1 && readAddress(location.hash);
+programs();                                            // a shader that does not compile fails here, before the page reports itself ready
 seedWorld(seeded ? {} : {seed: (Math.random() * 2 ** 32) >>> 0});
 setTimeout(hideHint, 16000);
 window.__evo = {N, step, count, reset, put, setMeta, seedWorld, state, census,

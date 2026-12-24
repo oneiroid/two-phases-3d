@@ -12,7 +12,7 @@ Whether this is reachable at all is open. Phase 2 has a go/no-go check for that 
 
 - Every live cell carries a genome: one rule from a single family. Empty cells carry nothing.
 - Rule family, Larger than Life (Kellie Evans) plus a kin weight:
-  - radius `r` (1 to 10); the neighbourhood is the (2r+1)² square without the cell itself
+  - radius `r` (1 to 10); the neighbourhood is the (2r+1)² square without the cell itself, or since phase 2h a disc, one shape for the whole world
   - birth interval `[b_lo, b_hi]` (with `b_lo ≥ 1`; birth from nothing flashes the whole grid) and survival interval `[s_lo, s_hi]` over the neighbour count
   - kin weight `w` (−2 to 2): a neighbour with a different genome counts `w/2` of one of the cell's own kind. −2 counts against, 0 is ignored, 2 counts like its own kind.
   - Life is `r = 1, B3..3, S2..3` alone on the grid (any `w`; with one genome it never applies).
@@ -49,15 +49,20 @@ Headless batch runs scored on those five. Random sampling first, to see where an
 2e. Update chance (the amendment below): each cell updates with chance `P/256` per generation and otherwise keeps its state. A whole-grid period-2 flip cannot stay in step, which should break the strobe that air runs end in. `P = 256` is phase 2d exactly. Exploratory: a few runs at D 1 and D 3, read with the census (blink should fall).
 2f. Fixed window widths (the amendment below): the widths of the birth and survival windows are meta-rules, as shares of `M(r)`; genes only place the windows (and set `r`, `w`). A genome can no longer be permissive by widening its windows, so selection has to act on which densities a kind lives at. The lesson from Petri, where form left the genes for the same reason. Exploratory: a few runs with the default pair's widths, with and without air.
 2g. Takeover (the amendment below): a live cell can be claimed by a cell of another kind whose own birth test holds there. Until now an occupied cell was never contested, so the fastest filler won and a settled pattern stayed. Exploratory: worlds 133, 199, 134 of the sweeps and 113 (two-step), with and without, judged on video; dropped if one kind sweeps in all four.
+2h. Round neighbourhood (the amendment below): the meta-rule `shape` makes every neighbourhood a disc instead of a square, because the straight stripes along rows and columns come from the square. **Done:** both implementations agree bit for bit in both shapes, and `shape = 0` gives the cells of 2g.
 3. Census of species and the five measures, in the page and in the readout. Spec in "Phase 3 census" below. Done when the page shows them live, `__evo.census()` returns them, and `tools/evo-census.mjs` logs them, on the 2d worlds (D 1, D 3) where the strobe and the bands should read differently.
 4. Headless runner on the real GPU through `jobq`, with a live progress page. If generations per second are too low, tile many small worlds into one texture. Spec in "Phases 4 and 5" below.
 5. Search: random, then MAP-Elites. Output: ranked meta-rules with replay links.
 
 ## Next steps
 
-In this order; nothing here is started. The evidence is in the progress log, "review of the rules and of earlier decisions" (2026-12-23).
+In this order; step 1 is done, nothing else is started. The evidence is in the progress log, "review of the rules and of earlier decisions" (2026-12-23).
 
-1. **Round neighbourhood in the app.** The disc `i² + j² ≤ r² + r` of the lab copy (`evo/notes/lab-shape.patch`) goes into `evo/`, with an exact amendment here, the CPU reference, the bit-for-bit checks and an address key. The square stays available, so old addresses replay. New base world: child 10 with the disc and `L` 160.
+1. **Round neighbourhood in the app.** The disc `i² + j² ≤ r² + r` of the lab copy (`evo/notes/lab-shape.patch`) goes into `evo/`, with an exact amendment here, the CPU reference, the bit-for-bit checks and an address key. The square stays available, so old addresses replay. New base world: child 10 with the disc and `L` 160. **Done** (2026-12-24): "Phase 2h amendment, exact". The base world, at `n=256`, limits in cells of the disc:
+   ```
+   sp=R5,B25..42,S24..46,W-1;R3,B8..14,S6..14,W-1&mu32=279429&r=1..6&w=-1..-1&kin=3&L=160&D=0&P=225&bw=47&sw=0&K=32&shape=1&start=patches,0.5&seed=2304955781
+   ```
+   The tools that read `live/sweep4` start the same world as `4:10:shape=1:L=160`.
 2. **Film the new base** to 100 000 generations and put it beside child 10, sides hidden, for the user to choose.
 3. **Distance weights** (asked for by the user, 2026-12-23). A neighbour counts by how far away it is.
    - First a global test: one profile for the whole world, the same for all kinds, short runs on the round version. Three profiles: **flat** (as now), **near** (strongest close to the centre), **ring** (strongest in a ring). Same worlds and same seeds for all three, at least two seeds. Flat must give exactly the cells of step 1.
@@ -224,6 +229,45 @@ Everything in phases 2 to 2f holds, except that a live cell can be taken over by
 3. Otherwise the cell is taken iff `2·b0 ≤ c2(p, G) ≤ 2·b1`, the challenger's birth test at `p`; `c2` leaves out `p` itself, as always. The cell then carries `G`, mutated by the same draws as a newborn's (`rnd(x, y, gen, 0, 1)` and `rnd(x, y, gen, 0, 2)`), and its age becomes 1.
 
 If it is not taken it survives as before. Only cells that survive are contested, so in the step where it happens a takeover changes who holds the cell and never how many cells are alive. The age is 1 and not 0 because the census reads age 0 as "flipped in the last step", and a taken cell was alive before and after.
+
+## Phase 2h amendment, exact
+
+Everything in phases 2 to 2g holds, except that the neighbourhood may be a disc instead of a square.
+
+**Meta-rule** `shape`, 0 (square, default) or 1 (disc), one for the whole world. It joins the others in `setMeta`, `state().meta` and the address (`shape=`; left out means 0). With `shape = 0` this is phase 2g exactly.
+
+**Neighbourhood.** An offset `(i, j) ≠ (0, 0)` is **inside radius `r`** iff
+- `shape = 0`: `max(|i|, |j|) ≤ r`
+- `shape = 1`: `i·i + j·j ≤ r·r + r`
+
+`(0, 0)` is never inside. The disc of radius `r` lies within the square of radius `r` and reaches `r` cells along rows and columns. At `r = 1` both are the same 8 cells, so a world whose genomes all have radius 1, with `rhi = 1`, is the same in both shapes.
+
+**Cell count.** `M(r)` is the number of offsets inside radius `r`:
+
+| r | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| square, `(2r+1)² − 1` | 8 | 24 | 48 | 80 | 120 | 168 | 224 | 288 | 360 | 440 |
+| disc | 8 | 20 | 36 | 68 | 96 | 136 | 176 | 224 | 292 | 348 |
+
+Every `M` in phases 2 to 2g is this one, for the world's shape:
+- the range `[0, M(r)]` of the four limits, in the genome's definition and in the clamps after a mutation (with the new `r`)
+- the mutation step of the four limits, `max(1, floor(M(r) / 32))` (with `r` before the change): at `r = 1..10` it is 1, 1, 1, 2, 3, 5, 7, 9, 11, 13 for the square and 1, 1, 1, 2, 3, 4, 5, 7, 9, 10 for the disc
+- the step `st` of the kin distance `d(G, H)` (2b), from `M(G.r)`
+- the widths `Wb(r) = floor(bw · M(r) / 256)` and `Ws(r) = floor(sw · M(r) / 256)`, and the fit (2f)
+
+Outside the rule, the display colour takes the limits as shares of the same `M(r)`, and so do the census (through `d`) and the kind bins of `tools/evo-measure.mjs`.
+
+**Weighted count.** `c2(p, G)` runs over the offsets inside radius `G.r`; what each live cell there adds is unchanged. It serves survival, birth and the challenger's birth test (2g) alike.
+
+**Candidates**, for births and for takeover: the live cells `q` whose own neighbourhood holds `p`, i.e. whose offset `(i, j)` from `p` is inside radius `genome(q).r`. Both shapes are symmetric, so the sign of the offset does not matter. The scan itself is unchanged in both shapes: `j` from `−rhi` to `rhi` (outer loop), `i` from `−rhi` to `rhi` (inner loop), `(0, 0)` skipped, so `rhi` bounds the scan by a square also when the shape is the disc (it matters only for genomes with a radius above `rhi`, which `setMeta` alone can bring about). `k` counts candidates only: an offset outside a cell's disc raises no counter and draws nothing.
+
+**Unchanged:** air (`D`) looks along rows and columns in both shapes. The hash, the salts, the order of the draws, the update draw, the lifespan and the challenge draw do not depend on the shape, and neither do `seedWorld`'s draws (which cells live, patches, ages).
+
+**Limits are cell counts of the world's shape.** Limits given in an address, to `seedWorld`, `put` or `setRule` are taken as they are and never converted from the other shape; only the usual clamps apply, with `M` of the shape in force. `setMeta({shape})` changes the shape and nothing else: live cells and the species list keep their numbers, as with every meta-rule (the next `seedWorld` clamps the list). So `R5,B34..45,S33..57` means 34 to 45 of 120 cells in the square and 34 to 45 of 96 in the disc.
+
+**The panel** is the one place that converts, because there a person switches the shape of a world they are looking at. Switching the shape turns each limit `v` of each species into `round(v · M_new(r) / M_old(r))`, then clamps and fits as usual, writes the new numbers into the fields and the address, and restarts from the seed. The windows then keep their shares of the neighbourhood, so a species keeps the densities it lives at. Switching back at once restores the earlier numbers exactly instead of rounding twice; after any change to the species it converts again. The presets are rules for the square, so a preset added to a disc world is converted the same way.
+
+**Default pair on the disc** (the same shares): `R5,B25..36,S24..46,W0` and `R3,B8..13,S6..14,W0`. The tools that start worlds from the default pair use these for `shape = 1` (`tools/evo-founders.mjs`).
 
 ## Progress log
 
