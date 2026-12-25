@@ -1,0 +1,159 @@
+// Steps an Evo world on the CPU, for machines without a real GPU. Same cells, genomes and ages as evo/evo.js and tools/evo-ref.mjs
+// (evo/PLAN.md, phases 2 to 2h); tools/evo-cpufilm.mjs drives it and checks it against both.
+// Build: gcc -O3 -march=native -fopenmp -o <bin> tools/evo-fast.c        needs AVX2
+// Usage: evo-fast <state file> <from>:<to>:<step> [...] > states          writes the state at each generation named, in order
+// A state: 16 little-endian uint32 (N, gen, seed, mu32, rlo, rhi, wlo + 2, whi + 2, kin, L, D, P, bw, sw, K, shape), the genomes
+// (N*N*4 uint16, as in the RGBA16UI texture) and the ages (N*N uint8), rows from the bottom.
+//
+// Shortcuts, none of which changes a result: every genome alive has a small id, and what a cell of id b counts for id a is looked up in W;
+// the reservoir's parent is the last candidate k with rnd mod k = 0, so the candidates are counted first and the draws go down from the last.
+#include <immintrin.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <omp.h>
+#define PAD 16
+#ifndef MAXID
+#define MAXID 2048
+#endif
+#define RM 10
+typedef struct {int r, b0, b1, s0, s1, w;} Gen;
+static uint32_t H[16], N, gen, seed, mu32;
+static int rhi, rlo, wlo, whi, kin, L, D, P, bw, sw, K, shape;
+static int Mr[RM + 1], half[RM + 1][2 * RM + 1];                    // cells inside radius r; half-width of row j - RM inside radius r (-1 none)
+static uint8_t need[2 * RM + 1][32];                                 // smallest radius that holds offset (i - rhi, j - rhi)
+static Gen G[MAXID];static uint64_t T[MAXID];static int8_t W[MAXID][MAXID];static int ids = 1;   // id 0: a dead cell
+static uint16_t *id, *nid;static uint8_t *rad, *age, *nage;static int S;
+
+static inline uint32_t pcg(uint32_t v) {uint32_t s = v * 747796405u + 2891336453u, t = ((s >> ((s >> 28) + 4)) ^ s) * 277803737u;return (t >> 22) ^ t;}
+static inline int in(int i, int j, int r) {return (i || j) && (shape ? i * i + j * j <= r * r + r : abs(i) <= r && abs(j) <= r);}
+static inline int cl(int v, int a, int b) {v = v > a ? v : a;return v < b ? v : b;}
+static uint64_t packg(Gen g) {return (uint64_t)(g.b0 + 512 * g.r) | (uint64_t)(g.b1 + 512 * (g.w + 2)) << 16 | (uint64_t)g.s0 << 32 | (uint64_t)g.s1 << 48;}
+static Gen unpackg(uint64_t t) {int X = t & 65535, Y = t >> 16 & 65535;return (Gen){X >> 9, X & 511, Y & 511, t >> 32 & 65535, t >> 48, (Y >> 9) - 2};}
+static int notch(int a, int b, int st) {return (abs(a - b) + st - 1) / st;}
+static int dist(Gen a, Gen b) {
+  int st = Mr[a.r] / 32;if (st < 1) st = 1;
+  return abs(a.r - b.r) + abs(a.w - b.w) + notch(a.b0, b.b0, st) + notch(a.b1, b.b1, st) + notch(a.s0, b.s0, st) + notch(a.s1, b.s1, st);
+}
+static int intern(uint64_t t) {
+  for (int k = 1; k < ids; k++) if (T[k] == t) return k;
+  if (ids == MAXID) {fprintf(stderr, "more than %d genomes\n", MAXID);exit(1);}
+  int k = ids++;T[k] = t;G[k] = unpackg(t);W[k][0] = 0;
+  for (int h = 1; h < ids; h++) {W[k][h] = dist(G[k], G[h]) <= kin ? 2 : G[k].w;W[h][k] = dist(G[h], G[k]) <= kin ? 2 : G[h].w;}
+  return k;
+}
+static void compact(void) {                                          // keep only the genomes that are alive
+  static uint16_t map[MAXID];static uint64_t old[MAXID];memset(map, 0, sizeof map);memcpy(old, T, sizeof T);ids = 1;
+  for (uint32_t y = 0; y < N; y++) for (uint32_t x = 0; x < N; x++) {uint16_t *c = &id[(y + PAD) * S + x + PAD];if (*c) *c = map[*c] ? map[*c] : (map[*c] = intern(old[*c]));}
+}
+static Gen mutate(Gen g, uint32_t h) {
+  int e = h % 6, d = h >> 8 & 1 ? 1 : -1, st = Mr[g.r] / 32;if (st < 1) st = 1;
+  if (bw && e == 2) e = 1;
+  if (sw && e == 4) e = 3;
+  switch (e) {case 0: g.r += d;break;case 1: g.b0 += d * st;break;case 2: g.b1 += d * st;break;case 3: g.s0 += d * st;break;case 4: g.s1 += d * st;break;default: g.w += d;}
+  g.r = cl(g.r, rlo, rhi);int m = Mr[g.r];
+  g.b0 = cl(g.b0, 0, m);g.b1 = cl(g.b1, 0, m);g.s0 = cl(g.s0, 0, m);g.s1 = cl(g.s1, 0, m);if (g.b0 < 1) g.b0 = 1;g.w = cl(g.w, wlo, whi);
+  if (bw) {int w = bw * m / 256;if (g.b0 > m - w) g.b0 = m - w;g.b1 = g.b0 + w;}
+  if (sw) {int w = sw * m / 256;if (g.s0 > m - w) g.s0 = m - w;g.s1 = g.s0 + w;}
+  return g;
+}
+static void border(void) {                                           // copies the torus into the margins and sets the radii
+  for (int y = 0; y < S; y++) {
+    int sy = ((y - PAD) % (int)N + N) % N + PAD;if (sy != y) continue;
+    uint16_t *r = id + y * S;for (int x = 0; x < PAD; x++) r[x] = r[PAD + (x - PAD + PAD * N) % N], r[PAD + N + x] = r[PAD + x % N];
+    for (int x = 0; x < S; x++) rad[y * S + x] = G[r[x]].r;
+  }
+  for (int y = 0; y < S; y++) {int sy = ((y - PAD) % (int)N + N) % N + PAD;if (sy != y) {memcpy(id + y * S, id + sy * S, S * 2);memcpy(rad + y * S, rad + sy * S, S);}}
+}
+static inline int c2(int p, int a) {
+  const int8_t *w = W[a];int r = G[a].r, c = 0;
+  for (int j = -r; j <= r; j++) {int h = half[r][j + RM];const uint16_t *q = id + p + j * S;for (int i = -h; i <= h; i++) c += w[q[i]];}
+  return c - w[id[p]];
+}
+static inline int air(int p) {
+  for (int t = 1; t <= D; t++) if (!id[p + t] || !id[p - t] || !id[p + t * S] || !id[p - t * S]) return 1;
+  return !D;
+}
+#define KM 448
+static uint32_t inv[KM + 1], lim[KM + 1], tz[KM + 1], Tk[KM + 1];   // h mod k = 0 iff rotr(h * inv[k], tz[k]) <= lim[k]
+static inline int pick(int p, uint32_t x, const uint32_t *row) {
+  uint32_t m[2 * RM + 1];int n = 0, w = 2 * rhi + 1;uint32_t all = (1u << w) - 1;
+  for (int j = 0; j < w; j++) {
+    __m256i v = _mm256_loadu_si256((const void *)(rad + p + (j - rhi) * S - rhi)), q = _mm256_load_si256((const void *)need[j]);
+    m[j] = _mm256_movemask_epi8(_mm256_cmpeq_epi8(_mm256_max_epu8(v, q), v)) & all;n += __builtin_popcount(m[j]);
+  }
+  for (int k = n; k > 0; k -= 16) {
+    int a = k > 16 ? k - 15 : 1, len = k - a + 1;uint32_t ok[16];
+    for (int t = 0; t < 16; t++) {uint32_t h = pcg(x ^ row[a + t]) * inv[a + t], z = tz[a + t];ok[t] = ((h >> z) | (h << ((32 - z) & 31))) <= lim[a + t];}
+    for (int t = len - 1; t >= 0; t--) if (ok[t]) {
+      int c = a + t;
+      for (int j = 0; j < w; j++) {int b = __builtin_popcount(m[j]);if (c > b) {c -= b;continue;}uint32_t e = m[j];while (--c) e &= e - 1;return p + (j - rhi) * S + __builtin_ctz(e) - rhi;}
+    }
+  }
+  return -1;
+}
+typedef struct {int p;uint64_t t;} New;
+static void step(void) {
+  if (ids > MAXID / 2) compact();
+  border();
+  for (int k = 1; k <= KM; k++) Tk[k] = pcg(gen ^ pcg(seed ^ pcg(k * 8)));
+#define T0(k, salt) pcg(gen ^ pcg(seed ^ pcg((k) * 8 + (salt))))
+  const uint32_t tm = T0(0, 1), th = T0(0, 2), tp = T0(1, 3), tc = T0(2, 3);
+  static New *born[64];static int nb[64];
+#pragma omp parallel
+  {
+    int me = omp_get_thread_num();if (!born[me]) born[me] = malloc(N * N * sizeof(New));nb[me] = 0;
+    uint32_t row[KM + 17];
+#pragma omp for schedule(dynamic, 8)
+    for (uint32_t y = 0; y < N; y++) {
+      for (int k = 1; k <= KM; k++) row[k] = pcg(y ^ Tk[k]);
+      uint32_t rm = pcg(y ^ tm), rh = pcg(y ^ th), rp = pcg(y ^ tp), rc = pcg(y ^ tc);
+      for (uint32_t x = 0; x < N; x++) {
+        int p = (y + PAD) * S + x + PAD, a = id[p], g = age[p], o = g < 255 ? g + 1 : 255, from = 0;
+        nid[p] = a;nage[p] = o;                                      // what a cell does that skips, survives or stays empty
+        if (P < 256 && (int)(pcg(x ^ rp) & 255) >= P) continue;
+        if (a) {
+          int c = c2(p, a);
+          if (c < 2 * G[a].s0 || c > 2 * G[a].s1 || (L && g + 1 >= L) || !air(p)) {nid[p] = 0;nage[p] = 0;continue;}
+          if (!K || (int)(pcg(x ^ rc) & 255) >= K) continue;
+        }
+        int q = pick(p, x, row);if (q < 0) continue;
+        from = id[q];if (a && (from == a || dist(G[from], G[a]) <= kin)) continue;
+        int c = c2(p, from);if (c < 2 * G[from].b0 || c > 2 * G[from].b1) continue;
+        nid[p] = from;nage[p] = a ? 1 : 0;
+        if (pcg(x ^ rm) < mu32) born[me][nb[me]++] = (New){p, packg(mutate(G[from], pcg(x ^ rh)))};
+      }
+    }
+  }
+  uint16_t *t = id;id = nid;nid = t;uint8_t *u = age;age = nage;nage = u;
+  for (int k = 0; k < 64; k++) if (born[k]) for (int i = 0; i < nb[k]; i++) {
+    if (ids == MAXID) compact();                                     // the new cells not yet named still hold their parent's id
+    id[born[k][i].p] = intern(born[k][i].t);
+  }
+  gen++;
+}
+int main(int c, char **v) {
+  FILE *f = c > 2 ? fopen(v[1], "rb") : 0;if (!f || fread(H, 4, 16, f) != 16) {fprintf(stderr, "usage: evo-fast <state file> <from>:<to>:<step> ...\n");return 2;}
+  N = H[0];gen = H[1];seed = H[2];mu32 = H[3];rlo = H[4];rhi = H[5];wlo = (int)H[6] - 2;whi = (int)H[7] - 2;kin = H[8];L = H[9];D = H[10];P = H[11];bw = H[12];sw = H[13];K = H[14];shape = H[15];
+  S = N + 2 * PAD;if (D > PAD || N < 32) {fprintf(stderr, "D above %d or a grid under 32 is not supported\n", PAD);return 2;}
+  // 32 spare cells before and after: a scan loads 32 cells of a row whatever its radius
+  size_t A = (size_t)S * S + 64;id = (uint16_t *)calloc(A, 2) + 32;nid = (uint16_t *)calloc(A, 2) + 32;rad = (uint8_t *)calloc(A, 1) + 32;age = (uint8_t *)calloc(A, 1) + 32;nage = (uint8_t *)calloc(A, 1) + 32;
+  for (int r = 1; r <= RM; r++) for (int j = -RM; j <= RM; j++) {half[r][j + RM] = -1;for (int i = 0; i <= RM; i++) if (in(i, j, r)) half[r][j + RM] = i;for (int i = -RM; i <= RM; i++) Mr[r] += in(i, j, r);}
+  memset(need, 255, sizeof need);
+  for (int j = -rhi; j <= rhi; j++) for (int i = -rhi; i <= rhi; i++) if (i || j) for (int r = RM; r; r--) if (in(i, j, r)) need[j + rhi][i + rhi] = r;
+  for (uint32_t k = 1; k <= KM; k++) {uint32_t z = __builtin_ctz(k), d = k >> z, i = d;for (int t = 0; t < 5; t++) i *= 2 - d * i;tz[k] = z;inv[k] = i;lim[k] = 0xffffffffu / k;}
+  uint16_t *g = malloc(N * N * 8);uint8_t *e = malloc(N * N);
+  if (fread(g, 8, N * N, f) != N * N || fread(e, 1, N * N, f) != N * N) {fprintf(stderr, "short state file\n");return 2;}
+  for (uint32_t i = 0; i < N * N; i++) {int p = (i / N + PAD) * S + i % N + PAD;uint64_t t;memcpy(&t, g + 4 * i, 8);id[p] = t ? intern(t) : 0;age[p] = e[i];}
+  uint32_t end = 0;for (int i = 2; i < c; i++) {uint32_t a, b, s;if (sscanf(v[i], "%u:%u:%u", &a, &b, &s) != 3 || !s) return 2;if (b > end) end = b;}
+  for (;;) {
+    int want = 0;for (int i = 2; i < c; i++) {uint32_t a, b, s;sscanf(v[i], "%u:%u:%u", &a, &b, &s);want |= gen >= a && gen <= b && (gen - a) % s == 0;}
+    if (want) {
+      H[1] = gen;for (uint32_t i = 0; i < N * N; i++) {int p = (i / N + PAD) * S + i % N + PAD;uint64_t t = id[p] ? T[id[p]] : 0;memcpy(g + 4 * i, &t, 8);e[i] = age[p];}
+      if (fwrite(H, 4, 16, stdout) != 16 || fwrite(g, 8, N * N, stdout) != N * N || fwrite(e, 1, N * N, stdout) != N * N || fflush(stdout)) return 1;
+    }
+    if (gen >= end) return 0;
+    step();
+  }
+}
