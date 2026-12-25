@@ -75,6 +75,7 @@ for (const w of worlds) {
   const Ms = Array.from({length: 11}, (_, r) => r && cells(r, meta.shape));
   const proc = spawn(bin, [join(out, name + '.state'), `0:${gens}:${every}`, `${rec + 2}:${gens + 2}:${rec}`, `${cens - 1}:${gens - 1}:${cens}`, `${gens}:${gens + 2 * CLOSE - 2}:2`], {stdio: ['ignore', 'pipe', 'inherit']});
   const long = encoder(join(out, name + '.mp4')), close = encoder(join(out, name + '-close.mp4')), series = [], frames = [];let before, held, prev, checks = 0, died = 0;
+  const save = g => writeFile(join(out, name + '.json'), JSON.stringify({name, gen: g, gens, meta, address, checks, died, secs: Math.round((Date.now() - t0) / 1000), ...lively(frames, gens), series, frames}));
   for await (const buf of states(proc, 64 + 9 * n * n)) {
     const s = decode(buf), g = s.gen, G = s.genome, film = g <= gens && g % every === 0;
     if (film || g >= gens && !((g - gens) & 1) && g < gens + 2 * CLOSE) {
@@ -113,11 +114,11 @@ for (const w of worlds) {
       }
       series.push({gen: c.gen, alive: c.alive, aliveMean: c.aliveMean, change: c.change, change2: c.change2, blink: c.blink, structure: c.structure, kinds: c.kinds, kindsEff: c.kindsEff, genomes: c.genomes, lead: c.lead, top: c.top.slice(0, 3)});
       if (!c.alive) died ||= g;
-      await writeFile(join(out, name + '.json'), JSON.stringify({name, gen: g, gens, meta, address, checks, died, secs: Math.round((Date.now() - t0) / 1000), ...lively(frames, gens), series, frames}));
+      await save(g);
       if (g % (4 * cens) === 0) console.log(`${name} gen ${g} alive ${c.alive} change2 ${c.change2} kinds ${c.kindsEff} lead ${c.lead} · page ${checks} · ${Math.round((Date.now() - t0) / 1000)} s`);
     }
   }
-  await long.end();await close.end();
+  await long.end();await close.end();await save(gens);      // again: the last record comes after the last check
   const l = lively(frames, gens);
   console.log(`${name} done ${Math.round((Date.now() - t0) / 1000)} s, page agrees at ${checks} of ${gens / cens} checks${died ? ', DIED by ' + died : ''}, lively ${JSON.stringify(l)}`);
 }

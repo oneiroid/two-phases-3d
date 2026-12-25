@@ -56,14 +56,14 @@ Headless batch runs scored on those five. Random sampling first, to see where an
 
 ## Next steps
 
-In this order; step 1 is done, nothing else is started. The evidence is in the progress log, "review of the rules and of earlier decisions" (2026-12-23).
+In this order; step 1 is done, step 2 is filmed and waits for the user's votes, nothing else is started. The evidence is in the progress log, "review of the rules and of earlier decisions" (2026-12-23).
 
 1. **Round neighbourhood in the app.** The disc `i² + j² ≤ r² + r` of the lab copy (`evo/notes/lab-shape.patch`) goes into `evo/`, with an exact amendment here, the CPU reference, the bit-for-bit checks and an address key. The square stays available, so old addresses replay. New base world: child 10 with the disc and `L` 160. **Done** (2026-12-24): "Phase 2h amendment, exact". The base world, at `n=256`, limits in cells of the disc:
    ```
    sp=R5,B25..42,S24..46,W-1;R3,B8..14,S6..14,W-1&mu32=279429&r=1..6&w=-1..-1&kin=3&L=160&D=0&P=225&bw=47&sw=0&K=32&shape=1&start=patches,0.5&seed=2304955781
    ```
    The tools that read `live/sweep4` start the same world as `4:10:shape=1:L=160`.
-2. **Film the new base** to 100 000 generations and put it beside child 10, sides hidden, for the user to choose.
+2. **Film the new base** to 100 000 generations and put it beside child 10, sides hidden, for the user to choose. **Filmed** (2026-12-25), on two seeds; the votes are open. Films side by side, sides hidden until both votes are in: https://claude.ai/artifact/My9RzMiMGXkpXquZpwV5jy (private to the user). Measures in the progress log.
 3. **Distance weights** (asked for by the user, 2026-12-23). A neighbour counts by how far away it is.
    - First a global test: one profile for the whole world, the same for all kinds, short runs on the round version. Three profiles: **flat** (as now), **near** (strongest close to the centre), **ring** (strongest in a ring). Same worlds and same seeds for all three, at least two seeds. Flat must give exactly the cells of step 1.
    - Judge by strips side by side, `lively()`, novelty and changed cells per step. A clear difference is one larger than the difference between seeds of the same profile, and visible in the pictures. If there is none, stop here.
@@ -444,6 +444,20 @@ Each phase or session appends what it did, what it measured and what it decided,
   - The base world to generation 3 000 beside its square twin (same meta-rules and seed, limits at the same shares), `evo/notes/phase2h-disc-square.jpg`, disc above, generations 1 000, 2 000 and 3 000. The disc has curved borders and no stripes along rows and columns; the square grows them from 2 000 on. But the disc shows a field of straight **diagonal** stripes at 2 000, gone by 3 000. One seed.
   - The disc is not equally round at every radius. Response to stripes (the most negative mean of cos(k·x) over the cells; the more negative, the more a direction is favoured), along the axes against the diagonals: square -0.234 / -0.008 at `r` 5; disc -0.116 / -0.223 at `r` 3, -0.129 / -0.166 at 5, but -0.167 / -0.142 at 4 and -0.147 / -0.136 at 6, and nearly even from 7 up. So small odd radii lean to the diagonals, far less than the square leans to the axes. Watch for it in the film of the base world.
   - `tools/evo-measure.mjs` binned kinds by shares of the square. On the disc it now uses the disc's `M(r)`, so `shift`, and with it the renewal factor of `lively()`, can differ from the scores of the lab disc runs (0.55, 0.62).
+- 2026-12-25, the new base filmed beside child 10 (step 2). Vote before reading the numbers. 256², 100 000 generations, the seed of child 10 and seed 1, both worlds on both. Made in a cloud session without a GPU: `tools/evo-fast.c` steps, `tools/evo-cpufilm.mjs` films.
+  - Is it the same world? The stepper agrees with the CPU reference on every cell in 16 worlds (both shapes, every meta-rule), and the page repeated one step every 5 000 generations of each film with the same cells, genomes and ages, 80 of 80. Child 10, redrawn from the sweep seeds (`sample(3, 18)`, then `breed 1 … 10`), has the logged numbers: score 0.715 at 40 000 (0.71), novelty 0.0375 at 100 000 (0.038).
+  - Measures. Score and novelty as before; the rest are means over the ten censuses of the second half, except direction (whole run; 0 none, 1 along rows and columns, -1 along the diagonals).
+
+    | world | score at 40 000 / 100 000 | novelty | alive | changed per two steps | kindsEff | different leaders | direction |
+    |---|---|---|---|---|---|---|---|
+    | base | 0.56 / 0.62 | 0.041 | 86% | 1.9% | 3.4 | 9 | 0.01 |
+    | base, seed 1 | 0.63 / 0.54 | 0.035 | 84% | 2.0% | 3.3 | 6 | 0.01 |
+    | child 10 | 0.72 / 0.42 | 0.038 | 79% | 8.2% | 2.7 | 9 | 0.15 |
+    | child 10, seed 1 | 0.31 / 0.52 | 0.062 | 68% | 6.1% | 2.9 | 8 | 0.11 |
+
+  - Reading: all four stay alive and keep changing hands to the end. What differs the same way on both seeds: the base changes a third to a quarter as many cells per step, is fuller, and has no preferred direction. Score and novelty overlap between the two worlds, so they do not choose. Child 10 on seed 1 has the highest novelty: its second half passes through many looks (straight stripes, worms, rings, mazes), and at 80 000 straight stripes cover almost the whole grid.
+  - The diagonal stripes of the disc (phase 2h) were a passing thing: of 200 frames of the two base films, 1 000 generations apart, only the one at generation 2 000 of the first leans to the diagonals (-0.20); no other is below -0.05.
+  - Picture (`evo/notes/base-vs-child10.jpg`): rows base, child 10, base seed 1, child 10 seed 1; generations 5 000, 20 000, 40 000, 60 000, 80 000, 100 000.
 
 ## Prior work
 
