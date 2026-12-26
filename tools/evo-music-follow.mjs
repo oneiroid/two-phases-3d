@@ -5,7 +5,7 @@
 //        mode off: no music, the world at 480 a second (another control). truth.json beside the WAV gives the beat times, if there is one.
 // Writes <out>.json (series) and <out>.log. The loudness it compares with is computed here from the samples, not taken from evo/music.js.
 import {writeFile} from 'node:fs/promises';import {readFileSync} from 'node:fs';import {dirname, join, basename} from 'node:path';
-import {openEvo} from './evo-music-lib.mjs';import {readWav} from './evo-music-synth.mjs';import {analyser, mapper} from '../evo/music.js';
+import {openEvo} from './evo-music-lib.mjs';import {readWav} from './evo-music-synth.mjs';import {analyser, mapper, due} from '../evo/music.js';
 const FPS = 60, OWN = {seed: 2304955781, mu32: 279429, kin: 3, L: 160, D: 0, P: 225, bw: 47, sw: 0, K: 32, shape: 1, prof: 2};
 // the frames a live page would make of this sound: [ms, generations, settings] each
 export function score({x, rate}, mode, own = OWN, rest = 60) {
@@ -13,7 +13,7 @@ export function score({x, rate}, mode, own = OWN, rest = 60) {
   for (let f = 1; f / FPS * rate <= x.length; f++) {
     const end = Math.round(f / FPS * rate);for (let i = 0; i < 2048; i++) buf[i] = x[end - 2048 + i] || 0;
     const a = feed(buf, 1 / FPS), m = map(a, own, rest, mode, 1 / FPS);
-    owed = Math.min(owed + m.rate / FPS, 32);const n = Math.floor(owed);owed -= n;out.push({ms: 1000 / FPS, n, set: {...m.set}, f: {...a}, rate: m.rate});
+    owed = Math.min(owed + m.rate / FPS, 32);const n = due(owed);owed -= n;out.push({ms: 1000 / FPS, n, set: {...m.set}, f: {...a}, rate: m.rate});
   }
   return out;
 }

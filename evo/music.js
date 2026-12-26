@@ -4,8 +4,7 @@
 //   prof near instead of ring, for a tenth of a second   the stripes break into foam within a frame and knit together again in about 100 generations
 //   P down                                               motion falls by three quarters in 50 ms, stripes come out clean
 //   L, K                                                 L at once, K weakly; both are safe to hold
-//   mu32                                                 slow, and what it brings stays: eight times the world's own filled the grid with
-//                                                        speckle in 100 s of loud music, for good (tools/evo-music-alive.mjs): never touched
+//   mu32                                                 nothing to see for half a second, and what it brings stays: never touched
 //   kin                                                  the world does not come back within the 0.65 s watched: never touched
 // An answer takes generations, not milliseconds, so a beat also brings a burst of them.
 // The analysis and the mapping are plain functions of the samples and the time, so tools/evo-music-*.mjs run the same code in Node.
@@ -109,6 +108,9 @@ export function analyser(rateHz) {
 // All of them: loudness sets the pace and P, a whole section's loudness sets life and takeover.
 export const MOVES = [['beats', 'beats break the pattern'], ['tone', 'bright or dark picks the pattern'], ['gentle', 'pace only']];
 const FAST = 480, REST = 60;
+// Generations to make this frame out of what is owed: always an even number. Parts of a world can flip every generation; with an odd
+// number a frame, the screen would show that as flicker, up to 30 flashes a second in large patches.
+export const due = (owed, cap = 32) => 2 * Math.floor(Math.min(owed, Math.max(2, cap)) / 2);
 const step8 = v => 8 * Math.round(v / 8);
 export function mapper() {
   let burst = 0, held = 0, broken = 0, since = 9, tone = 2, strong = 0;
@@ -122,8 +124,8 @@ export function mapper() {
       const main = f.beat > .6 * strong;
       if (main) held = .06;
       burst = Math.max(burst, main ? 1 : .6 * f.beat / strong);
-      // the breaking is kept under three a second whatever the music does, because it changes the whole picture
-      if (mode === 'beats' && since > .34 && main) {broken = .075 + .05 * f.beat;since = 0}
+      // at most once in 0.46 s whatever the music does: it changes the light of the whole picture, and three flashes a second are the limit
+      if (mode === 'beats' && since > .46 && main) {broken = .075 + .05 * f.beat;since = 0}
     }
     const on = f.on, lo = Math.min(rate, REST), hi = Math.max(rate, FAST), pace = clamp(.15 * f.section + .95 * f.loud - .05);
     const lively = lo * (hi / lo) ** (mode === 'gentle' ? pace : Math.max(pace * .6, burst));
@@ -195,8 +197,8 @@ function page() {
     sync();
     node.getFloatTimeDomainData(buf);
     const dt = ms / 1000, w = world.now(), f = feed(buf, dt), m = map(f, evo.meta(), w.rate, $('mus-moves').value, dt);
-    owed = Math.min(owed + dt * m.rate, w.cap);
-    const n = Math.floor(owed);owed -= n;
+    owed = Math.min(owed + dt * m.rate, Math.max(2, w.cap));
+    const n = due(owed, w.cap);owed -= n;
     world.play(n, m.set);rec.add(ms, n, m.set);
     last = {f: {...f}, rate: m.rate, set: m.set, n, ms};
     meters(f, m);
@@ -248,8 +250,9 @@ function page() {
     begin(k, title);
   }
   async function tab() {
-    let s;
-    try {s = await navigator.mediaDevices.getDisplayMedia({video: true, audio: {...RAW, suppressLocalAudioPlayback: false}, systemAudio: 'include', selfBrowserSurface: 'exclude'})}
+    let s;const c = window.CaptureController && new CaptureController();
+    c?.setFocusBehavior?.('no-focus-change');      // Chrome would bring the shared tab to the front, and a page behind another draws once a second
+    try {s = await navigator.mediaDevices.getDisplayMedia({...c && {controller: c}, video: true, audio: {...RAW, suppressLocalAudioPlayback: false}, systemAudio: 'include', selfBrowserSurface: 'exclude'})}
     catch (e) {return say(e.name === 'NotAllowedError' ? 'Nothing shared' : `No sound from there: ${e.message}. Share a tab instead of a window or the screen`)}
     if (!s.getAudioTracks().length) {s.getTracks().forEach(t => t.stop());return say('Shared without sound: pick a tab and switch on “Also share tab audio”')}
     stop();await listen();

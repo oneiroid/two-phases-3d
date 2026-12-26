@@ -529,7 +529,8 @@ Each phase or session appends what it did, what it measured and what it decided,
     | `kin` 0 / 10 | +0.058 / +0.050 | -0.030 / -0.039 | -0.044 / -0.010, and 16% / 10% fewer cells alive to the end |
 
     By eye `prof` near is the strongest: the stripes break into foam within a frame and are stripes again about 100 generations after. `D` was left out because air led to the strobe in 2d. `kin` is never touched.
-  - Mapping. Loudness: generations per second (60 to 480) and `P` (45% to 100% of the world's own). A strong beat: `prof` near for about 0.1 s, at most once in 0.34 s, with the full 480 a second, since the answer takes generations and not time. Loudness of the section against the last minute: `L` x 1.3 to 0.55, `K` 16 to 96, μ x 1 to 8 (never above 0.2%). In silence the world's own settings. Two other ways to move: 'tone' (brightness of the sound picks the weights) and 'gentle' (pace only; the default when the system asks for reduced motion).
+  - Mapping. Loudness: generations per second (60 to 480) and `P` (45% to 100% of the world's own). A strong beat: `prof` near for about 0.1 s, at most once in 0.46 s, with the full 480 a second, since the answer takes generations and not time. Loudness of the section against the last minute: `L` x 1.3 to 0.55, `K` 16 to 96. In silence the world's own settings. Two other ways to move: 'tone' (brightness of the sound picks the weights) and 'gentle' (pace only; the default when the system asks for reduced motion).
+  - μ was in the first mapping, up to eight times the world's own, and is out: it shows nothing at once and what it brings stays. In that version 100 s of the loudest music filled the grid to 95%, for good. That alone does not convict μ: the same world with only its pace moving also filled, to 93%, on the same seed.
   - Beats on sound made here, 60 frames a second: all of 42 irregular clicks, 40 kicks, 38 kicks among hats, 100 kicks of a song and of the same song 30 dB down; 12 to 17 ms late (median), 23 ms at worst. Without drums 32 of 40 overlapping plucked notes; steady noise gives 3 false beats in 19 s. On the page in real time at 1920x1080: 60 frames a second, 31 of 31 beats, 23 ms late (median), 50 ms (worst); the screen adds a frame or two.
   - Does it follow? The drawn picture against the sound (50 s of the song; loudness computed apart from the page's analysis, beats known), and against 400 random shifts of it:
 
@@ -540,8 +541,17 @@ Each phase or session appends what it did, what it measured and what it decided,
     | grain changes at a beat by | 0.070 | -0.001 ± 0.019 (0.058) | 0 of 400 |
 
     Controls that must fail do: the world hearing the track turned by 17 s gives -0.069, -0.002 and -0.013 (187 to 300 of 400 shifts as high), no music at 480 a second 0.026, -0.003 and -0.003. Without removing the drift, loudness proves little: no music at all reached 0.469. 'tone' (30 s): 0.537 and 0.021, 0 of 400; its grain does not answer beats, as intended.
-  - Flashes: the light of the whole picture makes at most half a flash a second (a pair of changes of 0.1 in luminance), with music and without. Patches of 16 cells flicker faster than 3 a second nearly everywhere in this world at 480 a second even without music (worst 14 a second; with music 11.5). That is the world's own boiling, not the beat.
-  - Sound inputs on this computer (Chrome 158, PipeWire 1.0.5, tried in a private sound server so as not to touch the user's): Chrome does not list monitors of outputs. `pw-loopback` with an `Audio/Source` side makes the input "Evo music"; it hears VLC, follows a change of the default output, leaves the default microphone alone, and is gone after Ctrl+C. Sharing a tab gives its sound; sharing the screen fails ("Could not start audio source").
+  - Flashes in the worst second, counted as WCAG 2.3.1 does (its limit is 3; base world, 480 a second, a full beat every time the pattern may break):
+
+    | | whole picture | sixteenths | patches of 32 cells |
+    |---|---|---|---|
+    | the world alone, no music | 0.5 | 3 | 10 |
+    | odd numbers of generations a frame | 12 | 12.5 | 30 |
+    | even numbers, a break at most every 0.34 s | 3.5 | | |
+    | even numbers, at most every 0.46 s (kept), three seeds | 2 to 2.5 | 4 to 5 | 8.5 to 15 |
+
+    Parts of a world flip every generation, so an odd number a frame shows as flicker: a frame now always makes an even number. The whole picture stays under the limit; sixteenths do not under the hardest beat, and small patches do not even without music. 'gentle' breaks nothing. This is a count on one world, not a safety certificate.
+  - Sound inputs on this computer (Chrome 158, PipeWire 1.0.5, tried in a private sound server so as not to touch the user's): Chrome does not list monitors of outputs. `pw-loopback` with an `Audio/Source` side makes the input "Evo music"; it hears VLC, follows a change of the default output, leaves the default microphone alone, and is gone after Ctrl+C. Sharing a tab gives its sound; sharing the screen fails ("Could not start audio source"). Chrome brings a shared tab to the front, which starved Evo (5 of 19 beats, 15 frames a second); with `CaptureController.setFocusBehavior('no-focus-change')` it is 19 of 19, 60 ms late through a tab and 40 ms through "Evo music" (Chrome on the GPU, 42 frames a second).
 ALIVE
 
 ## Prior work

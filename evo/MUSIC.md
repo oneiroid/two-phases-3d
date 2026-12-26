@@ -15,7 +15,7 @@ http://127.0.0.1:8092/evo/index.html?n=256#sp=R5,B25..42,S24..46,W-1;R3,B8..14,S
 The panel **music** is at the bottom left.
 
 - **A file:** press **file**, or drop an audio file on the page.
-- **YouTube:** play the video in another Chrome tab. Press **tab**, choose that tab, switch on "Also share tab audio". A window or the whole screen has no sound on Linux.
+- **YouTube:** play the video in another Chrome tab. Press **tab**, choose that tab, switch on "Also share tab audio". Evo stays in front; keep it so, because a page behind another tab draws about once a second (a video in a tab behind plays on). A window or the whole screen has no sound on Linux.
 - **VLC and everything else:** run `tools/evo-music-input.sh` in a terminal and leave it running. Press **input**; the page picks "Evo music" by itself. Ctrl+C in the terminal removes the input again.
 - **F** is full screen; the panels hide while the pointer rests.
 
