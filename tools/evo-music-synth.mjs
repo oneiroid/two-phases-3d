@@ -1,5 +1,5 @@
 // Writes sound with a known answer for testing evo/music.js: node tools/evo-music-synth.mjs <dir>
-// clicks (irregular), four (a kick four to the floor), hats (a kick on every second hat; the kicks are the beats), sweep (30 to 300 Hz, no beats), hiss (steady noise, no beats),
+// clicks (irregular), four (a kick four to the floor), hats (a kick on every second hat; the kicks are the beats), sweep (30 to 300 Hz, no beats), plucks (overlapping notes, no drums), hiss (steady noise, no beats),
 // silence, song (72 s, made here: intro, groove, break, full, stop, full, end) and song-quiet (30 dB down), as 48 kHz stereo WAV; truth.json has the times.
 import {writeFile, mkdir} from 'node:fs/promises';import {readFileSync} from 'node:fs';import {join} from 'node:path';
 export const RATE = 48000;
@@ -51,6 +51,7 @@ if (process.argv[1]?.endsWith('evo-music-synth.mjs')) {
   T = track(20);truth.hats = [];let i = 0;for (t = .5; t < 19.5; t += .25) {hat(T, t, .25);if (i++ % 2) continue;truth.hats.push(t);kick(T, t)}await wav(join(dir, 'hats.wav'), T);
   T = track(20);let ph = 0;truth.sweep = [.5];add(T, .5, 19, u => {ph += 30 * 10 ** (u / 19) / RATE;return .5 * Math.sin(2 * Math.PI * ph) * Math.min(1, u / .02, (19 - u) / .1)});await wav(join(dir, 'sweep.wav'), T);
   T = track(20);truth.hiss = [.5];add(T, .5, 19, u => .1 * noise() * Math.min(1, (19 - u) / .1));await wav(join(dir, 'hiss.wav'), T);
+  T = track(24);truth.plucks = [];for (t = .5, i = 0; t < 22; t += .28 + .5 * rnd(), i++) {truth.plucks.push(t);note(T, t, 1.2, [57, 64, 60, 69, 62, 67, 72][i * 3 % 7], .22, 2600, .008)}await wav(join(dir, 'plucks.wav'), T);
   T = track(20);truth.silence = [];await wav(join(dir, 'silence.wav'), T);
   const s = song();truth.song = s.beats;truth['song-quiet'] = s.beats;truth.parts = s.parts;await wav(join(dir, 'song.wav'), s.T, .8);await wav(join(dir, 'song-quiet.wav'), s.T, .8 * 10 ** -1.5);
   await writeFile(join(dir, 'truth.json'), JSON.stringify(truth));console.log(Object.entries(truth).map(([k, v]) => `${k} ${v.length}`).join(', '));

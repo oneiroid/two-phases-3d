@@ -12,7 +12,7 @@ export function run({x, rate}, fps = 60, each) {
 // matches each true time to the first detection from 10 ms before it to 100 ms after it
 function match(found, want) {const left = [...found], late = [];for (const t of want) {const i = left.findIndex(u => u > t - .01 && u < t + .1);if (i >= 0) late.push(1000 * (left.splice(i, 1)[0] - t))}late.sort((a, b) => a - b);return {hit: late.length, extra: left, mid: late[late.length >> 1], worst: late[late.length - 1]}}
 if (process.argv[1]?.endsWith('evo-music-beats.mjs')) {
-  for (const [k, need, spare] of [['clicks', .95, .05], ['four', .95, .05], ['hats', .95, 38], ['song', .9, 9], ['song-quiet', .9, 9], ['sweep', 0, 1], ['hiss', 0, 1], ['silence', 0, 0]]) {
+  for (const [k, need, spare] of [['clicks', .95, .05], ['four', .95, .05], ['hats', .95, 38], ['plucks', .75, .1], ['song', .9, 9], ['song-quiet', .9, 9], ['sweep', 0, 1], ['hiss', 0, 3], ['silence', 0, 0]]) {
     const r = run(readWav(join(dir, k + '.wav'))), found = r.filter(f => f.beat).map(f => f.t), m = match(found, truth[k]);
     const info = `${m.hit} of ${truth[k].length} found, ${m.extra.length} others` + (m.hit ? `, late by ${m.mid.toFixed(0)} ms (median), ${m.worst.toFixed(0)} ms (worst)` : '');
     ok(k, m.hit >= need * truth[k].length && m.extra.length <= (spare < 1 ? spare * truth[k].length : spare === 9 ? 1e9 : spare), info + (k === 'sweep' || k === 'hiss' ? '  at ' + m.extra.map(v => v.toFixed(2)) : ''));

@@ -52,7 +52,26 @@ export function flashes(tiles) {
     return most / 2;
   });
 }
-if (process.argv[1]?.endsWith('evo-music-follow.mjs')) {
+export function compare(S, truth, a, say) {
+  // the real track against 400 shifts of it, at least 2 s away
+  let seed = 7;const rnd = () => (seed = Math.imul(seed, 48271) % 2147483647, (seed & 0x7fffffff) / 0x7fffffff), len = S.move.length, turnBy = (x, k) => x.map((_, i) => x[(i + k) % len]);
+  const table = (name, real, shifted) => {shifted.sort((x, y) => x - y);const m = mean(shifted), sd = Math.sqrt(mean(shifted.map(v => (v - m) ** 2)));say(`  ${name.padEnd(34)} real ${real.toFixed(3).padStart(7)}   shifted ${m.toFixed(3).padStart(7)} ± ${sd.toFixed(3)}, highest ${shifted[shifted.length - 1].toFixed(3)}   ${shifted.filter(v => v >= real).length} of ${shifted.length} as high`)};
+  const shifts = Array.from({length: 400}, () => Math.round(2 * FPS + rnd() * (len - 4 * FPS)));
+  table('motion with loudness (correlation)', corr(S.move, S.loud), shifts.map(k => corr(S.move, turnBy(S.loud, k))));
+  // the world drifts by itself over seconds, and two slow curves agree by chance; so again with everything slower than 2 s taken out
+  const quick = v => v.map((x, i) => x - mean(v.slice(Math.max(0, i - 60), i + 61))), m2 = quick(S.move), l2 = quick(S.loud);
+  table('the same without slow drift', corr(m2, l2), shifts.map(k => corr(m2, turnBy(l2, k))));
+  if (truth.length) for (const [k, t] of [['move', 'motion rises at a beat by'], ['grain', 'grain changes at a beat by'], ['light', 'light changes at a beat by']]) {
+    const s = shifts.map(q => {const m = truth.map(b => a + ((b - a) + q / FPS) % (len / FPS));return lift(S[k], m, a)});
+    table(t, lift(S[k], truth, a), s);
+  }
+  const fl = flashes(S.tiles), more = fl.filter(v => v > 3).length;
+  say(`  light ${Math.min(...S.light).toFixed(3)} to ${Math.max(...S.light).toFixed(3)}; whole picture ${flashes(S.light.map(v => [v]))[0]} flashes in the worst second; tiles of 16 cells: worst ${Math.max(...fl)}, ${more} of ${fl.length} over 3`);
+}
+if (process.argv[2] === 'again') {                      // again <out.json> <sound.wav> <from s> [to s]: the comparison from a saved run
+  const S = JSON.parse(readFileSync(process.argv[3], 'utf8')), a = +process.argv[5], truth = JSON.parse(readFileSync(join(dirname(process.argv[4]), 'truth.json'), 'utf8'))[basename(process.argv[4], '.wav')];
+  console.log(process.argv[3]);compare(S, truth.filter(t => t > a && t < a + S.move.length / FPS), a, console.log);
+} else if (process.argv[1]?.endsWith('evo-music-follow.mjs')) {
   const [wavPath, out, mode = 'beats', a = 0, b = 1e9, turn = 0, warm = 3000] = process.argv.slice(2), t0 = Date.now(), log = [];
   const say = t => {log.push(t);console.log(t)};
   const sound = readWav(wavPath), n = Math.min(Math.floor(sound.x.length / sound.rate * FPS), Math.round(b * FPS)), first = Math.round(a * FPS);
@@ -69,16 +88,6 @@ if (process.argv[1]?.endsWith('evo-music-follow.mjs')) {
   const gens = frames.reduce((s, f) => s + f.n, 0), loud = loudness(sound, n).slice(first);
   say(`${basename(wavPath)} ${mode}${+turn ? ' turned by ' + turn + ' s' : ''}: ${frames.length} frames, ${gens} generations, ${((Date.now() - t0) / 1000).toFixed(0)} s`);
   await writeFile(out + '.json', JSON.stringify({wav: basename(wavPath), mode, frames: frames.map(f => ({n: f.n, set: f.set, rate: Math.round(f.rate), loud: f.f.loud, beat: f.f.beat, on: f.f.on, section: f.f.section})), loud, ...S}));
-  // the real track against 400 shifts of it, at least 2 s away
-  let seed = 7;const rnd = () => (seed = Math.imul(seed, 48271) % 2147483647, (seed & 0x7fffffff) / 0x7fffffff), len = frames.length, turnBy = (x, k) => x.map((_, i) => x[(i + k) % len]);
-  const table = (name, real, shifted) => {shifted.sort((x, y) => x - y);const m = mean(shifted), sd = Math.sqrt(mean(shifted.map(v => (v - m) ** 2)));say(`  ${name.padEnd(34)} real ${real.toFixed(3).padStart(7)}   shifted ${m.toFixed(3).padStart(7)} ± ${sd.toFixed(3)}, highest ${shifted[shifted.length - 1].toFixed(3)}   ${shifted.filter(v => v >= real).length} of ${shifted.length} as high`)};
-  const shifts = Array.from({length: 400}, () => Math.round(2 * FPS + rnd() * (len - 4 * FPS)));
-  table('motion with loudness (correlation)', corr(S.move, loud), shifts.map(k => corr(S.move, turnBy(loud, k))));
-  if (truth.length) for (const [k, t] of [['move', 'motion rises at a beat by'], ['grain', 'grain changes at a beat by'], ['light', 'light changes at a beat by']]) {
-    const s = shifts.map(q => {const m = truth.map(b => a * 1 + ((b - a) + q / FPS) % (len / FPS));return lift(S[k], m, +a)});
-    table(t, lift(S[k], truth, +a), s);
-  }
-  const fl = flashes(S.tiles), more = fl.filter(v => v > 3).length;
-  say(`  light ${Math.min(...S.light).toFixed(3)} to ${Math.max(...S.light).toFixed(3)}; whole picture ${flashes(S.light.map(v => [v]))[0]} flashes in the worst second; tiles of 16 cells: worst ${Math.max(...fl)}, ${more} of ${fl.length} over 3`);
+  compare({...S, loud}, truth, +a, say);
   await writeFile(out + '.log', log.join('\n') + '\n');
 }

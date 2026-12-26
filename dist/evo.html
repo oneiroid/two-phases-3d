@@ -1159,8 +1159,8 @@ export function analyser(rateHz) {
     for (let b = 0; b < BANDS; b++) lev[b] = Math.log(1 + 300 * lev[b] / top);
     let rise = 0;for (let b = 0; b < BANDS; b++) rise += Math.max(0, lev[b] - Math.max(was[b], was2[b]));
     rise /= BANDS;
-    const over = rise - usual - 3 * spread;
-    if (over > .12 && since > .11) {now.beat = clamp(over / .8, .15);since = 0}
+    const over = rise - usual - 4 * spread;
+    if (over > .05 && since > .11) {now.beat = clamp(over / .8, .15);since = 0}
     // what is usual is learnt from capped rises, or the beats of a sparse track would lift their own threshold
     const k = ease(dt, Math.min(1.2, .1 + sounding)), r = Math.min(rise, usual + 2 * spread + .04);spread += (Math.abs(r - usual) - spread) * k;usual += (r - usual) * k;
     was2 = was;was = lev;
@@ -1175,19 +1175,22 @@ export const MOVES = [['beats', 'beats break the pattern'], ['tone', 'bright or 
 const FAST = 480, REST = 60;
 const step8 = v => 8 * Math.round(v / 8);
 export function mapper() {
-  let burst = 0, broken = 0, since = 9, tone = 2, strong = 0;
+  let burst = 0, held = 0, broken = 0, since = 9, tone = 2, strong = 0;
   // f: what the analyser returned; own: the world's own meta-rules; rate: its own generations a second. Gives {rate, set}.
   return (f, own, rate, mode, dt) => {
-    since += dt;burst *= Math.exp(-dt / .16);broken -= dt;
+    since += dt;held -= dt;if (held <= 0) burst *= Math.exp(-dt / .12);broken -= dt;
     strong *= Math.exp(-dt / 5);
     if (f.beat) {
       strong = Math.max(strong, f.beat);
-      burst = Math.max(burst, .5 + .5 * f.beat);
+      // a strong beat gets the full pace for a moment, the small ones between (hats, notes) a nudge
+      const main = f.beat > .6 * strong;
+      if (main) held = .06;
+      burst = Math.max(burst, main ? 1 : .6 * f.beat / strong);
       // the breaking is kept under three a second whatever the music does, because it changes the whole picture
-      if (mode === 'beats' && since > .34 && f.beat > .6 * strong) {broken = .075 + .05 * f.beat;since = 0}
+      if (mode === 'beats' && since > .34 && main) {broken = .075 + .05 * f.beat;since = 0}
     }
     const on = f.on, lo = Math.min(rate, REST), hi = Math.max(rate, FAST), pace = clamp(.15 * f.section + .95 * f.loud - .05);
-    const lively = lo * (hi / lo) ** (mode === 'gentle' ? pace : Math.max(pace * .85, burst));
+    const lively = lo * (hi / lo) ** (mode === 'gentle' ? pace : Math.max(pace * .6, burst));
     const out = {rate: rate * (lively / rate) ** on, set: {}}, set = out.set;
     if (on < .02) return out;
     const mix = (a, b, t) => a + (b - a) * t, s = clamp(1.6 * (f.section - .5) + .5);
