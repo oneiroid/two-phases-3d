@@ -6,9 +6,9 @@ const file = process.argv[2] || 'evo/index.html', dir = await mkdtemp(join(tmpdi
 const hash = '#sp=R2,B6..9,S5..11,W-1;R1,B3..3,S2..3,W-1&mu32=279429&r=1..3&w=-1..-1&kin=3&L=60&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=2&start=patches,0.5&seed=7';
 let fails = 0;const ok = (n, c, i = '') => {if (!c) fails++;console.log((c ? 'pass  ' : 'FAIL  ') + n + (i !== '' ? '  ' + i : ''))};
 // a kick twice a second, made here
-const rate = 48000, s = 6, wav = Buffer.alloc(44 + s * rate * 2);wav.write('RIFF');wav.writeUInt32LE(36 + s * rate * 2, 4);wav.write('WAVEfmt ', 8);wav.writeUInt32LE(16, 16);wav.writeUInt16LE(1, 20);wav.writeUInt16LE(1, 22);wav.writeUInt32LE(rate, 24);wav.writeUInt32LE(rate * 2, 28);wav.writeUInt16LE(2, 32);wav.writeUInt16LE(16, 34);wav.write('data', 36);wav.writeUInt32LE(s * rate * 2, 40);
+const rate = 48000, s = 12, wav = Buffer.alloc(44 + s * rate * 2);wav.write('RIFF');wav.writeUInt32LE(36 + s * rate * 2, 4);wav.write('WAVEfmt ', 8);wav.writeUInt32LE(16, 16);wav.writeUInt16LE(1, 20);wav.writeUInt16LE(1, 22);wav.writeUInt32LE(rate, 24);wav.writeUInt32LE(rate * 2, 28);wav.writeUInt16LE(2, 32);wav.writeUInt16LE(16, 34);wav.write('data', 36);wav.writeUInt32LE(s * rate * 2, 40);
 for (let i = 0; i < s * rate; i++) {const u = i % (rate / 2) / rate;wav.writeInt16LE(Math.round(24000 * Math.sin(2 * Math.PI * (55 * u + 3 * (1 - Math.exp(-u / .03)))) * Math.exp(-u / .12)), 44 + 2 * i)}
-const track = join(dir, 'kick.wav');await writeFile(track, wav);       // six seconds, then silence
+const track = join(dir, 'kick.wav');await writeFile(track, wav);       // twelve seconds, then silence
 const {page, close, url, helper} = await openEvo({n: 64, file, hash, w: 1100, h: 820, helper: ['--play', track]});
 const E = (f, a) => page.evaluate(f, a), text = s => page.$eval(s, e => e.textContent), until = (f, a, ms = 9000) => page.waitForFunction(f, a, {timeout: ms}).then(() => true, () => false);
 const own = () => E(() => JSON.stringify([window.__evo.meta(), location.hash, document.getElementById('wname').textContent]));
@@ -36,10 +36,10 @@ ok('the panel opens and names the output; the button is on', await until(() => d
 ok('a young world is grown first, at the full pace', await until(() => window.__music.last().growing && window.__music.last().n > 8 && !window.__music.last().touch), await text('#mus-now'));
 await E(() => window.__music.young(0));
 ok('a beat sows a bloom, and the pattern elsewhere stays the world\'s own', await until(() => window.__music.last().touch?.drops.some(d => d.sow?.genome?.length === 4) && window.__music.last().set.prof === undefined && window.__music.last().set.L === undefined), await text('#mus-now'));
-const slide = v => page.$eval('#mus-bloom', (e, v) => {e.value = v;e.dispatchEvent(new Event('input', {bubbles: true}))}, v), blooms = () => E(async () => {const n = new Set(), t = performance.now();while (performance.now() - t < 1500) {for (const d of window.__music.last().touch?.drops || []) if (d.sow) n.add(d.born + ',' + d.x);await new Promise(r => setTimeout(r, 8))}return n.size});
+const slide = v => page.$eval('#mus-bloom', (e, v) => {e.value = v;e.dispatchEvent(new Event('input', {bubbles: true}))}, v), blooms = () => E(async () => {const n = new Set(), t = performance.now();while (performance.now() - t < 1100) {for (const d of window.__music.last().touch?.drops || []) if (d.sow) n.add(d.born + ',' + d.x);await new Promise(r => setTimeout(r, 8))}return n.size});
 ok('the bloom slider starts in the middle', (await page.$eval('#mus-bloom', e => e.value)) === '50' && !(await page.isDisabled('#mus-bloom')));
 await slide(0);await page.waitForTimeout(100);const none = await blooms();await slide(100);const many = await blooms();
-ok('at 0 no blooms, at the top there are, at once', none === 0 && many > 0, `${none} and ${many} in 1.5 s`);
+ok('at 0 no blooms, at the top there are, at once', none === 0 && many > 0, `${none} and ${many} in 1.1 s`);
 await slide(80);
 await page.selectOption('#mus-moves', 'beats');
 ok('other ways to move have no use for it', await page.isDisabled('#mus-bloom'));
