@@ -56,7 +56,7 @@ Headless batch runs scored on those five. Random sampling first, to see where an
 
 ## Next steps
 
-In this order; step 1 is done, step 2 is filmed, nothing else is started. The evidence is in the progress log, "review of the rules and of earlier decisions" (2026-12-23).
+In this order; step 1 is done, step 2 is filmed, the global test of step 3 is done. The evidence is in the progress log, "review of the rules and of earlier decisions" (2026-12-23).
 
 1. **Round neighbourhood in the app.** The disc `i² + j² ≤ r² + r` of the lab copy (`evo/notes/lab-shape.patch`) goes into `evo/`, with an exact amendment here, the CPU reference, the bit-for-bit checks and an address key. The square stays available, so old addresses replay. New base world: child 10 with the disc and `L` 160. **Done** (2026-12-24): "Phase 2h amendment, exact". The base world, at `n=256`, limits in cells of the disc:
    ```
@@ -64,7 +64,7 @@ In this order; step 1 is done, step 2 is filmed, nothing else is started. The ev
    ```
    The tools that read `live/sweep4` start the same world as `4:10:shape=1:L=160`.
 2. **Film the new base** to 100 000 generations and put it beside child 10, sides hidden, for the user to choose. **Filmed** (2026-12-25), on two seeds. The blind vote is dropped: the straight stripes of the square give the sides away at a glance, so it could not be blind. Films side by side: https://claude.ai/artifact/My9RzMiMGXkpXquZpwV5jy (private to the user). Not chosen by the user in so many words; step 3 runs on the round version either way. Measures in the progress log.
-3. **Distance weights** (asked for by the user, 2026-12-23). A neighbour counts by how far away it is.
+3. **Distance weights** (asked for by the user, 2026-12-23). A neighbour counts by how far away it is. **Global test done** (2026-12-26, "Phase 2i amendment, exact" and the progress log): the weights change the pattern in the same direction in every matched pair, mostly through ring. The gene is experiment C below.
    - First a global test: one profile for the whole world, the same for all kinds, short runs on the round version. Three profiles: **flat** (as now), **near** (strongest close to the centre), **ring** (strongest in a ring). Same worlds and same seeds for all three, at least two seeds. Flat must give exactly the cells of step 1.
    - Judge by strips side by side, `lively()`, novelty and changed cells per step. A clear difference is one larger than the difference between seeds of the same profile, and visible in the pictures. If there is none, stop here.
    - If there is one, make it a gene: one small integer with 3 to 5 settings, from "near" to "ring", with flat among them. It mutates one notch at a time and counts in the kin distance like the other genes.
@@ -73,6 +73,28 @@ In this order; step 1 is done, step 2 is filmed, nothing else is started. The ev
    - To settle in the exact text: integer weights, so both implementations still agree bit for bit; limits above 511 do not fit the present 9 bits, which a fixed share unit would avoid; a seventh gene changes the mutation draw (`h mod 6`), so with the gene off the old draw must stay. A mutation of `r` has the same problem today: it keeps the limits as cell counts, so their shares jump. Decide there whether shares apply to `r` as well.
 4. **Things never varied:** the two founding species, the grid size (512² against 256²), and air that looks in all directions instead of along rows and columns.
 5. **World 2:45 without takeover:** a film, for its rimmed islands.
+
+## Three experiments, 2026-12-26
+
+Asked for by the user, each in its own session and on its own branch. All three start from the ring version of the base world, which the user could not stop watching (at full speed, 480 generations a second):
+
+```
+/evo/index.html?n=256#sp=R5,B25..42,S24..46,W-1;R3,B8..14,S6..14,W-1&mu32=279429&r=1..6&w=-1..-1&kin=3&L=160&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=2&start=patches,0.5&seed=2304955781
+```
+
+**A. Rules as chances.** The user's idea, in their words "make all the rules work on probabilities instead of binary", perhaps "somehow part of the gene", left to us to formulate. Now a window is a cliff: a count just inside means birth for certain, one cell further means never. Formulation: the window's edges become slopes. The chance is 1 well inside, 0 well outside and 1/2 at the edge, and a softness says how wide the slope is; softness 0 is the rule of today, bit for bit.
+   - First global, a meta-rule: short runs with softness on birth only, on survival only, and on both. They differ in kind: a birth is asked once, survival is asked every generation, so a survival chance of 99% is a mean life of 100 generations, the same random pepper that the short lifespan made.
+   - Then, if it makes a clear difference, heritable: strict kinds with sharp edges against easy-going ones with wide slopes, in one world.
+   - Other readings, kept for later: a parent picked in proportion to how well its rule fits the place (now every candidate is as likely, then passes or fails); a child that takes each gene from one of two parents.
+
+**B. Music.** The world answers to what is playing: a file, a browser tab (YouTube) or the computer's sound (VLC). Demoscene in spirit: it should be a show.
+   - The music changes the rules, not only the picture, and only settings that can move without a restart. Fast features (beats, bass, brightness of the sound) drive what the world forgets at once, such as the generations per second, `P` and `prof`; slow ones (loudness over a section) may drive evolution (`L`, `K`, μ) within bounds that never kill or freeze the world.
+   - It must be the music that one sees: the change in the world should follow the real track clearly better than the same track shifted in time.
+   - A run can be recorded (setting changes per generation) and played again.
+
+**C. The weights as a gene.** Step 3 of "Next steps", second half: near, half-near, flat, half-ring, ring, starting in equal parts; watch whether one takes over.
+
+Agreed beforehand, because A and C both add a gene: in the genome texel the weights gene sits in bits 9 to 11 of `Z` and the softness gene in bits 9 to 11 of `W` (`s0` and `s1` keep the low 9 bits). The mutation draw is `h mod n` over the genes `r, b0, b1, s0, s1, w`, then weights, then softness, only those switched on being in the list; with both off it is `h mod 6` as before.
 
 ## Phase 3 census
 
@@ -111,7 +133,7 @@ Each gate is stored too, so a run that fails one way shows which. The thresholds
 5. Structure, diversity and turnover are unchanged.
 6. `tools/evo-sweep.mjs --rescore <out>` recomputes gates and score from the stored series, without stepping. Sweep 1 stored `change` but not `change2`, so its rescore keeps the old change gate and says so.
 
-The page gets a **two-step view**: a toggle, also in the address, that draws only even generations and steps in pairs. A local strobe then shows as its two-step world instead of flashing.
+(The page's two-step view was removed on 2026-12-26: flashing is gone from the good worlds. The film tools keep its flat colours, `__evo.flat(true)`.) The page got a **two-step view**: a toggle, also in the address, that draws only even generations and steps in pairs. A local strobe then shows as its two-step world instead of flashing.
 
 ## Phase 2 rule, exact
 
@@ -268,6 +290,32 @@ Outside the rule, the display colour takes the limits as shares of the same `M(r
 **The panel** is the one place that converts, because there a person switches the shape of a world they are looking at. Switching the shape turns each limit `v` of each species into `round(v · M_new(r) / M_old(r))`, then clamps and fits as usual, writes the new numbers into the fields and the address, and restarts from the seed. The windows then keep their shares of the neighbourhood, so a species keeps the densities it lives at. Switching back at once restores the earlier numbers exactly instead of rounding twice; after any change to the species it converts again. The presets are rules for the square, so a preset added to a disc world is converted the same way.
 
 **Default pair on the disc** (the same shares): `R5,B25..36,S24..46,W0` and `R3,B8..13,S6..14,W0`. The tools that start worlds from the default pair use these for `shape = 1` (`tools/evo-founders.mjs`).
+
+## Phase 2i amendment, exact
+
+Everything in phases 2 to 2h holds, except that a neighbour may count by how far away it is.
+
+**Meta-rule** `prof`, 0 (flat, default), 1 (near) or 2 (ring), one for the whole world. It joins the others in `setMeta`, `state().meta` and the address (`prof=`; left out means 0). With `prof = 0` this is phase 2h exactly.
+
+**Weights.** For a count with radius `r`, let `q = r·r + r`. An offset `(i, j)` inside radius `r` with `e = i·i + j·j` has the weight
+
+| zone | near | ring |
+|---|---|---|
+| inner: `9e < q` | 4 | 0 |
+| middle: otherwise, `9e < 4q` | 2 | 1 |
+| outer: the rest | 1 | 3 |
+
+and 1 everywhere when flat. The zones are the thirds of the disc's radius. At `r = 1` every cell is in the outer zone, so radius 1 is the same in all three. `S(r)` is the sum of the weights over the offsets inside radius `r`, for the world's shape; flat gives `S(r) = M(r)`.
+
+**Count.** `C(p, G)` is `c2(p, G)` of phases 2 to 2h with every live cell's addend (2 for kin, `G.w` otherwise) multiplied by the weight of its offset.
+
+**Test.** Limits stay what they are, cell counts out of `M(r)`, and are read as shares of the total weight. Where the phases before ask `2·lo <= c2 <= 2·hi` (survival, birth, the challenger's birth test), with `r = G.r`:
+
+`(4·lo − 1)·S(r) <= 2·C·M(r) <= (4·hi + 1)·S(r)`
+
+This is `C·M/S`, the count the same share would give when flat, rounded to a whole half cell with ties let in. Flat makes it `4·lo − 1 <= 2·c2 <= 4·hi + 1`, the old test for whole numbers.
+
+**Unchanged:** the limits, their clamps, steps and widths, the kin distance, the candidates and the parent pick (each candidate is as likely as another, whatever its distance), air, every draw. A change of `prof` changes no limit.
 
 ## Progress log
 
@@ -458,6 +506,12 @@ Each phase or session appends what it did, what it measured and what it decided,
   - Reading: all four stay alive and keep changing hands to the end. What differs the same way on both seeds: the base changes a third to a quarter as many cells per step, is fuller, and has no preferred direction. Score and novelty overlap between the two worlds, so they do not choose. Child 10 on seed 1 has the highest novelty: its second half passes through many looks (straight stripes, worms, rings, mazes), and at 80 000 straight stripes cover almost the whole grid.
   - The diagonal stripes of the disc (phase 2h) were a passing thing: of 200 frames of the two base films, 1 000 generations apart, only the one at generation 2 000 of the first leans to the diagonals (-0.20); no other is below -0.05.
   - Picture (`evo/notes/base-vs-child10.jpg`): rows base, child 10, base seed 1, child 10 seed 1; generations 5 000, 20 000, 40 000, 60 000, 80 000, 100 000.
+- 2026-12-26, phase 2h checked on the real GPU (Quadro RTX 3000). `check2:` agrees on alive, genome and live ages in both shapes (the default pair; six species with radii 1 to 10 at μ 0.1; the same with every other meta-rule on; grid of 100, 20 to 25 generations). Runs of 2026-12-23 made again with the new page, 10 000 generations, all 20 stored frames of genomes and alive cells equal: child 10 seed 1 on the square, and the base world on both seeds against the lab page. The r-pentomino gives 116 at 1103. `evo-ref` passes; `evo-ui` passes on the source and on `dist/evo.html` (software WebGL). Speed at 256², generations 1 000 to 3 000: child 10 about 480 generations a second before and after, the base world on the disc about 520.
+- 2026-12-26, phase 2i, distance weights, the global test. `prof` in the page, the reference, the CPU stepper and the tools. Flat gives the base world's recording of 2026-12-23 again, all 40 frames; the three implementations agree cell for cell in every setting (`check2:` on the real GPU, `evo-fast-test.mjs`).
+  - On paper (Fourier transform of the weights, disc, `r` 5): strongest answer to stripes -0.11 near, -0.17 flat, -0.33 ring; mean distance of a counted cell 3.4, 3.9, 4.5.
+  - Runs: 256², 20 000 generations, the three settings on the disc, two starts each, in three worlds: the base world, 3:22, and 3:32 (added because it freezes on the disc when flat; 3:22 was picked because it lives there when flat, which favours flat). `live/weights-{base,w22,w32}`, picture `evo/notes/phase2i-weights.jpg` (rows per world: flat, near, ring, then the second start).
+  - Crispness (share of the pattern's power in its strongest band of sizes, frames with 20 to 90% alive after generation 2 000), near / flat / ring: base 0.13 / 0.17 / 0.31 and 0.19 / 0.23 / 0.70; 3:22 0.14 / 0.38 / 0.50 and 0.10 / 0.31 / 0.39; 3:32 0.16 / 0.21 / 0.37 and 0.15 / 0.49 / 0.50. The same order in six of six matched starts. Ring makes bold stripes, mazes and honeycombs, near a fine grain without one size. One other measure does not separate them: the distance between the mean local textures of two runs is 0.06 to 0.54 for two starts of one setting and 0.18 to 0.62 between settings.
+  - Still changing at the end: ring 5 of 6 (one froze), flat 3 of 6, near 3 of 6 (each: both of 3:32 froze, one of 3:22 died out at 13 000 to 14 500). Six runs a setting, so a hint only. Score in the base world: flat 0.55, 0.60; near 0.42, 0.24; ring 0.68, 0.62. Ring's cost: its second start sat in one stripe pattern for 14 000 of the 20 000 generations.
 
 ## Prior work
 

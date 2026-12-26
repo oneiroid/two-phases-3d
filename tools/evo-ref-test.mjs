@@ -1,6 +1,6 @@
 // Self-test of the Evo CPU reference (tools/evo-ref.mjs) against evo/PLAN.md, "Phase 2 rule, exact". Node only.
 // Usage: node tools/evo-ref-test.mjs   (npm run evo-ref). Prints pass/fail per test; exits non-zero on any failure.
-import {pcg, rnd, M, pack, unpack, fmt, step, stepPlain, dist, mutate, fit, Wb, inside, offsets} from './evo-ref.mjs';
+import {pcg, rnd, M, pack, unpack, fmt, step, stepPlain, dist, mutate, fit, Wb, inside, offsets, weight, S, holds} from './evo-ref.mjs';
 import {execSync} from 'node:child_process';
 import {writeFileSync, mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -676,6 +676,26 @@ for (const [rule, N, d, gens] of [
     ['r 5 to 6 with bw 47: 24 wide', mutate(g(5, 25, 42, 24, 46), hFor(0, 1), {...R, bw: 47, shape: 1}), 'R6,B25..49,S24..46,W0'],
   ], bad = cases.filter(([, got, want]) => fmt(got) !== want);
   report('(k) mutation steps, clamps and widths on the disc', !bad.length, bad.length ? bad.map(([n, got, want]) => `${n}: got ${fmt(got)}, want ${want}`).join('; ') : cases.map(c => c[0]).join('; '));
+}
+
+// ---- Phase 2i: distance weights (prof 1 near, 2 ring) ----
+// (l) the weights at r 3 against a map worked out by hand from the text, and the totals.
+{
+  const map = prof => [...Array(7).keys()].map(j => [...Array(7).keys()].map(i => inside(i - 3, j - 3, 3, 1) ? weight(i - 3, j - 3, 3, prof) : '.').join('')).join('/');
+  const near = '..111../.12221./1224221/124.421/1224221/.12221./..111..', ring = '..333../.31113./3110113/310.013/3110113/.31113./..333..';
+  report('(l) weights at r 3 on the disc, against maps worked out by hand', map(1) === near && map(2) === ring && map(0).replace(/[./]/g, '') === '1'.repeat(36) && S(3, 1, 1) === 64 && S(3, 1, 2) === 64, `near ${map(1)}  ring ${map(2)}`);
+  report('(l) flat total is M(r); radius 1 has one weight', [0, 1].every(sh => [...Array(10).keys()].every(k => S(k + 1, sh, 0) === M(k + 1, sh))) && S(1, 1, 1) === 8 && S(1, 1, 2) === 24);
+}
+// (l) the test reads limits as shares: r 3 near (S 64, M 36), limits 9..18 of 36 are 16..32 of 64, half a cell (of 36) let in on both sides.
+{
+  const yes = C => holds(C, 9, 18, 3, 1, 1), flat = c => holds(c, 9, 18, 3, 1, 0);          // C is doubled: 16..32 is 32..64; (4*9-1)*64/72 = 31.1, (4*18+1)*64/72 = 64.9
+  report('(l) limits are shares of the total weight', !yes(31) && yes(32) && yes(64) && !yes(65) && !flat(17) && flat(18) && flat(36) && !flat(37), 'near r 3, 9..18: passes from C 32 to 64; flat from 18 to 36');
+}
+// (l) flat equals no prof; radius 1 only: all three agree; near and ring differ from flat at larger radii.
+{
+  const N = 64, meta = {mu32: 2 ** 29, rlo: 1, wlo: -2, whi: 2, seed: 9, kin: 1, L: 30, K: 64, shape: 1};
+  const go = (r, prof) => {const rand = prng(6);let a = world(N, {...meta, rhi: r, ...(prof === undefined ? {} : {prof})});for (let p = 0; p < N * N; p++) if (rand() < 0.4) {a.alive[p] = 1;a.genome.set(pack({r, b0: Math.ceil(M(r, 1) * .3), b1: Math.ceil(M(r, 1) * .45), s0: Math.ceil(M(r, 1) * .2), s1: Math.ceil(M(r, 1) * .5), w: 1}), 4 * p)}for (let t = 0; t < 12; t++) a = step(a);return Buffer.from(a.genome.buffer).toString('base64')};
+  report('(l) flat equals no prof; at radius 1 near and ring equal flat; at radius 4 they differ', go(4) === go(4, 0) && go(1, 0) === go(1, 1) && go(1, 0) === go(1, 2) && go(4, 0) !== go(4, 1) && go(4, 0) !== go(4, 2) && go(4, 1) !== go(4, 2));
 }
 
 console.log(fails ? `${fails} test(s) failed` : 'all tests passed');

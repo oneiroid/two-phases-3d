@@ -47,11 +47,11 @@ page.on('pageerror', e => {console.log('page error: ' + e.message);process.exit(
 await page.goto(`http://localhost:${server.address().port}/evo/index.html?n=${n}`);
 await page.waitForFunction(() => window.__evo && window.__load, null, {timeout: 20000});
 await page.evaluate(() => {window.__evo.pause(true);for (const x of document.querySelectorAll('.hud,#hint,#bar')) x.style.display = 'none'});
-await page.keyboard.press('2');
+await page.evaluate(() => window.__evo.flat(true));
 for (const [name, g0s, meta, genome] of jobs) {
   const g0 = +g0s, t0 = Date.now(), bin = gunzipSync(readFileSync(join(rec, `g${g0s.padStart(6, '0')}.bin.gz`)));
   await mkdir(join(out, name), {recursive: true});
-  await page.evaluate(([m, seed, o]) => {window.__evo.setMeta({...m, seed});window.__load(o)}, [{shape: 0, ...info.meta, ...JSON.parse(meta)}, info.seed, {b64: bin.toString('base64'), g: g0, seed: info.seed, genome}]);
+  await page.evaluate(([m, seed, o]) => {window.__evo.setMeta({...m, seed});window.__load(o)}, [{shape: 0, prof: 0, ...info.meta, ...JSON.parse(meta)}, info.seed, {b64: bin.toString('base64'), g: g0, seed: info.seed, genome}]);
   for (let t = 0; t <= gens; t += every) {
     const b64 = await page.evaluate(g => {
       const e = window.__evo;e.step(g - e.stats().gen);const a = Uint16Array.from(e.state().genome), u8 = new Uint8Array(a.byteLength + e.N * e.N);

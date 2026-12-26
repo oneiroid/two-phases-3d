@@ -19,7 +19,7 @@ const hold = () => E(() => {window.__evo.pause(true);window.__evo.seedWorld()});
 await page.goto(base);await page.waitForFunction(() => window.__evo);await hold();
 ok('the default world has two species and μ 0', (await E(() => window.__evo.species().length)) === 2 && (await E(() => window.__evo.meta().mu32)) === 0 && (await t()) === '2 species', await t());
 ok('each species shows its colour', (await page.$$eval('#sp .sw', s => s.map(e => getComputedStyle(e).backgroundColor))).filter((c, i, a) => a.indexOf(c) === i).length === 2);
-ok('the address carries species, meta-rules, start and seed', /^#sp=R.+;R.+&mu32=0&r=1\.\.10&w=-2\.\.2&kin=0&L=0&D=0&P=256&bw=0&sw=0&K=0&shape=0&start=patches,0\.5&seed=\d+$/.test(await hash()), await hash());
+ok('the address carries species, meta-rules, start and seed', /^#sp=R.+;R.+&mu32=0&r=1\.\.10&w=-2\.\.2&kin=0&L=0&D=0&P=256&bw=0&sw=0&K=0&shape=0&prof=0&start=patches,0\.5&seed=\d+$/.test(await hash()), await hash());
 
 // a link replays the same run
 await E(() => window.__evo.step(12));
@@ -56,6 +56,13 @@ ok('the address replays the run', (await print()) === run, run);
 }
 
 await page.goto('about:blank');await page.goto(base + '#R5,C0,M1,S34..58,B34..45,NM');await page.waitForFunction(() => window.__evo);await E(() => window.__evo.pause(true));
+// phase 2i: the weights change no limit, and the address carries them
+{
+  const sp = () => E(() => window.__evo.species().join(' ')), was = await sp();
+  await page.selectOption('#prof', '2');
+  ok('weight input: meta, address, summary, limits untouched', (await E(() => window.__evo.meta().prof)) === 2 && (await hash()).includes('&prof=2&') && (await t()).endsWith('· ring') && (await sp()) === was, await t());
+  await page.selectOption('#prof', '0');
+}
 ok('a Golly M1 string in the address loads Bosco as one species, on the square', (await E(() => window.__evo.meta().shape)) === 0 && (await t()) === 'R5,B34..45,S33..57 · Bosco', await t());
 await set('#sp0-r', 3);
 ok('radius input changes the species', (await E(() => window.__evo.species()[0])) === 'R3,B34..45,S33..48,W2', await E(() => window.__evo.species()[0]));
@@ -132,20 +139,9 @@ const seed0 = await E(() => window.__evo.meta().seed);
 await page.keyboard.press('n');ok('N reseeds', (await E(() => window.__evo.meta().seed)) !== seed0 && (await E(() => {window.__evo.count();return window.__evo.stats().pop})) > 0);
 const sN = await print();await E(() => window.__evo.step(3));
 await page.keyboard.press('b');ok('B restarts', (await print()) === sN);
-// the two-step view: a toggle in the address that draws even generations only and steps in pairs
-await hold();const g0 = await E(() => window.__evo.stats().gen);
-await page.click('#two');
-ok('×2 turns on the two-step view and adds two=1 to the address', (await page.$eval('#two', e => e.getAttribute('aria-pressed'))) === 'true' && /&two=1$/.test(await hash()), await hash());
-await page.click('#one');ok('step moves two generations in the two-step view', (await E(() => window.__evo.stats().gen)) === g0 + 2);
-await E(() => window.__evo.step(1));await page.waitForFunction(() => window.__evo.stats().gen % 2 === 0, null, {timeout: 3000}).catch(() => {});
-ok('an odd generation is stepped on to an even one before drawing', (await E(() => window.__evo.stats().gen)) % 2 === 0, '' + await E(() => window.__evo.stats().gen));
-await E(() => window.__evo.pause(false));await page.waitForTimeout(600);await E(() => window.__evo.pause(true));
-ok('running in the two-step view stays on even generations', (await E(() => window.__evo.stats().gen)) % 2 === 0, '' + await E(() => window.__evo.stats().gen));
-const twoLink = await E(() => location.href);
-await page.goto('about:blank');await page.goto(twoLink);await page.waitForFunction(() => window.__evo);await E(() => window.__evo.pause(true));
-ok('an address with two=1 opens in the two-step view', (await page.$eval('#two', e => e.getAttribute('aria-pressed'))) === 'true');
-await page.keyboard.press('2');
-ok('2 turns the two-step view off and drops it from the address', (await page.$eval('#two', e => e.getAttribute('aria-pressed'))) === 'false' && /&seed=\d+$/.test(await hash()), await hash());
+// an old address with two=1 (a view that is gone) opens the same world
+await page.goto('about:blank');await page.goto(base + '#sp=R5,B34..45,S33..57,W2&seed=5&two=1');await page.waitForFunction(() => window.__evo);
+ok('an old address with two=1 still loads', (await E(() => window.__evo.meta().seed)) === 5 && !/two=/.test(await hash()), await hash());
 // the view: how far it zooms out, and where dragging stops
 {
   const cam = () => E(() => window.__evo.camera()), wheel = async (d, n) => {for (let i = 0; i < n; i++) await page.mouse.wheel(0, d)}, near = (a, b) => Math.abs(a - b) < 1e-6;

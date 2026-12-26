@@ -28,7 +28,7 @@ const jobs = ids.map(t => {
   if (!run) throw new Error('no run ' + t);
   const {seed = run.seed, ...meta} = Object.fromEntries(set.map(([k, v]) => [k, +v]));
   return {id: `sweep${s}-${i}` + set.map(([k, v]) => '-' + k + v).join(''), two: o.includes('two'), changed: set.length > 0,
-    run: {...run, seed, meta: {K: 0, shape: 0, ...run.meta, ...meta}}};
+    run: {...run, seed, meta: {K: 0, shape: 0, prof: 0, ...run.meta, ...meta}}};
 });
 
 const PAGE = `<!doctype html><meta charset="utf-8"><title>Evo time-lapse</title>
@@ -102,8 +102,8 @@ const shot = async (g, id) => {
 for (const {id, two, changed, run} of jobs) {
   const t0 = Date.now(), w = {id, two, gen: 0, meta: run.meta, seed: run.seed, link: '', series: [], done: false};
   state.worlds.push(w);
-  if ((await page.getAttribute('#two', 'aria-pressed') === 'true') !== two) await page.keyboard.press('2');
-  // the link is the page's own address for the world it just started, so it carries the limits and the view (two=1) that are filmed
+  await page.evaluate(v => window.__evo.flat(v), two);
+  // the link is the page's own address for the world it just started, so it carries the limits that are filmed
   w.link = `/evo/index.html?n=${n}` + await page.evaluate(([m, seed, sp]) => {const e = window.__evo;e.setMeta({...m, seed});e.seedWorld({seed, species: sp, density: .5, layout: 'patches'});return location.hash}, [run.meta, run.seed, founders(run.meta.shape)]);
   const long = encoder(join(out, id + '.mp4'));
   await long.add(await shot(0, id));

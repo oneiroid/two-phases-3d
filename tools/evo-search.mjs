@@ -36,9 +36,9 @@ function sample(S, i, parent) {
   if (i % 2 && !parent) {
     const mu = 10 ** (-5 + 2 * u()), wlo = int(-2, 0);
     return {from: 'fresh', seed: pcg(st ^ 0xa5a5a5a5), meta: {mu32: Math.round(mu * 2 ** 32), rlo: 1, rhi: int(3, 8), wlo, whi: int(wlo, 2), kin: int(0, 4), L: u() < .5 ? 0 : Math.round(8 * 16 ** u()),
-      D: u() < 1 / 3 ? 0 : int(1, 8), P: u() < .5 ? 256 : int(128, 255), bw: u() < 1 / 3 ? 0 : int(10, 80), sw: u() < 1 / 3 ? 0 : int(20, 120), K, shape: given ?? 0}};
+      D: u() < 1 / 3 ? 0 : int(1, 8), P: u() < .5 ? 256 : int(128, 255), bw: u() < 1 / 3 ? 0 : int(10, 80), sw: u() < 1 / 3 ? 0 : int(20, 120), K, shape: given ?? 0, prof: 0}};
   }
-  const [s, r] = parent || PARENTS[int(0, PARENTS.length - 1)], was = {K: 0, shape: 0, ...past(s, r).meta, ...(given !== undefined && {shape: given})}, m = {...was}, hit = () => u() < .4;
+  const [s, r] = parent || PARENTS[int(0, PARENTS.length - 1)], was = {K: 0, shape: 0, prof: 0, ...past(s, r).meta, ...(given !== undefined && {shape: given})}, m = {...was}, hit = () => u() < .4;
   if (parent && i < 2) return {from: `${s}:${r}`, seed: pcg(st ^ 0xa5a5a5a5), meta: m, changes: {}};
   if (hit()) m.mu32 = Math.round(cl(m.mu32 / 2 ** 32 * 10 ** (u() - .5), 1e-5, 1e-3) * 2 ** 32);
   if (hit()) m.rhi = cl(m.rhi + (u() < .5 ? -1 : 1), 3, 8);
@@ -57,7 +57,7 @@ function sample(S, i, parent) {
 }
 const jobs = mode === 'known' ? rest.map((t, k) => {
   const [s, i, ...o] = t.split(':'), r = past(s, i), set = Object.fromEntries(o.map(x => x.split('=')).map(([k, v]) => [k, +v])), {seed = r.seed, ...m} = set;
-  return {i: k, id: `sweep${s}-${i}` + Object.entries(set).map(([k, v]) => '-' + k + v).join(''), from: t, seed, meta: {K: 0, shape: 0, ...r.meta, ...m}};
+  return {i: k, id: `sweep${s}-${i}` + Object.entries(set).map(([k, v]) => '-' + k + v).join(''), from: t, seed, meta: {K: 0, shape: 0, prof: 0, ...r.meta, ...m}};
 }) : Array.from({length: +rest[2]}, (_, k) => {const i = +rest[1] + k;return {i, id: `w${String(i).padStart(3, '0')}`, ...sample(+rest[0] >>> 0, i, mode === 'breed' && rest[3].split(':').map(Number))}});
 
 const PAGE = `<!doctype html><meta charset="utf-8"><title>Evo search</title>
@@ -96,7 +96,7 @@ page.on('pageerror', e => {console.log('page error: ' + e.message);process.exit(
 await page.goto(`http://localhost:${server.address().port}/${PAGE_AT}n=${n}`);
 await page.waitForFunction(() => window.__evo, null, {timeout: 20000});
 await page.evaluate(() => {window.__evo.pause(true);for (const x of document.querySelectorAll('.hud,#hint,#bar')) x.style.display = 'none'});
-await page.keyboard.press('2');       // the two-step view: kinds in flat colour, no birth flash
+await page.evaluate(() => window.__evo.flat(true));       // the two-step view: kinds in flat colour, no birth flash
 
 const T0 = Date.now();
 for (const [k, job] of jobs.entries()) {
@@ -130,7 +130,7 @@ for (const [k, job] of jobs.entries()) {
     }
   }
   gz.end();await new Promise(r => file.once('close', r));
-  const line = {...job, n, gens, every, address, link: `/${PAGE_AT}n=${n}${address}&two=1`, gen: frames.at(-1).gen, stop, ...lively(frames, gens), strip, secs: Math.round((Date.now() - t0) / 1000), frames, series};
+  const line = {...job, n, gens, every, address, link: `/${PAGE_AT}n=${n}${address}`, gen: frames.at(-1).gen, stop, ...lively(frames, gens), strip, secs: Math.round((Date.now() - t0) / 1000), frames, series};
   await appendFile(join(out, 'runs.jsonl'), JSON.stringify(line) + '\n');
   console.log(`${id} from ${job.from} ${line.secs} s gen ${line.gen} score ${line.score} (structure ${line.structure} calm ${line.calm} renewal ${line.renewal}) returns ${line.returns}${stop ? ' STOPPED ' + stop : ''}`);
 }

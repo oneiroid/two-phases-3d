@@ -1,5 +1,5 @@
 // Checks tools/evo-fast.c against the CPU reference (tools/evo-ref.mjs): alive, genomes and ages of every cell, live or dead, every generation.
-// Usage: node tools/evo-fast-test.mjs <evo-fast binary> [generations = 12]
+// Usage: node tools/evo-fast-test.mjs <evo-fast binary> [generations = 12] [prof: 0, 1 or 2; all three when left out]
 import {spawnSync} from 'node:child_process';
 import {writeFileSync, mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {step, rnd, pack, unpack, fit, fmt, M} from './evo-ref.mjs';
 import {encode, decode} from './evo-state.mjs';
 
-const [bin, gensS] = process.argv.slice(2), gens = +(gensS || 12), dir = mkdtempSync(join(tmpdir(), 'evo-fast-'));
+const [bin, gensS, profS] = process.argv.slice(2), gens = +(gensS || 12), only = profS ? [+profS] : [0, 1, 2], dir = mkdtempSync(join(tmpdir(), 'evo-fast-'));
 const base = {mu32: 0, rlo: 1, rhi: 10, wlo: -2, whi: 2, kin: 0, L: 0, D: 0, P: 256, bw: 0, sw: 0, K: 0};
 // share of the neighbourhood -> limits, so one list serves both shapes
 const sp = (shape, ...a) => a.map(([r, b0, b1, s0, s1, w]) => {const m = M(r, shape), q = v => Math.round(v * m);return {r, b0: Math.max(1, q(b0)), b1: q(b1), s0: q(s0), s1: q(s1), w}});
@@ -24,8 +24,8 @@ const worlds = [
   ['the base world of PLAN.md', 128, {mu32: 279429 * 64, rhi: 6, wlo: -1, whi: -1, kin: 3, L: 160, P: 225, bw: 47, K: 32}, [[...five, -1], [...three, -1]]],
 ];
 let bad = 0;
-for (const shape of [0, 1]) for (const [name, N, m, species] of worlds) {
-  const meta = {...base, ...m, shape, seed: 1234567 + N}, gs = sp(shape, ...species).map(g => fit(g, meta)), NN = N * N;
+for (const prof of only) for (const shape of [0, 1]) for (const [name, N, m, species] of worlds) {
+  const meta = {...base, ...m, shape, prof, seed: 1234567 + N}, gs = sp(shape, ...species).map(g => fit(g, meta)), NN = N * N;
   let s = {N, gen: 0, meta, alive: new Uint8Array(NN), genome: new Uint16Array(4 * NN), age: new Uint8Array(NN)};
   for (let i = 0; i < NN; i++) {
     const h = rnd(meta.seed, i % N, i / N | 0, 0, 0, 3);if (h & 1) continue;
@@ -49,7 +49,7 @@ for (const shape of [0, 1]) for (const [name, N, m, species] of worlds) {
     if (g < gens) {s = step(s);for (const k in seen) seen[k] += s[k]}
   }
   if (wrong) bad++;
-  console.log(`${wrong ? 'FAIL' : 'ok  '} ${shape ? 'disc  ' : 'square'} ${name}: ${wrong || `${gens} generations, alive ${(s.alive.reduce((a, b) => a + b) / NN).toFixed(3)}, ${Object.entries(seen).map(([k, v]) => k + ' ' + v).join(', ')}`}`);
+  console.log(`${wrong ? 'FAIL' : 'ok  '} ${['flat', 'near', 'ring'][prof]} ${shape ? 'disc  ' : 'square'} ${name}: ${wrong || `${gens} generations, alive ${(s.alive.reduce((a, b) => a + b) / NN).toFixed(3)}, ${Object.entries(seen).map(([k, v]) => k + ' ' + v).join(', ')}`}`);
 }
 rmSync(dir, {recursive: true});
 console.log(bad ? `${bad} FAILED` : 'all pass');process.exitCode = bad ? 1 : 0;

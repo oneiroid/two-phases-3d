@@ -69,7 +69,7 @@ for (const w of worlds) {
   await page.goto('about:blank');await page.goto(`http://localhost:${server.address().port}/evo/index.html?n=${n}${address}`);
   await page.waitForFunction(() => window.__evo && window.__dump, null, {timeout: 60000});
   const start = await page.evaluate(() => {__evo.pause(true);__evo.seedWorld();for (const x of document.querySelectorAll('.hud,#hint,#bar')) x.style.display = 'none';return __dump()});
-  await page.keyboard.press('2');
+  await page.evaluate(() => window.__evo.flat(true));
   const b0 = Buffer.from(start.b64, 'base64'), meta = start.meta, genome0 = new Uint16Array(b0.buffer.slice(b0.byteOffset, b0.byteOffset + 8 * n * n));
   await writeFile(join(out, name + '.state'), encode({N: n, gen: 0, meta, genome: genome0, age: b0.subarray(8 * n * n)}));
   const Ms = Array.from({length: 11}, (_, r) => r && cells(r, meta.shape));

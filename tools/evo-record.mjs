@@ -15,7 +15,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const [out, gensS, everyS, world, ...dense] = process.argv.slice(2), gens = +gensS, n = 256;
 const [s, i, ...o] = world.split(':'), set = Object.fromEntries(o.map(x => x.split('=')).map(([k, v]) => [k, +v]));
 const run = readFileSync(join(root, `live/sweep${s}/runs.jsonl`), 'utf8').trim().split('\n').map(JSON.parse).find(r => r.i === +i);
-const meta = {K: 0, shape: 0, ...run.meta, ...set};
+const meta = {K: 0, shape: 0, prof: 0, ...run.meta, ...set};
 const at = new Set();
 for (let g = 0; g <= gens; g += +everyS) at.add(g);
 for (const d of dense) {const [, a, b, e] = d.match(/^(\d+)-(\d+):(\d+)$/).map(Number);for (let g = a; g <= b; g += e) at.add(g)}
@@ -42,7 +42,7 @@ await page.evaluate(([m, seed, sp]) => {
   const e = window.__evo;e.pause(true);for (const x of document.querySelectorAll('.hud,#hint,#bar')) x.style.display = 'none';
   e.setMeta({...m, seed});e.seedWorld({seed, species: sp, density: .5, layout: 'patches'});
 }, [meta, run.seed, founders(meta.shape)]);
-await page.keyboard.press('2');
+await page.evaluate(() => window.__evo.flat(true));
 const t0 = Date.now();
 for (const [k, g] of list.entries()) {
   const b64 = await page.evaluate(g => {

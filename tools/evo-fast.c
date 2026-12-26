@@ -1,8 +1,8 @@
 // Steps an Evo world on the CPU, for machines without a real GPU. Same cells, genomes and ages as evo/evo.js and tools/evo-ref.mjs
-// (evo/PLAN.md, phases 2 to 2h); tools/evo-cpufilm.mjs drives it and checks it against both.
+// (evo/PLAN.md, phases 2 to 2i); tools/evo-cpufilm.mjs drives it and checks it against both.
 // Build: gcc -O3 -march=native -fopenmp -o <bin> tools/evo-fast.c        needs AVX2
 // Usage: evo-fast <state file> <from>:<to>:<step> [...] > states          writes the state at each generation named, in order
-// A state: 16 little-endian uint32 (N, gen, seed, mu32, rlo, rhi, wlo + 2, whi + 2, kin, L, D, P, bw, sw, K, shape), the genomes
+// A state: 16 little-endian uint32 (N, gen, seed, mu32, rlo, rhi, wlo + 2, whi + 2, kin, L, D, P, bw, sw, K, shape + 2 prof), the genomes
 // (N*N*4 uint16, as in the RGBA16UI texture) and the ages (N*N uint8), rows from the bottom.
 //
 // Shortcuts, none of which changes a result: every genome alive has a small id, and what a cell of id b counts for id a is looked up in W;
@@ -20,7 +20,8 @@
 #define RM 10
 typedef struct {int r, b0, b1, s0, s1, w;} Gen;
 static uint32_t H[16], N, gen, seed, mu32;
-static int rhi, rlo, wlo, whi, kin, L, D, P, bw, sw, K, shape;
+static int rhi, rlo, wlo, whi, kin, L, D, P, bw, sw, K, shape, prof;
+static int Sr[RM + 1];static int8_t wt[RM + 1][2 * RM + 1][2 * RM + 1];      // phase 2i: total weight; weight of offset (i - RM, j - RM)
 static int Mr[RM + 1], half[RM + 1][2 * RM + 1];                    // cells inside radius r; half-width of row j - RM inside radius r (-1 none)
 static uint8_t need[2 * RM + 1][32];                                 // smallest radius that holds offset (i - rhi, j - rhi)
 static Gen G[MAXID];static uint64_t T[MAXID];static int8_t W[MAXID][MAXID];static int ids = 1;   // id 0: a dead cell
@@ -66,8 +67,13 @@ static void border(void) {                                           // copies t
   }
   for (int y = 0; y < S; y++) {int sy = ((y - PAD) % (int)N + N) % N + PAD;if (sy != y) {memcpy(id + y * S, id + sy * S, S * 2);memcpy(rad + y * S, rad + sy * S, S);}}
 }
+static inline int holds(int c, int lo, int hi, int r) {int v = 2 * c * Mr[r];return v >= (4 * lo - 1) * Sr[r] && v <= (4 * hi + 1) * Sr[r];}
 static inline int c2(int p, int a) {
   const int8_t *w = W[a];int r = G[a].r, c = 0;
+  if (prof) {
+    for (int j = -r; j <= r; j++) {int h = half[r][j + RM];const uint16_t *q = id + p + j * S;const int8_t *u = wt[r][j + RM] + RM;for (int i = -h; i <= h; i++) c += w[q[i]] * u[i];}
+    return c;                                                        // the centre weighs 0 in wt
+  }
   for (int j = -r; j <= r; j++) {int h = half[r][j + RM];const uint16_t *q = id + p + j * S;for (int i = -h; i <= h; i++) c += w[q[i]];}
   return c - w[id[p]];
 }
@@ -115,12 +121,12 @@ static void step(void) {
         if (P < 256 && (int)(pcg(x ^ rp) & 255) >= P) continue;
         if (a) {
           int c = c2(p, a);
-          if (c < 2 * G[a].s0 || c > 2 * G[a].s1 || (L && g + 1 >= L) || !air(p)) {nid[p] = 0;nage[p] = 0;continue;}
+          if (!holds(c, G[a].s0, G[a].s1, G[a].r) || (L && g + 1 >= L) || !air(p)) {nid[p] = 0;nage[p] = 0;continue;}
           if (!K || (int)(pcg(x ^ rc) & 255) >= K) continue;
         }
         int q = pick(p, x, row);if (q < 0) continue;
         from = id[q];if (a && (from == a || dist(G[from], G[a]) <= kin)) continue;
-        int c = c2(p, from);if (c < 2 * G[from].b0 || c > 2 * G[from].b1) continue;
+        int c = c2(p, from);if (!holds(c, G[from].b0, G[from].b1, G[from].r)) continue;
         nid[p] = from;nage[p] = a ? 1 : 0;
         if (pcg(x ^ rm) < mu32) born[me][nb[me]++] = (New){p, packg(mutate(G[from], pcg(x ^ rh)))};
       }
@@ -135,11 +141,13 @@ static void step(void) {
 }
 int main(int c, char **v) {
   FILE *f = c > 2 ? fopen(v[1], "rb") : 0;if (!f || fread(H, 4, 16, f) != 16) {fprintf(stderr, "usage: evo-fast <state file> <from>:<to>:<step> ...\n");return 2;}
-  N = H[0];gen = H[1];seed = H[2];mu32 = H[3];rlo = H[4];rhi = H[5];wlo = (int)H[6] - 2;whi = (int)H[7] - 2;kin = H[8];L = H[9];D = H[10];P = H[11];bw = H[12];sw = H[13];K = H[14];shape = H[15];
+  N = H[0];gen = H[1];seed = H[2];mu32 = H[3];rlo = H[4];rhi = H[5];wlo = (int)H[6] - 2;whi = (int)H[7] - 2;kin = H[8];L = H[9];D = H[10];P = H[11];bw = H[12];sw = H[13];K = H[14];shape = H[15] & 1;prof = H[15] >> 1;
   S = N + 2 * PAD;if (D > PAD || N < 32) {fprintf(stderr, "D above %d or a grid under 32 is not supported\n", PAD);return 2;}
   // 32 spare cells before and after: a scan loads 32 cells of a row whatever its radius
   size_t A = (size_t)S * S + 64;id = (uint16_t *)calloc(A, 2) + 32;nid = (uint16_t *)calloc(A, 2) + 32;rad = (uint8_t *)calloc(A, 1) + 32;age = (uint8_t *)calloc(A, 1) + 32;nage = (uint8_t *)calloc(A, 1) + 32;
   for (int r = 1; r <= RM; r++) for (int j = -RM; j <= RM; j++) {half[r][j + RM] = -1;for (int i = 0; i <= RM; i++) if (in(i, j, r)) half[r][j + RM] = i;for (int i = -RM; i <= RM; i++) Mr[r] += in(i, j, r);}
+  static const int Z[3][3] = {{1, 1, 1}, {4, 2, 1}, {0, 1, 3}};
+  for (int r = 1; r <= RM; r++) for (int j = -r; j <= r; j++) for (int i = -r; i <= r; i++) if (in(i, j, r)) {int e = 9 * (i * i + j * j), q = r * r + r;Sr[r] += wt[r][j + RM][i + RM] = Z[prof][(e >= q) + (e >= 4 * q)];}
   memset(need, 255, sizeof need);
   for (int j = -rhi; j <= rhi; j++) for (int i = -rhi; i <= rhi; i++) if (i || j) for (int r = RM; r; r--) if (in(i, j, r)) need[j + rhi][i + rhi] = r;
   for (uint32_t k = 1; k <= KM; k++) {uint32_t z = __builtin_ctz(k), d = k >> z, i = d;for (int t = 0; t < 5; t++) i *= 2 - d * i;tz[k] = z;inv[k] = i;lim[k] = 0xffffffffu / k;}

@@ -1,5 +1,5 @@
 // CPU reference for Evo. No DOM, runs in Node.
-// step() follows evo/PLAN.md, sections "Phase 2 rule, exact", "Phase 2b amendment, exact" (kin) and "Phase 2c amendment, exact" (age, lifespan L) "Phase 2d amendment, exact" (air D) "Phase 2e amendment, exact" (update chance P) "Phase 2f amendment, exact" (window widths bw, sw) "Phase 2g amendment, exact" (takeover K) and "Phase 2h amendment, exact" (shape), written from that text alone (not from evo/evo.js),
+// step() follows evo/PLAN.md, sections "Phase 2 rule, exact", "Phase 2b amendment, exact" (kin) and "Phase 2c amendment, exact" (age, lifespan L) "Phase 2d amendment, exact" (air D) "Phase 2e amendment, exact" (update chance P) "Phase 2f amendment, exact" (window widths bw, sw) "Phase 2g amendment, exact" (takeover K) and "Phase 2h amendment, exact" (shape) "Phase 2i amendment, exact" (shape), written from that text alone (not from evo/evo.js),
 // so that comparing it with the GPU world cell for cell catches bugs on either side.
 // stepPlain() is the phase 1 rule (one rule, no genomes) used by `check:` in tools/evo-shot.mjs.
 
@@ -20,6 +20,23 @@ export function offsets(r, shape = 0) {
   const o = [];
   for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if (inside(i, j, r, shape)) o.push([i, j]);
   return o;
+}
+// Phase 2i: weight of offset (i, j) in a count with radius r (zones: thirds of the disc's radius), and the total S(r).
+export function weight(i, j, r, prof = 0) {
+  if (prof === 0) return 1;
+  const d2 = i * i + j * j, R2 = r * (r + 1), zone = d2 < R2 / 9 ? 'inner' : d2 < 4 * R2 / 9 ? 'middle' : 'outer';
+  return prof === 1 ? {inner: 4, middle: 2, outer: 1}[zone] : {inner: 0, middle: 1, outer: 3}[zone];
+}
+const totals = new Map();
+export function S(r, shape = 0, prof = 0) {
+  const k = [r, shape, prof].join();
+  if (!totals.has(k)) totals.set(k, offsets(r, shape).reduce((a, [i, j]) => a + weight(i, j, r, prof), 0));
+  return totals.get(k);
+}
+// Whether the count C (doubled and weighted) lies within lo..hi, read as shares of the total weight.
+export function holds(C, lo, hi, r, shape = 0, prof = 0) {
+  const s = S(r, shape, prof), v = 2 * C * M(r, shape);
+  return (4 * lo - 1) * s <= v && v <= (4 * hi + 1) * s;
 }
 const COUNTS = [0, 1].map(shape => Array.from({length: 11}, (_, r) => offsets(r, shape).length));
 export const M = (r, shape = 0) => COUNTS[shape][r];
@@ -73,7 +90,7 @@ export function fit(g, meta) {
 // challenged and taken (2g: survivors challenged, and those another kind took over).
 // With trace = {x, y}, fills trace.log with how that cell was decided.
 export function step(state, trace) {
-  const {N, gen, meta} = state, {seed, mu32, rhi} = meta, kin = meta.kin ?? 0, L = meta.L ?? 0, D = meta.D ?? 0, P = meta.P ?? 256, K = meta.K ?? 0, shape = meta.shape ?? 0;
+  const {N, gen, meta} = state, {seed, mu32, rhi} = meta, kin = meta.kin ?? 0, L = meta.L ?? 0, D = meta.D ?? 0, P = meta.P ?? 256, K = meta.K ?? 0, shape = meta.shape ?? 0, prof = meta.prof ?? 0;
   const A = state.alive, GN = state.genome, NN = N * N, AG = state.age || new Uint8Array(NN);
   // Species id per live cell: equal ids exactly when all four channels are equal.
   const sp = new Int32Array(NN).fill(-1), ids = new Map(), G = [];
@@ -91,7 +108,8 @@ export function step(state, trace) {
     if (v === undefined) kinMemo.set(key, v = dist(G[id], G[s], shape) <= kin);
     return v;
   };
-  // c2(p, G): twice the weighted count of live neighbours of p inside radius G.r.
+  const WT = Array.from({length: 11}, (_, r) => Array.from({length: 21}, (_, j) => Array.from({length: 21}, (_, i) => weight(i - 10, j - 10, r, prof))));
+  // c2(p, G) (C with weights, 2i): twice the weighted count of live neighbours of p inside radius G.r.
   const c2 = (x, y, id) => {
     const g = G[id];let c = 0;
     for (let j = -g.r; j <= g.r; j++) {
@@ -99,7 +117,7 @@ export function step(state, trace) {
       for (let i = -g.r; i <= g.r; i++) {
         if (!inside(i, j, g.r, shape)) continue;
         const q = row + wrap(x + i);
-        if (A[q]) c += kinOf(id, sp[q]) ? 2 : g.w;
+        if (A[q]) c += (kinOf(id, sp[q]) ? 2 : g.w) * WT[g.r][j + 10][i + 10];
       }
     }
     return c;
@@ -149,7 +167,7 @@ export function step(state, trace) {
       }
     }
     if (A[p]) {
-      const g = G[sp[p]], c = c2(x, y, sp[p]), a = AG[p], byRule = 2 * g.s0 <= c && c <= 2 * g.s1, byAge = L === 0 || a + 1 < L, byAir = air(x, y);
+      const g = G[sp[p]], c = c2(x, y, sp[p]), a = AG[p], byRule = holds(c, g.s0, g.s1, g.r, shape, prof), byAge = L === 0 || a + 1 < L, byAir = air(x, y);
       if (tr) tr.push(`live ${fmt(g)}, age ${a}, c2 ${c}, rule ${byRule ? 'holds' : 'fails'} (${2 * g.s0} <= c2 <= ${2 * g.s1}), age ${byAge ? 'holds' : 'ends'} (L ${L}), air ${byAir ? 'yes' : 'no'} (D ${D})`);
       if (byRule && byAge && byAir) {
         put(p, g);age[p] = Math.min(a + 1, 255);
@@ -157,7 +175,7 @@ export function step(state, trace) {
           challenged++;
           const q = pickParent(x, y, tr);
           if (q >= 0 && !kinOf(sp[q], sp[p])) {
-            const h = G[sp[q]], ch = c2(x, y, sp[q]), won = 2 * h.b0 <= ch && ch <= 2 * h.b1;
+            const h = G[sp[q]], ch = c2(x, y, sp[q]), won = holds(ch, h.b0, h.b1, h.r, shape, prof);
             if (tr) tr.push(`challenged by ${fmt(h)}, c2 ${ch}, ${won ? 'taken' : 'holds'}`);
             if (won) {put(p, child(x, y, h, tr));age[p] = 1;taken++}
           }
@@ -171,7 +189,7 @@ export function step(state, trace) {
     if (parent < 0) continue;
     const g = G[sp[parent]], c = c2(x, y, sp[parent]);
     if (tr) tr.push(`empty, parent ${fmt(g)}, c2 ${c}, born iff ${2 * g.b0} <= c2 <= ${2 * g.b1}`);
-    if (!(2 * g.b0 <= c && c <= 2 * g.b1)) continue;
+    if (!holds(c, g.b0, g.b1, g.r, shape, prof)) continue;
     births++;
     put(p, child(x, y, g, tr));
   }

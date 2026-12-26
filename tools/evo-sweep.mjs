@@ -33,7 +33,7 @@ function sample(i) {
   const mu = 10 ** (-5 + 2 * u()), wlo = int(-2, 0);
   const meta = {mu32: Math.round(mu * 2 ** 32), rlo: 1, rhi: int(3, 8), wlo, whi: int(wlo, 2), kin: int(0, 4),
     L: u() < .5 ? 0 : Math.round(8 * 16 ** u()), D: u() < 1 / 3 ? 0 : int(1, 8), P: u() < .5 ? 256 : int(128, 255),
-    bw: u() < 1 / 3 ? 0 : int(10, 80), sw: u() < 1 / 3 ? 0 : int(20, 120), shape};
+    bw: u() < 1 / 3 ? 0 : int(10, 80), sw: u() < 1 / 3 ? 0 : int(20, 120), shape, prof: 0};
   return {meta, seed: pcg(st ^ 0xa5a5a5a5)};
 }
 
@@ -80,7 +80,7 @@ async function load() {
   document.getElementById('st').textContent = FILE + ' · ' + (runs[0]?.changeGate ? 'change gate: ' + runs[0].changeGate + ' · ' : '') + runs.length + ' runs · ' + runs.filter(r => r.label === 'two-step').length + ' two-step · ' + runs.filter(r => r.score > 0).length + ' score above 0 · ' + new Date().toLocaleTimeString();
   if (runs.length) document.getElementById('sc').innerHTML = KEYS.map(([k, f, l]) => scatter(k, f, l, runs)).join('');
   document.getElementById('tb').innerHTML = runs.map((r, k) => {const m = r.meta, g = r.gates, e = r.means;
-    return '<tr><td>' + (k + 1) + '</td><td><a href="' + r.link + '"><img loading="lazy" src="' + r.frame + '"></a></td><td>' + (r.frame2 ? '<a href="' + r.link + '&two=1"><img loading="lazy" src="' + r.frame2 + '" title="two-step view"></a>' : '') + '</td><td>' + r.score.toFixed(3) + '</td><td class="m">' + (r.label || '') + '</td><td>' + gate(g.alive) + '</td><td>' + gate(g.change) + '</td><td>' + gate(g.structure) + '</td><td>' + gate(g.diversity) + '</td><td>' + gate(g.turnover)
+    return '<tr><td>' + (k + 1) + '</td><td><a href="' + r.link + '"><img loading="lazy" src="' + r.frame + '"></a></td><td>' + (r.frame2 ? '<a href="' + r.link + '"><img loading="lazy" src="' + r.frame2 + '" title="two-step view"></a>' : '') + '</td><td>' + r.score.toFixed(3) + '</td><td class="m">' + (r.label || '') + '</td><td>' + gate(g.alive) + '</td><td>' + gate(g.change) + '</td><td>' + gate(g.structure) + '</td><td>' + gate(g.diversity) + '</td><td>' + gate(g.turnover)
       + '</td><td class="m">' + (e.structure !== undefined ? (e.aliveEven !== undefined ? 'alive ' + (e.aliveEven * 100).toFixed(0) + '/' + (e.aliveOdd * 100).toFixed(0) + '% chg' + (e.change2 !== undefined ? '2 ' + (e.change2 * 100).toFixed(1) : ' ' + (e.change * 100).toFixed(1)) + '% blink ' + (e.blink * 100).toFixed(0) + '%' : 'alive ' + (e.alive * 100).toFixed(0) + '% chg ' + (e.change * 100).toFixed(1) + '%') + ' str ' + e.structure + ' kinds ' + e.kindsEff + ' lead× ' + e.leadChanges + ' new ' + e.novel : '<span class="z">died at ' + r.gen + '</span>')
       + '</td><td class="m">μ ' + (m.mu32 / 2 ** 32).toExponential(1) + ' r 1..' + m.rhi + ' w ' + m.wlo + '..' + m.whi + ' kin ' + m.kin + ' L ' + m.L + ' D ' + m.D + ' P ' + m.P + ' bw ' + m.bw + ' sw ' + m.sw + (m.shape ? ' disc' : '') + '</td><td><a href="' + r.link + '">replay</a> · run ' + r.i + '</td></tr>'}).join('');
 }
@@ -140,10 +140,10 @@ for (let i = from; i < from + count; i++) {
   let frame2;
   if (sc.label === 'two-step') {         // the same generation in the two-step view (even: census generations are even)
     frame2 = frame.replace('.jpg', '-two.jpg');
-    await page.keyboard.press('2');
+    await page.evaluate(() => window.__evo.flat(true));
     await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
     await page.screenshot({path: join(out, frame2), type: 'jpeg', quality: 85});
-    await page.keyboard.press('2');
+    await page.evaluate(() => window.__evo.flat(false));
   }
   const secs = (Date.now() - t0) / 1000;
   const line = {i, sweep, n, gens, every, meta, seed, address, link: `/evo/index.html?n=${n}${address}`, frame, ...(frame2 ? {frame2} : {}), gen: last.gen, ...sc, secs: +secs.toFixed(1), censusMs: cms, series};
