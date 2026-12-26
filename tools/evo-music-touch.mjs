@@ -10,6 +10,7 @@ const EXTRA = `
 window.__err = () => gl.getError();
 window.__single = (set, touch, f, at) => {
   const chance = ${chance.toString()}, was = window.__save(), take = () => {const s = state();window.__restore(was);return s};
+  window.__restore(was);                                 // a restored state counts its dead cells' ages anew: all three must start from one
   f = {...f, ring: Int32Array.from(f.ring), peak: Int32Array.from(f.peak)};
   play(1, set);const A = take();play(1, {...set, ...touch.set});const B = take();play(1, set, touch);const C = take();
   let wrong = 0, picked = 0, tell = 0;
@@ -49,7 +50,7 @@ await begin(400);await run(S => window.__evo.music.play(40, {}, {set: S, all: 1}
 await begin(440);const own = await cells();
 await begin(400);await run(d => window.__evo.music.play(40, {}, {set: {}, drops: [d], all: .5}), ring(390));ok('nothing lent: the ring changes nothing', own === await cells());
 await begin(400);await run(d => window.__evo.music.play(40, {}, {set: {prof: 1}, drops: [d], all: 0}), ring(200));ok('an empty field: nothing changes', own === await cells());
-for (const [name, set, touch] of [['one ring', {}, {set: S, drops: [ring(320)]}], ['three over the edge, one spot, other settings lent too', {P: 160, L: 120}, {set: {prof: 1, P: 256}, drops: [ring(300, {x: 3, y: 250}), ring(380, {x: 100, y: 5, speed: .6, width: 4, reach: 40}), ring(350, {x: 200}), {x: 128, y: 128, born: 390, strength: 1, width: 20, speed: 0, life: 60}]}], ['more than the shader takes, and a chance everywhere', {}, {set: {L: 60}, drops: Array.from({length: DROPS + 3}, (_, i) => ring(330 + 5 * i, {x: 20 * i})), all: .1}]]) {
+for (const [name, set, touch] of [['one ring', {}, {set: S, drops: [ring(320)]}], ['three over the edge, one spot, other settings lent too', {P: 160, L: 120}, {set: {prof: 1, P: 256}, drops: [ring(300, {x: 3, y: 250}), ring(380, {x: 100, y: 5, speed: .6, width: 4, reach: 40}), ring(350, {x: 200}), {x: 128, y: 128, born: 390, strength: 1, width: 20, speed: 0, life: 60}]}], ['more than the shader takes, and a chance everywhere', {}, {set: {P: 40}, drops: Array.from({length: DROPS + 3}, (_, i) => ring(330 + 5 * i, {x: 20 * i})), all: .1}]]) {
   await begin(400);const f = field(touch, 400, 256), r = await run(q => window.__single(...q), [set, touch, {n: f.n, all: f.all, ring: [...f.ring], peak: [...f.peak]}, 400]);
   ok(`a generation with ${name}: every cell is the one the field says`, r.wrong === 0 && r.tell > 20, `${r.wrong} wrong, ${r.picked} picked, ${r.tell} of them differ by it`);
 }

@@ -1,5 +1,6 @@
 // One beat, side by side: a row per way to move, the frame before the beat and 1, 6, 15 and 30 frames after it, all from the same grown world.
 // Usage: flock /tmp/evo-gpu.lock env NODE_PATH=$(npm root -g) node tools/evo-music-sheet.mjs <sound.wav> <out.jpg> [from s] [seed] [way ...]
+//        WARM=<generations> grows the world first (default 10000; a young world boils: at 3 000 the base world changes 40% of its cells a generation).
 //        the first strong beat after <from> with no other within half a second (or the one with most room, in the 20 s after it).
 //        way: as in evo-music-change.mjs; default gentle ripples beats. Up to 10 rows. 2 x 2 pixels a cell.
 // Every row runs in with 1.5 s of 'gentle', so that the slow settings are in force and the first column is the same; from the beat on it goes its own way.
@@ -16,11 +17,11 @@ window.__row = (frames, after, y, label) => {
   put(0);frames.forEach(([n, set, touch], i) => {play(n, set, touch);const k = after.indexOf(i + 1);if (k >= 0) put(k + 1)});
 };`});
 await page.goto(url);await page.waitForFunction(() => window.__evo && window.__row);
-const gen = await page.evaluate(rows => {
-  const e = window.__evo;e.pause(true);e.seedWorld();for (const prof of [0, 1, 2]) e.music.prepare({prof});for (let g = 0; g < 3000; g += 100) {e.step(100);e.count()}e.cam(e.N / 2, e.N / 2, 2);
+const gen = await page.evaluate(([rows, WARM]) => {
+  const e = window.__evo;e.pause(true);e.seedWorld();for (const prof of [0, 1, 2]) e.music.prepare({prof});for (let g = 0; g < WARM; g += 100) {e.step(100);e.count()}e.cam(e.N / 2, e.N / 2, 2);
   const s = window.__sheet = document.createElement('canvas');s.width = 5 * 516 - 4;s.height = 24 + rows * 540;const c = s.getContext('2d');c.fillStyle = '#0b0e12';c.fillRect(0, 0, s.width, s.height);
   return e.stats().gen;
-}, ways.length);
+}, [ways.length, +(process.env.WARM || 10000)]);
 const run = placed(calm.slice(beat - IN, beat), gen), here = gen + run.reduce((s, f) => s + f[0], 0);
 await page.evaluate(f => {for (const [n, set] of f) window.__evo.music.play(n, set);window.__evo.count();window.__save()}, run);
 await page.evaluate(t => {const c = window.__sheet.getContext('2d');c.fillStyle = '#9fb0c0';c.font = '15px monospace';t.forEach((v, i) => c.fillText(v, i * 516 + 6, 17))}, ['before the beat', ...AFTER.map(k => `+${k} frames (${(k / 60).toFixed(2)} s)`)]);
