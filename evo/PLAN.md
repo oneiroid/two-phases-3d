@@ -83,11 +83,11 @@ Asked for by the user, each in its own session and on its own branch. All three 
 ```
 
 **A. Rules as chances.** The user's idea, in their words "make all the rules work on probabilities instead of binary", perhaps "somehow part of the gene", left to us to formulate. Now a window is a cliff: a count just inside means birth for certain, one cell further means never. Formulation: the window's edges become slopes. The chance is 1 well inside, 0 well outside and 1/2 at the edge, and a softness says how wide the slope is; softness 0 is the rule of today, bit for bit.
-   - First global, a meta-rule: short runs with softness on birth only, on survival only, and on both. They differ in kind: a birth is asked once, survival is asked every generation, so a survival chance of 99% is a mean life of 100 generations, the same random pepper that the short lifespan made.
+   - First global, a meta-rule: short runs with softness on birth only, on survival only, and on both. They differ in kind: a birth is asked again only while the cell is empty, survival is asked every generation of a life, so a survival chance of 99% is a mean life of 100 generations, the same random pepper that the short lifespan made.
    - Then, if it makes a clear difference, heritable: strict kinds with sharp edges against easy-going ones with wide slopes, in one world.
    - Other readings, kept for later: a parent picked in proportion to how well its rule fits the place (now every candidate is as likely, then passes or fails); a child that takes each gene from one of two parents.
 
-**B. Music.** The world answers to what is playing: a file, a browser tab (YouTube) or the computer's sound (VLC). Demoscene in spirit: it should be a show.
+**B. Music.** The world answers to whatever the computer's sound card is playing, from any program (VLC, YouTube): one input, no files to choose and no tabs to share. Demoscene in spirit: it should be a show.
    - The music changes the rules, not only the picture, and only settings that can move without a restart. Fast features (beats, bass, brightness of the sound) drive what the world forgets at once, such as the generations per second, `P` and `prof`; slow ones (loudness over a section) may drive evolution (`L`, `K`, μ) within bounds that never kill or freeze the world.
    - It must be the music that one sees: the change in the world should follow the real track clearly better than the same track shifted in time.
    - A run can be recorded (setting changes per generation) and played again.
@@ -95,6 +95,20 @@ Asked for by the user, each in its own session and on its own branch. All three 
 **C. The weights as a gene.** Step 3 of "Next steps", second half: near, half-near, flat, half-ring, ring, starting in equal parts; watch whether one takes over.
 
 Agreed beforehand, because A and C both add a gene: in the genome texel the weights gene sits in bits 9 to 11 of `Z` and the softness gene in bits 9 to 11 of `W` (`s0` and `s1` keep the low 9 bits). The mutation draw is `h mod n` over the genes `r, b0, b1, s0, s1, w`, then weights, then softness, only those switched on being in the list; with both off it is `h mod 6` as before.
+
+**Where the three stand (2026-12-26, evening).** Branches `claude/evo-music-c5651a` (B), `claude/evo-chance-391859` (A), `claude/evo-weight-gene-2f3656` (C), all cut from `3a22533`; nothing is merged. Each branch's `PLAN.md` holds its exact text and full log.
+
+- **B, music: goes on, the user finds it the most promising.** The first version worked on videos, but a beat rewrote the whole grid in one step. Why, and what came of it:
+  - A beat put `prof` near on every cell for some 40 generations: 42 to 49% of all cells changed within one frame (grown worlds, two seeds). `L` made even the calm way churn: lowering it kills every older cell at once (18% of the cells changed 6 frames after a beat, 2.6% without `L`, 2.4% without music). `L` is out of the mapping.
+  - The base world boils when young: 41% of the cells change in one generation at 3 000, 4% at 5 000 to 6 000. So any test of a beat needs a grown world, and with music on, a young world is grown first.
+  - Lending other settings to a passing ring (ten kinds tried) leaves nothing to see: settled stripes heal at once.
+  - **Blooms** work: a beat sows a disc in which the cells take a related genome of another colour. 45% of the cells inside have changed one frame after the beat, 0.8% outside. Most heal within half a second, some take root and grow to a territory. A loud part after a quiet one opens five at once. A slider sets their strength.
+  - Ten minutes of the test song on two seeds: no speckle, no freeze, the whole picture at most 0.5 flashes in the worst second. Strangers instead of kin flash more in parts of the picture (5.5 against 1.5 in a sixteenth, one of two seeds).
+  - Not yet: real tracks, a Bluetooth headset.
+- **A, chance: closed.** Softness of the window edges, luck drawn at birth and kept, weather that belongs to a place, a heritable tempo, rain that disturbs or brings strangers: 44 worlds of 10 000 generations in the last comparison. None beats the plain world clearly enough to go into the page. The tempo gene is led by its fastest end in 6 of 6; rain with every cell going its own way blurs in 6 of 6; rain that lends `near` for a moment is a weak hint at best. What did carry over: chance shows when it has a place and a moment, and the blooms are that.
+  - Checked on the side: a lifespan drawn per cell does not calm the young world. Deaths of old age stay under 1.5% of the cells in 8 generations while half the grid flips, so the boil is the rule and not cohorts of one age.
+- **C, the weights as a gene: deferred by the user.** In its pilot ring took over in 15 of 16 starts within a few hundred generations; its full test has not run.
+- Way of working: sessions write code only; every run is started from the coordinating session, one at a time.
 
 ## Phase 3 census
 
