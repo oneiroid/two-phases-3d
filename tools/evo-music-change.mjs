@@ -51,7 +51,7 @@ if (process.argv[1]?.endsWith('evo-music-change.mjs')) {
   const mean = v => v.length ? v.reduce((x, y) => x + y, 0) / v.length : NaN, pc = v => (isNaN(v) ? '-' : (100 * v).toFixed(1)).padStart(6), rows = [];
   const measure = async (at, k) => {const r = at.length ? await page.evaluate(([p, T]) => window.__pairs(p, T), [at.map(m => [m, k]), TILE]) : [];return [mean(r.map(v => v[0])), mean(r.map(v => v[1])), Math.max(0, ...r.map(v => v[0]))]};
   // the discs of a way: what it sows in each frame that leaves 30 more to look at
-  const discs = p => p.flatMap((f, i) => i + 30 <= L ? (f.touch?.drops || []).filter(d => d.sow && d.born === f.gen).map(d => [i, d.x, d.y, d.speed ? d.reach : d.width]) : []), some = plays.map(discs).find(d => d.length);
+  const discs = p => p.flatMap((f, i) => i + 30 <= L ? (f.touch?.drops || []).filter(d => d.sow && d.born === f.gen).map(d => [i, d.x, d.y, d.width]) : []), some = plays.map(discs).find(d => d.length);
   for (const [i, w] of ways.entries()) {
     await page.evaluate(() => window.__restore(1));await page.evaluate(f => window.__play(f), placed(plays[i], gen));
     const row = {way: w, gens: plays[i].reduce((s, f) => s + f.n, 0), beat: [], without: []};
@@ -77,7 +77,7 @@ if (process.argv[1]?.endsWith('evo-music-change.mjs')) {
   }
   const g = rows.find(r => r.way === 'gentle'), h = rows.find(r => r.way === 'beats'), ok = (c, t) => {console.log(`${c ? 'pass' : 'FAIL'}: ${t}`);if (!c) process.exitCode = 1};console.log('');
   if (g && h) {const c = h.beat[1][0] / g.beat[1][0], t = h.beat[1][1] / Math.max(1e-4, g.beat[1][1]);ok(c >= 2 && t >= 2, `6 frames after a beat, beats against gentle: ${c.toFixed(1)} times the cells, ${t.toFixed(1)} times the tiles (wanted: 2 or more of both)`)}
-  for (const r of rows) if (r.sown && !/ring=1/.test(r.way)) {
+  for (const r of rows) if (r.sown) {
     ok(r.discs[0][0] >= .4 && r.discs[0][0] > 4 * r.discs[0][1], `${r.way}: seen on the beat, ${(100 * r.discs[0][0]).toFixed(0)}% inside at +1 against ${(100 * r.discs[0][1]).toFixed(1)}% outside (wanted: 40% and four times as much)`);
     if (g) ok(r.discs[1][1] <= 1.3 * g.discs[1][1] + .01, `${r.way}: calm outside, ${(100 * r.discs[1][1]).toFixed(1)}% at +6 against ${(100 * g.discs[1][1]).toFixed(1)}% with gentle (wanted: at most 1.3 times and 1 more)`);
   }

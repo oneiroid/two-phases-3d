@@ -36,7 +36,13 @@ ok('the panel opens and names the output; the button is on', await until(() => d
 ok('a young world is grown first, at the full pace', await until(() => window.__music.last().growing && window.__music.last().n > 8 && !window.__music.last().touch), await text('#mus-now'));
 await E(() => window.__music.young(0));
 ok('a beat sows a bloom, and the pattern elsewhere stays the world\'s own', await until(() => window.__music.last().touch?.drops.some(d => d.sow?.genome?.length === 4) && window.__music.last().set.prof === undefined && window.__music.last().set.L === undefined), await text('#mus-now'));
+const slide = v => page.$eval('#mus-bloom', (e, v) => {e.value = v;e.dispatchEvent(new Event('input', {bubbles: true}))}, v), blooms = () => E(async () => {const n = new Set(), t = performance.now();while (performance.now() - t < 1500) {for (const d of window.__music.last().touch?.drops || []) if (d.sow) n.add(d.born + ',' + d.x);await new Promise(r => setTimeout(r, 8))}return n.size});
+ok('the bloom slider starts in the middle', (await page.$eval('#mus-bloom', e => e.value)) === '50' && !(await page.isDisabled('#mus-bloom')));
+await slide(0);await page.waitForTimeout(100);const none = await blooms();await slide(100);const many = await blooms();
+ok('at 0 no blooms, at the top there are, at once', none === 0 && many > 0, `${none} and ${many} in 1.5 s`);
+await slide(80);
 await page.selectOption('#mus-moves', 'beats');
+ok('other ways to move have no use for it', await page.isDisabled('#mus-bloom'));
 ok('beats break the pattern', await until(() => window.__music.last().set?.prof === 1));
 ok('loudness moves the pace', await until(() => window.__music.last().rate > 120), await text('#mus-now'));
 ok('the panel, the address and the world\'s own settings stay', (await own()) === before);
@@ -55,6 +61,7 @@ await page.waitForTimeout(1500);ok('what the page said stays', /Saved/.test(awai
 await page.click('#mus-on');
 ok('music off: the world goes on by itself', (await text('#mus-name')) === 'off' && (await page.getAttribute('#mus-on', 'aria-pressed')) === 'false' && await E(async () => {const g = window.__evo.stats().gen;await new Promise(r => setTimeout(r, 600));return window.__evo.stats().gen > g}));
 await open(url.replace('seed=7', 'seed=8'));await page.click('#mus summary');
+ok('the slider is where it was left, on a new page', (await page.$eval('#mus-bloom', e => e.value)) === '80');
 await page.setInputFiles('#mus-pick', saved);
 ok('a loaded performance replays from its own address', await until(() => window.__music.busy()) && (await E(() => window.__evo.meta().seed)) === 7, await text('#mus-name'));
 ok('and ends in the same cells', await until(() => /End of the performance/.test(document.getElementById('mus-say').textContent), null, 40000) && /the same cells/.test(await text('#mus-say')) && (await E(() => window.__evo.stats().gen)) === p.generations, await text('#mus-say'));

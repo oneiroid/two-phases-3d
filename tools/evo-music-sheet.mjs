@@ -2,10 +2,10 @@
 // Usage: flock /tmp/evo-gpu.lock env NODE_PATH=$(npm root -g) node tools/evo-music-sheet.mjs <sound.wav> <out.jpg> [from s] [seed] [way ...]
 //        WARM=<generations> grows the world first (default 10000; a young world boils: at 3 000 the base world changes 40% of its cells a generation).
 //        the first strong beat after <from> with no other within half a second (or the one with most room, in the 20 s after it).
-//        way: as in evo-music-change.mjs; default gentle blooms 'blooms:kin=0,fill=.5' 'blooms:ring=1' beats. Up to 10 rows. 2 x 2 pixels a cell.
+//        way: as in evo-music-change.mjs; default gentle blooms 'blooms:amount=1' 'blooms:kin=0,fill=.5' beats. Up to 10 rows. 2 x 2 pixels a cell.
 // Every row runs in with 1.5 s of 'gentle', so that the slow settings are in force and the first column is the same; from the beat on it goes its own way.
 import {writeFile} from 'node:fs/promises';import {openEvo, HASH} from './evo-music-lib.mjs';import {readWav} from './evo-music-synth.mjs';import {score, placed} from './evo-music-follow.mjs';import {strongBeats} from './evo-music-change.mjs';
-const [wav, out, from = 21, seed = '2304955781', ...more] = process.argv.slice(2), ways = (more.length ? more : ['gentle', 'blooms', 'blooms:kin=0,fill=.5', 'blooms:ring=1', 'beats']).slice(0, 10), t0 = Date.now(), AFTER = [1, 6, 15, 30], IN = 90;
+const [wav, out, from = 21, seed = '2304955781', ...more] = process.argv.slice(2), ways = (more.length ? more : ['gentle', 'blooms', 'blooms:amount=1', 'blooms:kin=0,fill=.5', 'beats']).slice(0, 10), t0 = Date.now(), AFTER = [1, 6, 15, 30], IN = 90;
 const sound = readWav(wav), cut = {...sound, x: sound.x.subarray(0, Math.ceil((+from + 22) * sound.rate))}, calm = score(cut, 'gentle'), strong = strongBeats(calm);
 const room = q => Math.min(99, ...strong.filter(v => v > q).map(v => v - q)), there = strong.filter(q => q >= Math.max(IN, from * 60) && q + 31 <= calm.length);
 if (!there.length) throw new Error('no strong beat there');

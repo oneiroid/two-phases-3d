@@ -3,7 +3,7 @@
 // sown genome, and the mapping's blooms.
 // Usage: node tools/evo-music-field.mjs [dir with song.wav and truth.json]      (needs g++; about 3 s)
 import {readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync} from 'node:fs';import {execFileSync} from 'node:child_process';import {join, dirname} from 'node:path';import {tmpdir} from 'node:os';import {fileURLToPath} from 'node:url';
-import {mapper, recorder, touchesOf, tuned, due, BLOOM} from '../evo/music.js';import {score, placed} from './evo-music-follow.mjs';import {readWav} from './evo-music-synth.mjs';import {pcg} from './evo-ref.mjs';
+import {mapper, recorder, touchesOf, tuned, due, strength, BLOOM} from '../evo/music.js';import {score, placed} from './evo-music-follow.mjs';import {readWav} from './evo-music-synth.mjs';import {pcg} from './evo-ref.mjs';
 const text = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../evo/evo.js'), 'utf8'), piece = name => text.split(`// <${name}>\n`)[1].split(`// </${name}>`)[0];
 export const DROPS = +/const DROPS = (\d+)/.exec(text)[1];
 export const field = new Function('DROPS', piece('field') + ';return field')(DROPS);
@@ -57,7 +57,7 @@ if (process.argv[1]?.endsWith('evo-music-field.mjs')) {
   }
   ok('and the formula in PLAN.md, within rounding', worst < .08, `largest difference ${worst.toFixed(3)}`);
   const none = field({set: {prof: 1}, drops: [], all: 0}, 5, 256), late = field({drops: [{x: 1, y: 1, born: 0, strength: 1, width: 5, speed: .5, reach: 50}]}, 100, 256), full = field({all: 1}, 5, 256);
-  ok('nothing asked, nothing picked; a ring is gone at its reach; all 1 picks every cell', !none.n && !none.all && !late.n && chance(9, 9, 256, full) === 32768);
+  ok('nothing asked, nothing picked; a lending ring is gone at its reach; all 1 picks every cell', !none.n && !none.all && !late.n && chance(9, 9, 256, full) === 32768);
   // 3. the genome of a bloom: evo.js' own code with the base world's meta-rules, among residents of many kinds
   const base = {rlo: 1, rhi: 6, wlo: -1, whi: -1, bw: 47, sw: 0, shape: 1}, code = part_ => text.split(`// <${part_}>\n`)[1].split(`// </${part_}>`)[0], fn = (from, to) => text.slice(text.indexOf(from), text.indexOf(to));
   const env = new Function('meta', 'RMAX', fn('const DISC = ', '\n\n// Genome texel') + ';' + fn('const size = ', '// The same rule for another shape') + code('colour') + code('stranger') + ';return {stranger, gcolor, fit, size}')(base, 10);
@@ -77,10 +77,31 @@ if (process.argv[1]?.endsWith('evo-music-field.mjs')) {
   const song = readWav(join(sounds, 'song.wav')), F = score(song, 'blooms'), truth = JSON.parse(readFileSync(join(sounds, 'truth.json'), 'utf8')).song;
   const D = F.flatMap((f, i) => (f.touch?.drops || []).filter(d => d.sow && d.born === f.gen).map(d => ({...d, i, n: f.n, beat: f.f.beat}))), hit = truth.filter(t => D.some(d => (d.i + 1) / 60 > t - .02 && (d.i + 1) / 60 < t + .1)).length, view = 65536;
   ok('a bloom for the kicks of the song', hit >= .95 * truth.length, `${hit} of ${truth.length}, ${D.length} in all, at most ${Math.max(...F.map(f => new Set(f.touch?.drops.map(d => d.born)).size || 0))} at a time`);
-  ok('each is sown in the frame of its beat', D.every(d => d.beat > 0 && d.n >= 2) && D.length === new Set(F.flatMap(f => (f.touch?.drops || []).filter(d => d.sow).map(d => d.born + ',' + d.x))).size);
-  const size = D.map(d => 100 * Math.PI * d.width ** 2 / view).sort((a, b) => a - b);ok('their area is 0.4 to 3% of the view', size[0] > .4 && size.at(-1) <= 3.01, `${size[0].toFixed(1)} to ${size.at(-1).toFixed(1)}%, half of them under ${size[size.length >> 1].toFixed(1)}%`);
+  // the big moments: several at once where a loud part begins after a quiet one, and nowhere else
+  const begins = {groove: 8.276, full: 33.103, again: 51.724}, by = new Map();for (const d of D) by.set(d.i, [...by.get(d.i) || [], d]);
+  const big = [...by].filter(([, v]) => v.length > 1).map(([i, v]) => ({t: (i + 1) / 60, v})), far = big.map(({v}) => Math.min(...v.flatMap((a, i) => v.slice(i + 1).map(b => Math.hypot(a.x - b.x, a.y - b.y)))));
+  ok('several at once when the loud part begins, after the break and after the stop, and on no other bar', big.length === 3 && Object.values(begins).every((t, i) => big[i].t > t - .02 && big[i].t < t + .08) && big.every(b => b.v.length === BLOOM.opening), big.map(b => `${b.v.length} at ${b.t.toFixed(2)} s`).join(', ') + ' (groove 8.28, full 33.10, again 51.72)');
+  ok('spread over the view', far.every(v => v > 40), `closest two ${Math.min(...far).toFixed(0)} cells apart, radius ${Math.max(...big.flatMap(b => b.v.map(d => d.width))).toFixed(0)}`);
+  for (const [name, most] of [['song-quiet', 3], ['clicks', 0], ['plucks', 0], ['hats', 0]]) if (existsSync(join(sounds, name + '.wav'))) {const n = score(readWav(join(sounds, name + '.wav')), 'gentle').filter(f => f.f.opens).length;ok(`${name}: ${most} beginnings`, n === most, n)}
+  const again = mapper(), opened = [];for (let i = 0; i < 1800; i++) {const o = again({on: 1, loud: .7, section: .5, bright: .5, pitch: .2, beat: 0, opens: i % 60 ? 0 : 1}, {seed: 9, K: 32, P: 225, prof: 2}, 60, 'blooms', 1 / 60, {gen: 2 * i});if (o.now) opened.push(i / 60)}
+  ok('not again for 8 seconds', opened.length === 4 && opened.every((t, i) => !i || t - opened[i - 1] >= 7.98), opened.join(', '));
+  // the slider
+  const sweep = (way, list = song) => {const G = score(list, way), d = G.flatMap((f, i) => (f.touch?.drops || []).filter(d => d.sow && d.born === f.gen).map(d => ({t: i / 60, a: Math.PI * d.width ** 2 / view}))), worst = Math.max(0, ...d.map(q => d.filter(p => p.t >= q.t && p.t < q.t + .999).reduce((s, p) => s + p.a, 0)));return {n: d.length, sum: d.reduce((s, q) => s + q.a, 0), worst, G}};
+  const steps = [0, .1, .25, .5, .75, 1].map(a => ({a, ...sweep(`blooms:amount=${a}`)}));
+  ok('the slider goes from none to clearly more', steps[0].n === 0 && steps.every((s, i) => !i || s.sum > steps[i - 1].sum) && steps[5].sum > 1.8 * steps[3].sum && steps[5].n >= 1.15 * steps[3].n, steps.map(s => `${s.a}: ${s.n} blooms, ${(100 * s.sum / 72).toFixed(1)}% of the view a second`).join('; '));
+  const kicks = G => {let top = 0, all = 0, got = 0;G.forEach(f => {top = Math.max(top * Math.exp(-1 / 300), f.f.beat);if (f.f.beat > .6 * top) {all++;got += (f.touch?.drops || []).some(d => d.sow && d.born === f.gen)}});return [got, all]};
+  ok('every strong beat has its bloom, also at the top', [3, 5].every(i => {const [a, b] = kicks(steps[i].G);return a === b}), [3, 5].map(i => kicks(steps[i].G).join(' of ')).join(', '));
+  ok('its middle is what there is without it', JSON.stringify(sweep('blooms').G) === JSON.stringify(steps[3].G) && JSON.stringify(strength(BLOOM, .5)) === JSON.stringify({...BLOOM, on: true}));
+  // the cap, under the hardest music there is: a strong beat every 0.11 s, a beginning every second, small and large views
+  let over = 0, slots = 0;for (const amount of [.5, 1]) for (const v of [{x: 128, y: 128, w: 256, h: 256}, {x: 128, y: 128, w: 64, h: 36}, {x: 256, y: 256, w: 512, h: 288}]) for (const over_ of [{}, {rest: 0, gap: [0, 0], area: [.2, .2], hits: 1}]) {
+    const m = mapper(over_), got = [];for (let i = 0; i < 1200; i++) {const o = m({on: 1, loud: 1, section: 1, bright: .5, pitch: i % 14 ? .7 : .2, beat: i % 7 ? 0 : i % 14 ? .5 : 1, opens: i % 60 ? 0 : 1}, {seed: 9, K: 32, P: 225, prof: 2}, 60, 'blooms', 1 / 60, {gen: 4 * i, view: v, amount});for (const d of o.touch?.drops || []) if (d.sow && d.born === 4 * i) got.push([i, Math.PI * d.width ** 2 / v.w / v.h]);slots = Math.max(slots, (o.touch?.drops || []).filter(d => d.sow).length, (o.touch?.drops || []).filter(d => !d.sow).length)}
+    for (const [i] of got) over = Math.max(over, got.filter(([k]) => k >= i && k < i + 59).reduce((s, q) => s + q[1], 0));
+  }
+  ok('the cap holds whatever the music, the slider and the view', over <= BLOOM.cap + .002 && over > .15 && slots <= DROPS, `at most ${(100 * over).toFixed(1)}% of the view in a second, cap ${100 * BLOOM.cap}%; at most ${slots} of ${DROPS} places in the shaders`);
+  ok('each is sown in the frame of its beat, or of a beginning', D.every(d => (d.beat > 0 || F[d.i].f.opens) && d.n >= 2) && D.length === new Set(F.flatMap(f => (f.touch?.drops || []).filter(d => d.sow).map(d => d.born + ',' + d.x))).size);
+  const size = D.filter(d => by.get(d.i).length === 1).map(d => 100 * Math.PI * d.width ** 2 / view).sort((a, b) => a - b);ok('their area is 0.4 to 3% of the view', size[0] > .4 && size.at(-1) <= 3.01, `${size[0].toFixed(1)} to ${size.at(-1).toFixed(1)}%, half of them under ${size[size.length >> 1].toFixed(1)}%`);
   const lows = D.filter(d => d.sow.r === 6).length, highs = D.filter(d => d.sow.r <= 3).length;ok('low sounds ask for wide neighbourhoods, high ones for small', lows > 20 && highs > 0, `radius 6: ${lows}, 2 or 3: ${highs}`);
-  let last = -99, close = 99;for (const d of D) if (d.beat > .6) {close = Math.min(close, d.i - last);last = d.i}
+  let last = -99, close = 99;for (const d of D) if (d.beat > .6 && by.get(d.i).length === 1) {close = Math.min(close, d.i - last);last = d.i}
   ok('strong ones never closer than the gap', close >= BLOOM.gap[0] * 60 - 1, `${close} frames`);
   ok('they land in view', D.every(d => d.x >= 0 && d.x <= 256 && d.y >= 0 && d.y <= 256));
   const ways = ['blooms', 'beats', 'tone', 'gentle'].map(m => [m, m === 'blooms' ? F : score(song, m)]), jump = G => Math.max(...G.slice(1).map((v, i) => v.rate / G[i].rate));
@@ -90,7 +111,7 @@ if (process.argv[1]?.endsWith('evo-music-field.mjs')) {
   ok('generations a frame stay even, and one is there for a bloom', due(.4, 32, true) === 2 && due(.4) === 0 && due(9.7) === 8 && due(99, 7) === 6 && F.every(f => f.n % 2 === 0));
   // 5. overrides, sides, and the record
   const t = tuned('blooms:area=.04/.02,kin=0,gap=.2');
-  ok('overrides are read', JSON.stringify(t) === '{"mode":"blooms","over":{"area":[0.04,0.02],"kin":0,"gap":[0.2,0.2]}}' && ['bloom', 'blooms:aera=3', 'blooms:many=3/4', 'blooms:area=x', 'blooms:area'].every(v => {try {tuned(v)} catch {return true}}));
+  ok('overrides are read', JSON.stringify(t) === '{"mode":"blooms","over":{"area":[0.04,0.02],"kin":0,"gap":[0.2,0.2]}}' && ['bloom', 'blooms:aera=3', 'blooms:many=3/4', 'blooms:area=x', 'blooms:area', 'blooms:top=1', 'blooms:ring=1'].every(v => {try {tuned(v)} catch {return true}}));
   const side = pan => {const m = mapper(), own = {seed: 9, L: 160, K: 32, P: 225, prof: 2}, xs = [];for (let i = 0; i < 1200; i++) {const o = m({on: 1, loud: .7, section: .5, bright: .5, pitch: .2, beat: i % 30 ? 0 : 1}, own, 60, 'blooms', 1 / 60, {gen: 4 * i, pan});for (const d of o.touch?.drops || []) if (d.sow && d.born === 4 * i) xs.push(d.x)}return xs};
   const [l, c, r] = [-1, 0, 1].map(side);ok('a sound on one side lands on that side, one in the middle anywhere', Math.max(...l) < 90 && Math.min(...r) > 166 && Math.max(...c) - Math.min(...c) > 150, `left up to ${Math.max(...l)}, middle ${Math.min(...c)} to ${Math.max(...c)}, right from ${Math.min(...r)}`);
   ok('the same sound and seed give the same blooms', JSON.stringify(side(0)) === JSON.stringify(c));

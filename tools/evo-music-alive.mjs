@@ -7,13 +7,16 @@ import {writeFile} from 'node:fs/promises';
 import {openEvo, HASH} from './evo-music-lib.mjs';import {readWav} from './evo-music-synth.mjs';import {score, flashes, player, placed} from './evo-music-follow.mjs';import {due} from '../evo/music.js';
 const [out, what, secs = 60, mode = 'blooms', seed = 2304955781, held = ''] = process.argv.slice(2), t0 = Date.now(), OWN = {seed: +seed, mu32: 279429, kin: 3, L: 160, D: 0, P: 225, bw: 47, sw: 0, K: 32, shape: 1, prof: 2};
 let frames;
-if (what.endsWith('.wav')) {const s = score(readWav(what), mode);frames = s.slice(0, secs * 60)}
+if (what.endsWith('.wav')) {                             // repeated until <seconds> are full
+  const w = readWav(what), x = new Float32Array(Math.ceil(secs * w.rate) + 1);for (let i = 0; i < x.length; i++) x[i] = w.x[i % w.x.length];
+  frames = score({...w, x}, mode).slice(0, secs * 60);if (frames.length < secs * 60) throw new Error(`only ${frames.length} frames`);
+}
 const odd = !!process.env.ODD, next = player(mode, OWN, 60, undefined, odd ? Math.floor : due);    // ODD=1: as many generations as are owed, odd numbers too, to show what that does
 if (what === 'own') frames = Array.from({length: secs * 60}, (_, i) => ({n: 8, set: {}, gen: 8 * i}));
-// a beat as often as the way to move answers one: blooms every 0.18 s, a broken pattern every 0.46 s. BEAT=<frames> for another.
+// a beat as often as the way to move answers one, and a loud part that begins every 8 s: blooms every 0.18 s, a broken pattern every 0.46 s. BEAT=<frames> for another.
 const each = +process.env.BEAT || (mode.startsWith('blooms') ? 11 : 28);
 const v = what === 'loud' ? 1 : 0, made = (n, f) => Array.from({length: n}, (_, i) => next(f(i)));
-frames ||= made(secs * 60, i => ({on: what === 'silence' ? 0 : 1, loud: v, section: v, bright: v, pitch: i / each % 2 ? .7 : .2, beat: v && i % each === 0 ? 1 : 0}));
+frames ||= made(secs * 60, i => ({on: what === 'silence' ? 0 : 1, loud: v, section: v, bright: v, pitch: i / each % 2 ? .7 : .2, beat: v && i % each === 0 ? 1 : 0, opens: v && i % 480 === 0 ? 1 : 0}));
 const G = f => f ? f.gen + f.n : 0, end = G(frames.at(-1)), rest = made(1200, () => ({on: 0, loud: 0, section: .5, bright: .5, beat: 0})), by = end - rest[0].gen;
 frames = [...frames, ...rest.map(f => ({...f, gen: f.gen + by, touch: f.touch && {...f.touch, drops: f.touch.drops.map(d => ({...d, born: d.born + by}))}}))];
 for (const f of frames) {for (const k in f.set) if (held === 'all' || held.split(',').includes(k)) delete f.set[k];if (held === 'all' || held.split(',').includes('touch')) delete f.touch}

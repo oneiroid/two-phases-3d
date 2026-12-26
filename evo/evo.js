@@ -608,6 +608,8 @@ function step(n, touch) {
   gl.viewport(0, 0, N, N);
   settings(sim.u);
   for (let i = 0; i < n; i++) {
+    const s = touch && field(touch, gen, N, true);
+    if (s && s.n && settle(s.used)) {gl.useProgram(sim.p);settings(sim.u);local = null}       // a larger radius on the grid from now on
     table(gen >>> 0);gl.uniform4uiv(sim.u.T, T);
     gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
     bindState();
@@ -622,7 +624,6 @@ function step(n, touch) {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.useProgram(sim.p);
     }
-    const s = touch && field(touch, gen, N, true);
     if (s && s.n) {sow(s);gl.useProgram(sim.p)}
     [src, dst] = [dst, src];
     gen++;
@@ -667,12 +668,14 @@ function stranger({r, kin = 0, turn = 0}, here, colour) {
   }
 }
 // </stranger>
-// Gives every sowing drop without a genome the one it will sow (d.sow.genome, four channels), and makes room for its radius in the parent scan.
-// It reads a small square of the grid back, once per drop, before the drop's first generation.
-function settle(touch) {
-  for (const d of touch.drops || []) if (d.sow && d.born <= gen) {
+// Gives the drops about to sow the genome they sow (d.sow.genome, four channels), if they have none, and makes room for its radius in the parent
+// scan (true when that grew). It reads a small square of the grid back, in the first generation in which the drop sows: that generation decides,
+// however the generations are cut into frames, so a replay that has to choose again chooses the same.
+function settle(sowing) {
+  const was = rcap;
+  for (const d of sowing) {
     if (!d.sow.genome) {
-      const R = Math.min(N, Math.max(8, Math.ceil(d.speed > 0 ? d.reach / 2 : d.width))), w = Math.min(N, 2 * R + 1), at = v => Math.max(0, Math.min(N - w, (Math.round(v) % N + N) % N - R)), b = new Uint32Array(4 * w * w), n = new Map();
+      const R = Math.min(N, Math.max(8, Math.ceil(d.width))), w = Math.min(N, 2 * R + 1), at = v => Math.max(0, Math.min(N - w, (Math.round(v) % N + N) % N - R)), b = new Uint32Array(4 * w * w), n = new Map();
       gl.bindFramebuffer(gl.FRAMEBUFFER, src.fbo);gl.readBuffer(gl.COLOR_ATTACHMENT1);
       gl.readPixels(at(d.x), at(d.y), w, w, gl.RGBA_INTEGER, gl.UNSIGNED_INT, b);gl.readBuffer(gl.COLOR_ATTACHMENT0);
       for (let i = 0; i < b.length; i += 4) if (b[i]) {const k = b.slice(i, i + 4).join();n.set(k, (n.get(k) || 0) + 1)}
@@ -680,6 +683,7 @@ function settle(touch) {
     }
     rcap = Math.max(rcap, fit(unpack(d.sow.genome), meta).r);
   }
+  return rcap > was;
 }
 // <field>
 // The field of a touch in generation g, as the shader takes it. A drop is {x, y, born, strength, width, speed, reach}: a ring that leaves
@@ -1029,7 +1033,7 @@ addEventListener('keydown', e => {
 // touch = {set, drops, all} lends further settings to some cells only: a cell uses touch.set on top with the chance its place has in that
 // generation, 1 - (1 - all)·(1 - each drop's), see field(). Drops count in generations, so a performance needs no clock.
 let drive = null;
-function play(n, set, touch) {const own = {...meta};Object.assign(meta, set);if (n > 0 && touch) settle(touch);step(n, touch);Object.assign(meta, own)}
+function play(n, set, touch) {const own = {...meta};Object.assign(meta, set);step(n, touch);Object.assign(meta, own)}
 // Draws one generation with these settings and drops it, so that their shader is ready before it is needed; touched: the same for the local pass
 function prepare(set, touched) {play(1, set, touched && {set: touched, all: 1});[src, dst] = [dst, src];gen--;bindState();sow(field({}, 0, N, true))}
 

@@ -22,7 +22,9 @@ Keep Evo in front: a page behind another tab or fully covered draws about once a
 | tone | pace, `P` | a burst | dark ring, middle flat, bright near |
 | gentle | pace, `P` | | |
 
-Stronger beats make larger blooms. A sound on the left or right lands on that side; others are spread over the part of the grid in view.
+Stronger beats make larger blooms. When a loud part begins after a quiet one, five bloom at once across the view, at most once in 8 seconds. A sound on the left or right lands on that side; others are spread over the part of the grid in view.
+
+**bloom** sets how much of this there is: none at the left, more and larger blooms toward the right, with more of them from hats and notes. It acts at once, and this browser remembers it. Whatever it is set to, the blooms of any one second cover at most a fifth of the view, so that they cannot make the whole picture flash.
 
 In all four the loudness of a whole section moves takeover `K`.
 

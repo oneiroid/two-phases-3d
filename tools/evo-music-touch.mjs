@@ -41,9 +41,9 @@ await begin(324);ok('six frames with a bloom step, it has a genome, and it shows
 if (what === 'smoke') {await close();console.log(bad ? `${bad} failed` : `all passed, ${((Date.now() - t0) / 1000).toFixed(0)} s`);process.exit(bad ? 1 : 0)}
 
 // 1. the same cells as before the drops
-const song = 'live/music/sound/song.wav', heard = existsSync(song) && readWav(song), some = heard && {...heard, x: heard.x.subarray(0, 48000 * 27)};
+const song = 'live/music/sound/song.wav', heard = existsSync(song) && readWav(song), some = heard && {...heard, x: heard.x.subarray(0, 48000 * 35)};     // 32 to 35 s: the end of the break, the loud part begins
 if (!heard) console.log('no song.wav (node tools/evo-music-synth.mjs live/music/sound): the checks that need it are left out');
-const frames = m => placed(score(some, m).slice(24 * 60), 400), through = async f => {await begin(400);return run(f => f.map(([n, s, t]) => {const q = window.__one(t);window.__evo.music.play(n, s, q);return [n, s, q]}), f)};       // the frames as played: with the genomes
+const frames = m => placed(score(some, m).slice(32 * 60), 400), through = async f => {await begin(400);return run(f => f.map(([n, s, t]) => {const q = window.__one(t);window.__evo.music.play(n, s, q);return [n, s, q]}), f)};       // the frames as played: with the genomes
 await begin(700);const plain = await cells(), beatsF = heard && frames('beats');let mine;if (heard) {await through(beatsF);mine = await cells()}
 const old = await open({rev}), o = async () => cellsOf(await old.page.evaluate(() => window.__evo.state()));
 await old.page.evaluate(() => {window.__evo.seedWorld();window.__evo.step(700)});ok(`700 generations: the same cells as ${rev}`, plain === await o(), plain);
@@ -62,7 +62,7 @@ for (const [name, set, touch] of [['one ring', {}, {set: S, drops: [ring(320)]}]
   ok(`a generation with ${name}: every cell is the one the field says`, r.wrong === 0 && r.tell > 20, `${r.wrong} wrong, ${r.picked} picked, ${r.tell} of them differ by it`);
 }
 // every cell of a generation with sowing drops is the one the copy of the pass in evo-music-field.mjs says
-for (const [name, drops] of [['kin over the edge, the pattern kept', bloom(400, {x: 3, y: 250})], ['strangers, half of them alive', bloom(400, {}, {kin: 0, fill: .5, r: 2})], ['a ring, two discs that overlap, more than the shader takes', [{x: 60, y: 60, born: 385, strength: .9, width: 3, speed: .8, reach: 40, sow: {r: 4, fill: .5, turn: 1}}, ...bloom(400, {x: 120}, {turn: 1}), ...bloom(400, {x: 130}, {kin: 0, fill: .4, turn: 2}), ...Array.from({length: DROPS}, (_, i) => bloom(400, {x: 30 * i, y: 200, width: 10}, {turn: i})).flat()]]]) {
+for (const [name, drops] of [['kin over the edge, the pattern kept', bloom(400, {x: 3, y: 250})], ['strangers, half of them alive', bloom(400, {}, {kin: 0, fill: .5, r: 2})], ['discs that overlap, one of several generations, more than the shader takes', [{x: 60, y: 60, born: 395, strength: .9, width: 15, speed: 0, life: 20, sow: {r: 4, fill: .5, turn: 1}}, ...bloom(400, {x: 120}, {turn: 1}), ...bloom(400, {x: 130}, {kin: 0, fill: .4, turn: 2}), ...Array.from({length: DROPS}, (_, i) => bloom(400, {x: 30 * i, y: 200, width: 10}, {turn: i})).flat()]]]) {
   await begin(400);const q = await run(d => window.__sow({}, {set: {P: 40}, drops: d, all: 0}), drops), f = field(q.touch, 400, 256, true), who = sown(q.A, q.was, f, 256, 2304955781, 400);let wrong = 0;
   for (let i = 0; i < 65536; i++) wrong += q.A.alive[i] !== q.C.alive[i] || q.A.age[i] !== q.C.age[i] || [0, 1, 2, 3].some(c => q.A.genome[4 * i + c] !== q.C.genome[4 * i + c]);
   ok(`a generation that sows ${name}: every cell is the one the field says`, wrong === 0 && f.used.every(d => d.sow.genome) && who.some(v => v >= 0), `${wrong} wrong, ${who.filter(v => v >= 0).length} sown by ${f.n} drops`);
@@ -71,11 +71,15 @@ const pickOf = async turn => {await begin(400);return run(d => {window.__evo.mus
 ok('the same place and turn give the same genome, another turn another', await pickOf(0) === three[0] && new Set(three).size === 3, three.join(' | '));
 // 3. record and replay
 const replay = async p => {await run(p => window.__music.replay(p, true), p);await page.waitForFunction(() => /End of the performance/.test(document.getElementById('mus-say').textContent), null, {timeout: 40000});const t = await page.textContent('#mus-say');await run(() => {window.__evo.pause(true)});return t};
-if (heard) for (const m of ['blooms', 'blooms:ring=1', 'beats']) {
+if (heard) for (const m of ['blooms', 'blooms:amount=1', 'beats']) {
   const rec = recorder(), f = await through(frames(m));rec.add(0, 400, {});for (const [n, s, t] of f) rec.add(1000 / 60, n, s, t);
   const p = {evo: 1, page: '?n=256' + await run(() => window.__evo.music.now().address), generations: rec.gen, cells: await cells(), sets: rec.sets, frames: rec.frames, ...rec.touched.length ? {touches: rec.touches, touched: rec.touched} : {}};
   if (m === 'beats') {ok('a recording without drops, as before them, replays', !p.touches && /the same cells/.test(await replay(p)));continue}
-  ok(m + ': a recording replays to the same cells', p.touches?.length > 3 && /the same cells/.test(await replay(p)), `${p.touches?.length - 1} sets of drops`);
+  const said = await replay(p), sowing = new Set(f.flatMap(q => (q[2]?.drops || []).filter(d => d.sow).map(d => d.x + ',' + d.born))).size;ok(m + ': the recording holds blooms, all with their genomes', sowing >= 5 && p.touches.every(t => !t || t.drops.every(d => !d.sow || d.sow.genome?.length === 4)), `${sowing} blooms, ${p.touches.length - 1} sets of drops`);
+  ok(m + ': it replays to the same cells', /the same cells/.test(said), said);
+  // without the genomes, and a generation at a time: they are chosen again, and the same, however the generations fall into frames
+  await begin(400);await run(f => {for (const [n, s, t] of f) {const q = window.__one(t && {...t, drops: t.drops.map(d => d.sow ? {...d, sow: {...d.sow, genome: undefined}} : d)});for (let k = 0; k < n; k++) window.__evo.music.play(1, s, q)}}, f);
+  ok(m + ': genomes chosen again, one generation at a time: the same cells', await cells() === p.cells);
   const q = JSON.parse(JSON.stringify(p));for (const d of q.touches[1].drops) d.x = (d.x + 60) % 256;ok('one drop moved is noticed', /cells differ/.test(await replay(q)));
 }
 // 4. cost

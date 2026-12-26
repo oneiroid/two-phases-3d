@@ -78,6 +78,8 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 #mus .row{display:flex;align-items:center;gap:6px;margin-top:7px;font-size:9px}
 #mus .lab{width:40px;letter-spacing:.08em}
 #mus select{font-size:10px}
+#mus input[type=range]{flex:1;width:auto}
+#mus input:disabled{opacity:.35;cursor:default}
 .mus-bars{display:grid;grid-template-columns:40px 1fr;align-items:center;gap:2px 6px;margin-top:8px;font-size:9px;line-height:13px}
 .mus-bars i{height:4px;border-radius:2px;background:rgba(125,148,175,.2);overflow:hidden}
 .mus-bars b{display:block;height:100%;background:var(--change);transform:scaleX(0);transform-origin:left}

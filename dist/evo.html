@@ -89,6 +89,8 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 #mus .row{display:flex;align-items:center;gap:6px;margin-top:7px;font-size:9px}
 #mus .lab{width:40px;letter-spacing:.08em}
 #mus select{font-size:10px}
+#mus input[type=range]{flex:1;width:auto}
+#mus input:disabled{opacity:.35;cursor:default}
 .mus-bars{display:grid;grid-template-columns:40px 1fr;align-items:center;gap:2px 6px;margin-top:8px;font-size:9px;line-height:13px}
 .mus-bars i{height:4px;border-radius:2px;background:rgba(125,148,175,.2);overflow:hidden}
 .mus-bars b{display:block;height:100%;background:var(--change);transform:scaleX(0);transform-origin:left}
@@ -151,6 +153,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
   <summary><span>music</span><span id="mus-name">off</span></summary>
   <input id="mus-pick" type="file" accept=".json" hidden>
   <div class="row"><label class="lab" for="mus-moves">moves</label><select id="mus-moves"></select><span id="mus-about"></span></div>
+  <div class="row"><label class="lab" for="mus-bloom">bloom</label><input id="mus-bloom" type="range" min="0" max="100" step="1" value="50" list="mus-mid" title="How many blooms and how large, from none"><datalist id="mus-mid"><option value="50"></option></datalist></div>
   <div class="mus-bars"><span>loud</span><i><b id="mus-loud"></b></i><span>bass</span><i><b id="mus-bass"></b></i><span>mid</span><i><b id="mus-mid"></b></i><span>treble</span><i><b id="mus-treble"></b></i></div>
   <div class="row"><span id="mus-beat" title="beat"></span><span id="mus-now"></span></div>
   <div class="row"><button id="mus-save" type="button" disabled title="Save every generation since the seed with its settings">save</button><button id="mus-load" type="button" title="Replay a saved performance. It can also be dropped on the page">load</button><button id="mus-full" type="button" title="Full screen (F)">full screen</button></div>
@@ -778,6 +781,8 @@ function step(n, touch) {
   gl.viewport(0, 0, N, N);
   settings(sim.u);
   for (let i = 0; i < n; i++) {
+    const s = touch && field(touch, gen, N, true);
+    if (s && s.n && settle(s.used)) {gl.useProgram(sim.p);settings(sim.u);local = null}       // a larger radius on the grid from now on
     table(gen >>> 0);gl.uniform4uiv(sim.u.T, T);
     gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
     bindState();
@@ -792,7 +797,6 @@ function step(n, touch) {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.useProgram(sim.p);
     }
-    const s = touch && field(touch, gen, N, true);
     if (s && s.n) {sow(s);gl.useProgram(sim.p)}
     [src, dst] = [dst, src];
     gen++;
@@ -837,12 +841,14 @@ function stranger({r, kin = 0, turn = 0}, here, colour) {
   }
 }
 // </stranger>
-// Gives every sowing drop without a genome the one it will sow (d.sow.genome, four channels), and makes room for its radius in the parent scan.
-// It reads a small square of the grid back, once per drop, before the drop's first generation.
-function settle(touch) {
-  for (const d of touch.drops || []) if (d.sow && d.born <= gen) {
+// Gives the drops about to sow the genome they sow (d.sow.genome, four channels), if they have none, and makes room for its radius in the parent
+// scan (true when that grew). It reads a small square of the grid back, in the first generation in which the drop sows: that generation decides,
+// however the generations are cut into frames, so a replay that has to choose again chooses the same.
+function settle(sowing) {
+  const was = rcap;
+  for (const d of sowing) {
     if (!d.sow.genome) {
-      const R = Math.min(N, Math.max(8, Math.ceil(d.speed > 0 ? d.reach / 2 : d.width))), w = Math.min(N, 2 * R + 1), at = v => Math.max(0, Math.min(N - w, (Math.round(v) % N + N) % N - R)), b = new Uint32Array(4 * w * w), n = new Map();
+      const R = Math.min(N, Math.max(8, Math.ceil(d.width))), w = Math.min(N, 2 * R + 1), at = v => Math.max(0, Math.min(N - w, (Math.round(v) % N + N) % N - R)), b = new Uint32Array(4 * w * w), n = new Map();
       gl.bindFramebuffer(gl.FRAMEBUFFER, src.fbo);gl.readBuffer(gl.COLOR_ATTACHMENT1);
       gl.readPixels(at(d.x), at(d.y), w, w, gl.RGBA_INTEGER, gl.UNSIGNED_INT, b);gl.readBuffer(gl.COLOR_ATTACHMENT0);
       for (let i = 0; i < b.length; i += 4) if (b[i]) {const k = b.slice(i, i + 4).join();n.set(k, (n.get(k) || 0) + 1)}
@@ -850,6 +856,7 @@ function settle(touch) {
     }
     rcap = Math.max(rcap, fit(unpack(d.sow.genome), meta).r);
   }
+  return rcap > was;
 }
 // <field>
 // The field of a touch in generation g, as the shader takes it. A drop is {x, y, born, strength, width, speed, reach}: a ring that leaves
@@ -1199,7 +1206,7 @@ addEventListener('keydown', e => {
 // touch = {set, drops, all} lends further settings to some cells only: a cell uses touch.set on top with the chance its place has in that
 // generation, 1 - (1 - all)·(1 - each drop's), see field(). Drops count in generations, so a performance needs no clock.
 let drive = null;
-function play(n, set, touch) {const own = {...meta};Object.assign(meta, set);if (n > 0 && touch) settle(touch);step(n, touch);Object.assign(meta, own)}
+function play(n, set, touch) {const own = {...meta};Object.assign(meta, set);step(n, touch);Object.assign(meta, own)}
 // Draws one generation with these settings and drops it, so that their shader is ready before it is needed; touched: the same for the local pass
 function prepare(set, touched) {play(1, set, touched && {set: touched, all: 1});[src, dst] = [dst, src];gen--;bindState();sow(field({}, 0, N, true))}
 
@@ -1287,7 +1294,9 @@ function relative(tau, least, first = .4) {
 const QUIET = -68, HEARD = -62;                         // dB below full scale: silence begins under the first and ends over the second
 // feed(samples, dt): the last SIZE samples and the seconds since the last call. All results are 0 to 1:
 //   on (0 in silence), loud, bass, mid, treble, bright (dark to bright), section (loudness over seconds against the last minute),
-//   beat (0, or the strength of an onset found in this call), pitch (of that onset: 0 only the lowest band rose, 1 only the highest).
+//   beat (0, or the strength of an onset found in this call), pitch (of that onset: 0 only the lowest band rose, 1 only the highest),
+//   opens (1 in the call in which a loud part begins after a quiet one: the level is back within 4 dB of the loudest of the last minutes after
+//   1.8 s or more below that, or it jumps 5 dB over all that was heard in at least 3 s).
 export function analyser(rateHz) {
   const re = new Float64Array(SIZE), im = new Float64Array(SIZE), win = new Float64Array(SIZE), hann = new Float64Array(SIZE), hz = rateHz / SIZE;
   // Two windows, two spectra out of one transform (one in the real part, one in the imaginary): win rises slowly and falls in the last
@@ -1299,13 +1308,18 @@ export function analyser(rateHz) {
   const range = (lo, hi) => [Math.max(1, Math.round(lo / hz)), Math.min(SIZE / 2, Math.round(hi / hz))];
   const three = [range(30, 160), range(160, 2000), range(2000, 12000)];
   const rel = {loud: relative(15, 2), bass: relative(12, 2.5), mid: relative(12, 2.5), treble: relative(12, 2.5), bright: relative(12, .25), section: relative(45, 2.5, 6)};
-  const now = {on: 0, level: -100, loud: 0, bass: 0, mid: 0, treble: 0, bright: .5, section: .5, beat: 0, pitch: .5};
-  let was = new Float64Array(BANDS), was2 = was, usual = 0, spread = 0, since = 9, slow = null, sounding = 0, top = 1e-9;
+  const now = {on: 0, level: -100, loud: 0, bass: 0, mid: 0, treble: 0, bright: .5, section: .5, beat: 0, pitch: .5, opens: 0};
+  let was = new Float64Array(BANDS), was2 = was, usual = 0, spread = 0, since = 9, slow = null, sounding = 0, top = 1e-9, peak = -100, calm = 0, age = 0;
   const smooth = (k, v, dt, up, down) => {now[k] += (v - now[k]) * ease(dt, v > now[k] ? up : down)};
   return (x, dt) => {
     let ms = 0;for (let i = SIZE / 2; i < SIZE; i++) ms += x[i] * x[i];
     now.level = 10 * Math.log10(ms / (SIZE / 2) + 1e-12);
-    now.beat = 0;since += dt;
+    now.beat = now.opens = 0;since += dt;
+    if (now.level > HEARD || age) {
+      age += dt;calm += dt;
+      if (now.level > peak - 4) {now.opens = +(age > 3 && (calm > 1.8 || now.level > peak + 5));calm = 0}
+      peak = Math.max(peak - .15 * dt, now.level);
+    }
     const sound = now.level > (sounding ? QUIET : HEARD);
     now.on += ((sound ? 1 : 0) - now.on) * ease(dt, sound ? .05 : .35);
     if (!sound) {
@@ -1355,31 +1369,40 @@ export const MOVES = [['blooms', 'beats sow blooms'], ['beats', 'beats break the
 // The tools change any of it without an edit: 'blooms:kin=0,area=.04/.02' (tuned() below).
 export const BLOOM = {
   area: [.03, .012],          // of the view, for the strongest beat
-  least: 10, most: 28,        // radius in cells, whatever the view: a smaller one is gone within a few frames
+  least: 10, most: 28,        // radius in cells: a smaller one is gone within a few frames
+  amount: .5,                 // the slider in the panel: 0 none, 0.5 the values here, 1 those in `top`; the area grows evenly from 0 to twice
+  cap: .2,                    // share of the view that all blooms of any one second may cover; small ones get 0.6 of it, an opening 0.75. The one limit against
+                              // flashes: whatever the music and the settings, less than the quarter of the picture that counts as a flash
   kin: 6,                     // sows the most common genome there, moved by this many mutation notches; 0: strangers
   r: [6, 2],                  // neighbourhood radius: strangers have it, kin move one step toward it (wide: broad stripes, small: fine grain)
   fill: 0,                    // share of the sown cells that live; 0: those that lived before, so that the pattern stays and changes colour
   soft: .33,                  // share of the radius over which the edge is ragged
   slow: 40, hold: 70,         // P inside a bloom, for so many generations, so that it lasts long enough to be seen; slow 0: not slowed
-  ring: 0,                    // 1: a thin front that runs outward instead of a disc
-  speed: .8, width: 2.5,      // of that front: cells a generation, and half its width in cells. It runs to 1.6 times the disc's radius
   weak: .5,                   // a beat of strength 0 has this share of the area of the strongest
   pitch: [.3, .65],           // the analyser's pitch that counts as low and as high
   main: .6,                   // beats over this share of the strongest of the last seconds are strong ones
   hits: .55,                  // share of the area for the others; 0: none
   faint: .25,                 // others under this share of the strongest sow nothing
   gap: [.18, .12],            // least time in seconds between two strong ones (and from one to a small one), and after a small one to the next small one
-  many: 6,                    // blooms at a time; a strong beat takes the place of the oldest (the shaders take 8)
+  many: 6,                    // blooms at a time; a strong beat takes the place of the oldest
+  opening: 5, rest: 8,        // so many at once, across the view, when a loud part begins after a quiet one, and not again for so many seconds
   pan: [.08, .35],            // a sound this far to one side begins to be placed there, and is placed there
   pace: .6,                   // share of the loudness's pull on the pace: at the full pace a bloom is healed before it is seen
+  top: {area: 2, gap: .5, most: 40, hits: .9, faint: .05, many: 8},       // at amount 1: area and gap as factors, the others in place of those above
 };
+const SLOTS = 8;                                       // the most drops of a kind the shaders take
+// BLOOM (or a changed one) at an amount from 0 to 1
+export function strength(R, amount) {
+  const a = clamp(amount), u = Math.max(0, 2 * a - 1), mix = k => R[k] + (R.top[k] - R[k]) * u, grow = a < .5 ? 2 * a : 1 + (R.top.area - 1) * u;
+  return {...R, on: a > 0, area: R.area.map(v => v * grow), gap: R.gap.map(v => v * (1 + (R.top.gap - 1) * u)), least: R.least * Math.sqrt(Math.min(1, 2 * a)), most: mix('most'), hits: mix('hits'), faint: mix('faint'), many: Math.min(SLOTS, Math.round(mix('many')))};
+}
 // 'blooms:area=.04/.02,kin=0' -> {mode, over}. a/b is a pair, a single number for a pair means both.
 export function tuned(text) {
   const [mode, list = ''] = String(text).split(/:(.*)/s), over = {};
   if (!MOVES.some(m => m[0] === mode)) throw new Error(`no such way to move: ${mode}`);
   for (const kv of list.split(',').filter(Boolean)) {
     const [k, v] = kv.split('='), n = String(v).split('/').map(Number), pair = Array.isArray(BLOOM[k]);
-    if (!(k in BLOOM) || !v || n.some(isNaN) || n.length > (pair ? 2 : 1)) throw new Error(`cannot read ${kv}`);
+    if (!(k in BLOOM) || k === 'top' || !v || n.some(isNaN) || n.length > (pair ? 2 : 1)) throw new Error(`cannot read ${kv}`);
     over[k] = pair ? [n[0], n[n.length - 1]] : n[0];
   }
   return {mode, over};
@@ -1394,13 +1417,13 @@ export const due = (owed, cap = 32, now = false) => 2 * Math.floor(Math.max(now 
 const step8 = v => 8 * Math.round(v / 8);
 // over: changes to BLOOM
 export function mapper(over = {}) {
-  const R = {...BLOOM, ...over}, two = (v, t) => Array.isArray(v) ? v[0] + (v[1] - v[0]) * t : v, r3 = v => Math.round(v * 1000) / 1000;
+  const base = {...BLOOM, ...over}, two = (v, t) => Array.isArray(v) ? v[0] + (v[1] - v[0]) * t : v, r3 = v => Math.round(v * 1000) / 1000;
   let burst = 0, held = 0, broken = 0, since = 9, tone = 2, strong = 0;
-  let wait = 0, waitStrong = 0, count = 0, blooms = [];        // a bloom: {born, life in generations, drops}
+  let wait = 0, waitStrong = 0, waitOpen = 0, clock = 0, count = 0, blooms = [], sown = [];     // a bloom: {born, life in generations, drops}; sown: [when, share of the view]
   // Where a drop lands: evenly spread over the view, each far from the one before (the R2 sequence), begun at a place given by the seed.
   // A sound on one side pulls it there.
   const place = (seed, pan, view) => {
-    const u = q => {const v = Math.imul(seed ^ q, 0x9e3779b1) >>> 0;return (v ^ v >>> 15) % 65536 / 65536}, side = clamp((Math.abs(pan) - R.pan[0]) / (R.pan[1] - R.pan[0]));
+    const u = q => {const v = Math.imul(seed ^ q, 0x9e3779b1) >>> 0;return (v ^ v >>> 15) % 65536 / 65536}, side = clamp((Math.abs(pan) - base.pan[0]) / (base.pan[1] - base.pan[0]));
     count++;
     const x = (u(1) + count * .7548776662) % 1, y = (u(2) + count * .5698402910) % 1;
     return [view.x + view.w * .84 * ((1 - side) * (x - .5) + side * (clamp(.5 + pan) - .5 + .15 * (x - .5))), view.y + view.h * .84 * (y - .5)].map(Math.round);
@@ -1408,23 +1431,37 @@ export function mapper(over = {}) {
   // f: what the analyser returned; own: the world's own meta-rules; rate: its own generations a second; where: the generation this frame
   // starts from, the part of the grid in view (its middle and size, in cells) and how far to the right the sound is (-1 to 1).
   // Gives {rate, set}, while there are blooms touch = {set, drops, all} for play(), and now: true when a new one waits to be sown.
-  return (f, own, rate, mode, dt, {gen = 0, view = {x: 128, y: 128, w: 256, h: 256}, pan = 0} = {}) => {
-    since += dt;held -= dt;if (held <= 0) burst *= Math.exp(-dt / .12);broken -= dt;wait -= dt;waitStrong -= dt;
+  // amount: the strength of the blooms now.
+  return (f, own, rate, mode, dt, {gen = 0, view = {x: 128, y: 128, w: 256, h: 256}, pan = 0, amount = base.amount} = {}) => {
+    const R = strength(base, amount), V = view.w * view.h;
+    since += dt;held -= dt;if (held <= 0) burst *= Math.exp(-dt / .12);broken -= dt;wait -= dt;waitStrong -= dt;waitOpen -= dt;clock += dt;
     strong *= Math.exp(-dt / 5);
     blooms = mode === 'blooms' ? blooms.filter(b => gen - b.born < b.life) : [];
+    while (sown.length && clock - sown[0][0] >= 1) sown.shift();
     let now = false;
+    // sows a disc: area as a share of the view, t from 0 (low) to 1 (high), limit: the share it may still take. False when there is no room for it
+    const bloom = (area, t, limit, pan) => {
+      const cells = a => Math.sqrt(Math.max(0, a) * V / Math.PI), least = Math.min(R.least, cells(.05)), w = r3(Math.min(clamp(cells(area), least, R.most), cells(limit)));
+      if (w < .7 * least || w < 2) return false;
+      while (blooms.length >= R.many) blooms.shift();
+      const [x, y] = place(own.seed, pan, view), at = {x, y, born: gen, strength: 1, speed: 0};
+      const drops = [{...at, width: w, edge: r3(R.soft * w), life: 1, sow: {r: Math.round(two(R.r, t)), kin: R.kin, fill: R.fill, turn: count}}];
+      if (R.slow) drops.push({...at, width: w + 4, edge: 6, life: R.hold});
+      blooms.push({born: gen, life: R.slow ? R.hold : 1, drops});sown.push([clock, Math.PI * w * w / V]);
+      return now = true;
+    };
+    const room = share => share * R.cap - sown.reduce((s, q) => s + q[1], 0);
+    if (mode === 'blooms' && R.on && R.opening && f.opens && waitOpen <= 0) {
+      const each = room(.75) / R.opening;                // the rest is for the next beat
+      for (let i = 0; i < R.opening; i++) bloom(R.area[0], i / Math.max(1, R.opening - 1), each, 0);
+      if (now) {waitOpen = R.rest;wait = waitStrong = R.gap[0]}
+    }
     if (f.beat) {
       strong = Math.max(strong, f.beat);
       const s = f.beat / strong, main = s > (mode === 'blooms' ? R.main : .6);
       if (mode === 'blooms') {
         const t = clamp((f.pitch - R.pitch[0]) / (R.pitch[1] - R.pitch[0])), size = (R.weak + (1 - R.weak) * f.beat) * (main ? 1 : R.hits);
-        if (size > 0 && (main ? waitStrong <= 0 : wait <= 0 && s >= R.faint && blooms.length < R.many)) {
-          if (blooms.length >= R.many) blooms.shift();
-          const [x, y] = place(own.seed, pan, view), at = {x, y, born: gen, strength: 1}, w = r3(clamp(Math.sqrt(two(R.area, t) * size * view.w * view.h / Math.PI), R.least, R.most));
-          const sow = {r: Math.round(two(R.r, t)), kin: R.kin, fill: R.fill, turn: count};
-          const drops = R.ring ? [{...at, width: R.width, speed: R.speed, reach: r3(1.6 * w), sow}] : [{...at, width: w, edge: r3(R.soft * w), speed: 0, life: 1, sow}];
-          if (R.slow && !R.ring) drops.push({...at, width: w + 4, edge: 6, speed: 0, life: R.hold});
-          blooms.push({born: gen, life: Math.max(...drops.map(d => d.speed ? d.reach / d.speed : d.life)), drops});now = true;
+        if (R.on && size > 0 && (main ? waitStrong <= 0 : wait <= 0 && s >= R.faint && blooms.length < R.many) && bloom(two(R.area, t) * size, t, room(main ? 1 : .6), pan)) {
           wait = R.gap[main ? 0 : 1];if (main) waitStrong = R.gap[0];
         }
       } else {
@@ -1439,7 +1476,7 @@ export function mapper(over = {}) {
     const lively = lo * (hi / lo) ** (mode === 'gentle' ? pace : mode === 'blooms' ? pace * R.pace : Math.max(pace * .6, burst));
     const out = {rate: rate * (lively / rate) ** on, set: {}, now}, set = out.set;
     // blooms run on to their end, into a silence too
-    if (blooms.length) out.touch = {set: R.slow ? {P: Math.min(own.P, R.slow)} : {}, drops: blooms.flatMap(b => b.drops.filter(d => gen - d.born < (d.speed ? d.reach / d.speed : d.life))), all: 0};
+    if (blooms.length) out.touch = {set: R.slow ? {P: Math.min(own.P, R.slow)} : {}, drops: blooms.flatMap(b => b.drops.filter(d => gen - d.born < d.life)), all: 0};
     if (on < .02) return out;
     const mix = (a, b, t) => a + (b - a) * t, s = clamp(1.6 * (f.section - .5) + .5);
     set.P = clamp(step8(own.P * mix(1, mix(.45, 1, Math.max(f.loud, mode === 'beats' || mode === 'tone' ? burst : 0)), on)), 1, own.P);
@@ -1489,8 +1526,12 @@ function page() {
   const $ = id => document.getElementById(id), evo = window.__evo, world = evo.music;
   const say = (t = '') => {$('mus-say').textContent = t};
   for (const [v, t] of MOVES) $('mus-moves').add(new Option(v, v)), $('mus-moves').lastChild.title = t;
-  const about = () => {$('mus-about').textContent = MOVES.find(m => m[0] === $('mus-moves').value)[1]};
+  const about = () => {$('mus-about').textContent = MOVES.find(m => m[0] === $('mus-moves').value)[1];$('mus-bloom').disabled = $('mus-moves').value !== 'blooms'};
   $('mus-moves').value = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'gentle' : 'blooms';about();$('mus-moves').onchange = about;
+  // how much blooms: remembered on this computer
+  const KEY = 'evo-bloom', amount = $('mus-bloom');
+  try {const v = localStorage.getItem(KEY);if (v !== null && +v >= 0 && +v <= 100) amount.value = v} catch {}
+  amount.oninput = () => {try {localStorage.setItem(KEY, amount.value)} catch {}};
 
   let kind = '', name = '', address = '', hear = null, started = 0, heard = 0;
   let feed = null, map = null, rec = null, stirs = -1, sound = false,   // sound: the record is whole, from the seed on
@@ -1514,9 +1555,8 @@ function page() {
   function drive(ms) {
     sync();
     const dt = ms / 1000;hear.read(buf, dt);
-    const w = world.now(), f = feed(buf, dt), m = map(f, evo.meta(), w.rate, $('mus-moves').value, dt, {gen: w.gen, view: w.view, pan: f.beat ? hear.pan() : 0});
+    const w = world.now(), growing = w.gen < young, f = feed(buf, dt), m = map(f, evo.meta(), w.rate, $('mus-moves').value, dt, {gen: w.gen, view: w.view, pan: f.beat ? hear.pan() : 0, amount: growing ? 0 : amount.value / 100});
     owed = Math.min(owed + dt * m.rate, Math.max(2, w.cap));
-    const growing = w.gen < young;
     if (growing) {m.set = {};delete m.touch;m.now = false;owed = w.cap}
     const n = due(owed, w.cap, m.now);owed = growing ? 0 : owed - n;
     world.play(n, m.set, m.touch);rec.add(ms, n, m.set, m.touch);          // the record after the play: that is where a bloom gets its genome
@@ -1646,11 +1686,11 @@ function page() {
   let rest = 0;const wake = () => {document.body.classList.remove('rest');clearTimeout(rest);if (document.fullscreenElement) rest = setTimeout(() => document.body.classList.add('rest'), 2000)};
   addEventListener('pointermove', wake);addEventListener('keydown', wake);document.addEventListener('fullscreenchange', wake);
   addEventListener('keydown', e => {
-    if (/^(INPUT|SELECT)$/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+    if (/^(INPUT|SELECT)$/.test(e.target.tagName) && e.target.type !== 'range' || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
     if (e.key.toLowerCase() === 'f') full();else if (e.key.toLowerCase() === 'm') toggle();
   });
-  // for the tests, and for trying values by hand: __music.tune({area: [.05, .02]}), __music.young(0)
-  const tune = o => {over = {...over, ...o};map &&= mapper(over);return {...BLOOM, ...over}};
+  // for the tests, and for trying values by hand: __music.tune({area: [.05, .02]}), __music.young(0). amount moves the slider
+  const tune = o => {if (o.amount !== undefined) {amount.value = 100 * o.amount;amount.oninput()}over = {...over, ...o};map &&= mapper(over);return {...BLOOM, ...over}};
   window.__music = {on, off, tune, young: v => {young = v}, replay, save, performance: performance_, last: () => last, kind: () => kind, name: () => name, busy: () => !!playing,
     clock: () => ({start: started, at: hear ? hear.at() / RATE : 0})};
 }
