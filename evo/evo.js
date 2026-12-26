@@ -17,6 +17,7 @@
 const $ = id => document.getElementById(id);
 const canvas = $('c');
 const N = Math.max(64, Math.min(2048, +(new URLSearchParams(location.search).get('n') || 512) | 0));
+const DROPS = 8;                                  // most drops at a time in the local pass (see play())
 const RMAX = 10, KMAX = (2 * RMAX + 1) ** 2 - 1;    // most candidates an empty cell can have
 const gl = canvas.getContext('webgl2', {antialias: false, alpha: false, powerPreference: 'high-performance'});
 if (!gl) {$('fail').hidden = false;throw new Error('WebGL 2 unavailable')}
@@ -188,12 +189,42 @@ void pick(ivec2 p, uvec2 u, out uvec4 par, out uint k, out bool uni){
     }
   }
 }
+#ifdef TOUCH
+// The local pass (PLAN.md, "Local settings, exact"): this program runs after the plain step, over the same source into the same target, with
+// other settings, and leaves out every cell its field does not pick. All in whole numbers, so that every graphics card picks the same cells.
+uniform int DA;                 // the chance everywhere, of 32768
+uniform int DN;
+uniform ivec4 DR[${DROPS}];     // a drop: x, y in cells; the front's distance and half its width in sixteenths of a cell
+uniform int DP[${DROPS}];       // its chance on the front, of 32768
+uniform uint TF;                // rnd(x, y, gen, 512, 3) = pcg(x ^ pcg(y ^ TF))
+// <chance>
+int chance(ivec2 p){
+  int keep = 32768 - DA;
+  for(int i = 0; i < DN; i++){
+    int dx = abs(p.x - DR[i].x), dy = abs(p.y - DR[i].y);
+    dx = min(dx, N - dx); dy = min(dy, N - dy);
+    int e = 256*(dx*dx + dy*dy), d = int(sqrt(float(e)));
+    if(d*d > e) d--;                                       // the root may round to either side of a whole number
+    if((d + 1)*(d + 1) <= e) d++;
+    int w = DR[i].w, t = w - abs(d - DR[i].z);
+    if(t <= 0) continue;
+    int v = 256*t/w;
+    v = v*(512 - v) >> 8;                                  // 0 at the edge of the front, 256 in the middle, level there
+    keep = keep*(32768 - (DP[i]*v >> 8)) >> 15;
+  }
+  return 32768 - keep;
+}
+// </chance>
+#endif
 uvec4 child(uvec2 u, uvec4 par){                       // a newborn's genome
   return mu32 != 0u && pcg(u.x ^ pcg(u.y ^ tab(441u))) < mu32 ? mutate(par, pcg(u.x ^ pcg(u.y ^ tab(442u)))) : par;
 }
 void main(){
   ivec2 p = ivec2(gl_FragCoord.xy);
   uvec2 u = uvec2(p);
+#ifdef TOUCH
+  if(int(pcg(u.x ^ pcg(u.y ^ TF)) >> 17u) >= chance(p)) discard;
+#endif
   uvec4 g = texelFetch(G, p, 0), ng = uvec4(0u);
   int age = int(texelFetch(A, p, 0).g*255. + .5);
   bool live = g.x != 0u, next = false;
@@ -282,8 +313,8 @@ void main(){
   o = vec4(col*(1. - .45*dot(v, v)), 1.);
 }`;
 
-function prog(fs, shape, prof) {
-  fs = fs.replace('#version 300 es', `#version 300 es\n#define SHAPE ${shape}\n#define PROF ${prof}`).replace('TOTALS', totals(shape, prof).join(', '));
+function prog(fs, shape, prof, touch) {
+  fs = fs.replace('#version 300 es', `#version 300 es\n#define SHAPE ${shape}\n#define PROF ${prof}${touch ? '\n#define TOUCH' : ''}`).replace('TOTALS', totals(shape, prof).join(', '));
   const p = gl.createProgram();
   for (const [t, s] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) {
     const sh = gl.createShader(t);
@@ -311,6 +342,15 @@ function programs() {
   const b = {sim: prog(SIM, meta.shape, meta.prof), show: prog(SHOW, meta.shape, meta.prof)};
   for (const q of [b.sim, b.show]) {gl.useProgram(q.p);gl.uniform1i(q.u.N, N);gl.uniform1i(q.u.A, 0);gl.uniform1i(q.u.G, 1)}
   return built[key] = b;
+}
+// the step again, for the cells a field picks; compiled when first used
+const builtTouch = [];
+function touchProgram() {
+  const key = meta.shape + 2 * meta.prof;
+  if (builtTouch[key]) return builtTouch[key];
+  const q = prog(SIM, meta.shape, meta.prof, true);
+  gl.useProgram(q.p);gl.uniform1i(q.u.N, N);gl.uniform1i(q.u.A, 0);gl.uniform1i(q.u.G, 1);
+  return builtTouch[key] = q;
 }
 function tex(format) {
   const t = gl.createTexture();
@@ -506,30 +546,65 @@ function table(g) {
   }
   for (let k = 0; k < 445; k++) T[k] = pcg((g ^ inner[k]) >>> 0);
 }
-function step(n) {
+// the settings in force, for one of the two programs
+function settings(u) {
+  gl.uniform1i(u.RS, Math.min(meta.rhi, rcap));
+  gl.uniform4i(u.rng, meta.rlo, meta.rhi, meta.wlo, meta.whi);
+  gl.uniform1ui(u.mu32, meta.mu32);
+  gl.uniform1i(u.kin, meta.kin);
+  gl.uniform1i(u.L, meta.L);
+  gl.uniform1i(u.D, meta.D);
+  gl.uniform1i(u.P, meta.P);
+  gl.uniform2i(u.wid, meta.bw, meta.sw);
+  gl.uniform1i(u.K, meta.K);
+}
+// touch: other settings for some of the cells (play() below); without it, or while its field is empty, there is one pass and nothing else.
+function step(n, touch) {
   if (n <= 0) return;
+  const own = {...meta}, there = touch && {...meta, ...touch.set};
   if (meta.mu32) rcap = Math.max(rcap, meta.rhi);       // mutation can raise a radius up to rhi
-  const {sim} = programs();
+  if (there?.mu32) rcap = Math.max(rcap, there.rhi);
+  const {sim} = programs();let local = null;
   gl.useProgram(sim.p);
   gl.viewport(0, 0, N, N);
-  gl.uniform1i(sim.u.RS, Math.min(meta.rhi, rcap));
-  gl.uniform4i(sim.u.rng, meta.rlo, meta.rhi, meta.wlo, meta.whi);
-  gl.uniform1ui(sim.u.mu32, meta.mu32);
-  gl.uniform1i(sim.u.kin, meta.kin);
-  gl.uniform1i(sim.u.L, meta.L);
-  gl.uniform1i(sim.u.D, meta.D);
-  gl.uniform1i(sim.u.P, meta.P);
-  gl.uniform2i(sim.u.wid, meta.bw, meta.sw);
-  gl.uniform1i(sim.u.K, meta.K);
+  settings(sim.u);
   for (let i = 0; i < n; i++) {
     table(gen >>> 0);gl.uniform4uiv(sim.u.T, T);
     gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
     bindState();
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const f = touch && field(touch, gen, N);
+    if (f && (f.all || f.n)) {
+      if (local) gl.useProgram(local.p);
+      else {Object.assign(meta, there);local = touchProgram();gl.useProgram(local.p);settings(local.u);Object.assign(meta, own)}
+      const u = local.u;
+      gl.uniform4uiv(u.T, T);gl.uniform1ui(u.TF, pcg((gen ^ pcg((meta.seed ^ pcg(4099)) >>> 0)) >>> 0));       // 4099 = 8·512 + 3
+      gl.uniform1i(u.DA, f.all);gl.uniform1i(u.DN, f.n);gl.uniform4iv(u.DR, f.ring);gl.uniform1iv(u.DP, f.peak);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.useProgram(sim.p);
+    }
     [src, dst] = [dst, src];
     gen++;
   }
 }
+// <field>
+// The field of a touch in generation g, as the shader takes it. A drop is {x, y, born, strength, width, speed, reach}: a ring that leaves
+// (x, y) in generation `born`, runs `speed` cells a generation, is 2·width cells wide, has the chance `strength` in its middle and fades evenly
+// to nothing at `reach` cells. With speed 0 it is a spot of radius `width` that fades over `life` generations instead.
+function field(touch, g, N) {
+  const unit = v => Math.max(0, Math.min(1, +v || 0)), wrap = v => ((Math.round(v) % N) + N) % N;
+  const ring = new Int32Array(4 * DROPS), peak = new Int32Array(DROPS);let n = 0;
+  for (const d of touch.drops || []) {
+    const age = g - d.born, life = d.speed > 0 ? d.reach / d.speed : d.life;
+    if (!(age >= 0 && age < life)) continue;
+    const c = Math.round(32768 * unit(d.strength) * (1 - age / life));
+    if (!c || n === DROPS) continue;
+    ring.set([wrap(d.x), wrap(d.y), Math.round(16 * (d.speed || 0) * age), Math.max(1, Math.round(16 * d.width))], 4 * n);
+    peak[n++] = c;
+  }
+  return {n, all: Math.round(32768 * unit(touch.all)), ring, peak};
+}
+// </field>
 const gbuf = new Uint32Array(4 * N * N);
 function readGenomes() {
   gl.bindFramebuffer(gl.FRAMEBUFFER, src.fbo);
@@ -853,10 +928,12 @@ addEventListener('keydown', e => {
 // ---- music (evo/music.js) ----
 // While drive is set the loop calls it with the frame's ms instead of stepping, and it steps through play(n, settings): settings other than
 // the world's own, lent for those n generations only, so the panel and the address keep showing the world's own.
+// touch = {set, drops, all} lends further settings to some cells only: a cell uses touch.set on top with the chance its place has in that
+// generation, 1 - (1 - all)·(1 - each drop's), see field(). Drops count in generations, so a performance needs no clock.
 let drive = null;
-function play(n, set) {const own = {...meta};Object.assign(meta, set);step(n);Object.assign(meta, own)}
-// Draws one generation with these settings and drops it, so that their shader is ready before it is needed.
-function prepare(set) {play(1, set);[src, dst] = [dst, src];gen--}
+function play(n, set, touch) {const own = {...meta};Object.assign(meta, set);step(n, touch);Object.assign(meta, own)}
+// Draws one generation with these settings and drops it, so that their shader is ready before it is needed; touched: the same for the local pass
+function prepare(set, touched) {play(1, set, touched && {set: touched, all: 1});[src, dst] = [dst, src];gen--}
 
 // ---- loop ----
 let last = performance.now(), slow = 0, tick = 0, cap = 32, owed = 0;
@@ -885,5 +962,5 @@ window.__evo = {N, flat: v => {two = !!v}, step, count, reset, put, setMeta, see
   grid: () => {count();return Array.from(px, v => v & 1)},        // alive cells, row by row from the bottom
   stats: () => ({gen, pop, alive: pop / (N * N), act, phase: phase()[0]}), pause: setPaused,
   cam: (x, y, z) => {cx = x;cy = y;zoom = zclamp(z * dpr);hold()}, camera: () => ({cx, cy, zoom, zmin: zmin(), W, H, dpr}),
-  music: {drive: f => {drive = f}, play, prepare, open: h => {readAddress(h);seedWorld()}, now: () => ({gen, rate, cap, stirs, seeded: fromSeed, address: '#' + address()})}};
+  music: {drive: f => {drive = f}, play, prepare, open: h => {readAddress(h);seedWorld()}, now: () => ({gen, rate, cap, stirs, seeded: fromSeed, address: '#' + address(), view: {x: cx, y: cy, w: Math.min(N, W / zoom), h: Math.min(N, H / zoom)}})}};
 requestAnimationFrame(loop);

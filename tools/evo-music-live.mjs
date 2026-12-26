@@ -2,15 +2,15 @@
 // Usage: flock /tmp/evo-gpu.lock env NODE_PATH=$(npm root -g) node tools/evo-music-live.mjs <sound.wav> [seconds] [mode] [W] [H]
 // Late is counted from the beat in the sound (the helper's clock: a block counts as played when an output would have played it) to the frame whose settings it changed; the screen adds a frame or two.
 import {readFileSync} from 'node:fs';import {join, dirname, basename} from 'node:path';
-import {openEvo} from './evo-music-lib.mjs';
-const [wav, secs = 25, mode = 'beats', W = 1920, H = 1080] = process.argv.slice(2), truth = JSON.parse(readFileSync(join(dirname(wav), 'truth.json'), 'utf8'))[basename(wav, '.wav')].filter(t => t < secs - .2);
+import {openEvo} from './evo-music-lib.mjs';import {tuned} from '../evo/music.js';
+const [wav, secs = 25, mode = 'ripples', W = 1920, H = 1080] = process.argv.slice(2), truth = JSON.parse(readFileSync(join(dirname(wav), 'truth.json'), 'utf8'))[basename(wav, '.wav')].filter(t => t < secs - .2);
 const {page, close, url} = await openEvo({w: +W, h: +H, helper: ['--play', wav]});
 await page.goto(url);await page.waitForFunction(() => window.__music);
 await page.evaluate(() => {
   const rows = window.__rows = [];
   const loop = () => {const l = window.__music.last(), c = window.__music.clock();if (l.f && window.__music.kind()) rows.push([(performance.timeOrigin + performance.now() - c.start) / 1000, l.f.beat, l.rate, window.__evo.stats().gen, performance.now(), l.set.prof === 1 ? 1 : 0]);requestAnimationFrame(loop)};requestAnimationFrame(loop);
 });
-page.setDefaultTimeout(4000);await page.click('#mus summary');await page.selectOption('#mus-moves', mode);await page.click('#mus-on');
+page.setDefaultTimeout(4000);await page.click('#mus summary');await page.selectOption('#mus-moves', mode.split(':')[0]);await page.evaluate(o => window.__music.tune(o), tuned(mode).over);await page.click('#mus-on');
 await page.waitForTimeout(secs * 1000);
 const r = await page.evaluate(() => window.__rows);await close();
 const dt = r.slice(1).map((x, i) => x[4] - r[i][4]).sort((a, b) => a - b), q = p => dt[Math.floor(p * (dt.length - 1))].toFixed(1), found = r.filter((x, i) => x[1] && (!i || r[i - 1][0] !== x[0])).map(x => x[0]);

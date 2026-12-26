@@ -1,37 +1,40 @@
 // Does the world live through it? Minutes of the loudest music the mapping can meet (full loudness, a beat as often as the pattern may break) or of silence.
 // Usage: flock /tmp/evo-gpu.lock env NODE_PATH=$(npm root -g) node tools/evo-music-alive.mjs <out.json> loud|quiet|silence|own|<sound.wav> <seconds> [mode] [seed] [held]
-//        held: settings kept at the world's own, to find what does harm (mu32,L,K,P,prof; all: only the pace is left).
+//        held: settings kept at the world's own, to find what does harm (L,K,P,prof,touch; all: only the pace is left).
 //        own: no music, the world at 480 a second.
-//        quiet: sound that never gets loud (every value 0, no beats). A WAV is repeated. Ends with 20 s of silence, to see the world come back. A picture every quarter: <out>-<k>.jpg
+//        quiet: sound that never gets loud (every value 0, no beats). A WAV plays once at most. Ends with 20 s of silence, to see the world come back. A picture every quarter: <out>-<k>.jpg
 import {writeFile} from 'node:fs/promises';
-import {openEvo, HASH} from './evo-music-lib.mjs';import {readWav} from './evo-music-synth.mjs';import {score, flashes} from './evo-music-follow.mjs';import {mapper, due} from '../evo/music.js';
-const [out, what, secs = 60, mode = 'beats', seed = 2304955781, held = ''] = process.argv.slice(2), t0 = Date.now(), OWN = {seed: +seed, mu32: 279429, kin: 3, L: 160, D: 0, P: 225, bw: 47, sw: 0, K: 32, shape: 1, prof: 2};
+import {openEvo, HASH} from './evo-music-lib.mjs';import {readWav} from './evo-music-synth.mjs';import {score, flashes, player, placed} from './evo-music-follow.mjs';import {due} from '../evo/music.js';
+const [out, what, secs = 60, mode = 'ripples', seed = 2304955781, held = ''] = process.argv.slice(2), t0 = Date.now(), OWN = {seed: +seed, mu32: 279429, kin: 3, L: 160, D: 0, P: 225, bw: 47, sw: 0, K: 32, shape: 1, prof: 2};
 let frames;
-if (what.endsWith('.wav')) {const s = score(readWav(what), mode);frames = Array.from({length: secs * 60}, (_, i) => s[i % s.length])}
-const map = mapper(), odd = !!process.env.ODD;let owed = 0;    // ODD=1: as many generations as are owed, odd numbers too, to show what that does
-if (what === 'own') frames = Array.from({length: secs * 60}, () => ({n: 8, set: {}}));
-const v = what === 'loud' ? 1 : 0, made = (n, f) => Array.from({length: n}, (_, i) => {const m = map(f(i), OWN, 60, mode, 1 / 60);owed += m.rate / 60;const g = odd ? Math.floor(owed) : due(owed);owed -= g;return {n: g, set: {...m.set}}});
-frames ||= made(secs * 60, i => ({on: what === 'silence' ? 0 : 1, loud: v, section: v, bright: v, beat: v && i % 28 === 0 ? 1 : 0}));
-frames = [...frames, ...made(1200, () => ({on: 0, loud: 0, section: .5, bright: .5, beat: 0}))];
-for (const f of frames) for (const k in f.set) if (held === 'all' || held.split(',').includes(k)) delete f.set[k];
+if (what.endsWith('.wav')) {const s = score(readWav(what), mode);frames = s.slice(0, secs * 60)}
+const odd = !!process.env.ODD, next = player(mode, OWN, 60, undefined, odd ? Math.floor : due);    // ODD=1: as many generations as are owed, odd numbers too, to show what that does
+if (what === 'own') frames = Array.from({length: secs * 60}, (_, i) => ({n: 8, set: {}, gen: 8 * i}));
+// a beat as often as the way to move answers one: ripples every 0.18 s, a broken pattern every 0.46 s. BEAT=<frames> for another.
+const each = +process.env.BEAT || (mode.startsWith('ripples') ? 11 : 28);
+const v = what === 'loud' ? 1 : 0, made = (n, f) => Array.from({length: n}, (_, i) => next(f(i)));
+frames ||= made(secs * 60, i => ({on: what === 'silence' ? 0 : 1, loud: v, section: v, bright: v, pitch: i / each % 2 ? .7 : .2, beat: v && i % each === 0 ? 1 : 0}));
+const G = f => f ? f.gen + f.n : 0, end = G(frames.at(-1)), rest = made(1200, () => ({on: 0, loud: 0, section: .5, bright: .5, beat: 0})), by = end - rest[0].gen;
+frames = [...frames, ...rest.map(f => ({...f, gen: f.gen + by, touch: f.touch && {...f.touch, drops: f.touch.drops.map(d => ({...d, born: d.born + by}))}}))];
+for (const f of frames) {for (const k in f.set) if (held === 'all' || held.split(',').includes(k)) delete f.set[k];if (held === 'all' || held.split(',').includes('touch')) delete f.touch}
 const {page, close, url} = await openEvo({w: 512, h: 512, hash: HASH.replace(/seed=\d+/, 'seed=' + seed), extra: `
 const LIN = Float32Array.from({length: 256}, (_, i) => {const c = i / 255;return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4}), buf = new Uint8Array(4 * 128 * 128);
 // steps the frames and returns, for each, the mean luminance of the 8 x 8 patches of 32 cells of the drawn picture (2 x 2 cells a pixel)
 window.__run = fr => {
   const kept = [W, H, cx, cy, zoom], out = [];W = H = 128;cx = cy = N / 2;zoom = 128 / N;
-  for (const [n, s] of fr) {
-    play(n, s);draw();gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.UNSIGNED_BYTE, buf);const t = new Float32Array(64);
+  for (const [n, s, touch] of fr) {
+    play(n, s, touch);draw();gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.UNSIGNED_BYTE, buf);const t = new Float32Array(64);
     for (let y = 0, i = 0; y < 128; y++) for (let x = 0; x < 128; x++, i += 4) t[(y >> 4) * 8 + (x >> 4)] += (.2126 * LIN[buf[i]] + .7152 * LIN[buf[i + 1]] + .0722 * LIN[buf[i + 2]]) / 256;
     out.push(Array.from(t, v => +v.toFixed(4)));
   }
   [W, H, cx, cy, zoom] = kept;return out;
 };`});
 await page.goto(url);await page.waitForFunction(() => window.__evo && window.__run);
-await page.evaluate(() => {const e = window.__evo;e.pause(true);e.seedWorld();for (const prof of [0, 1, 2]) e.music.prepare({prof});for (const x of document.querySelectorAll('.hud,#hint')) x.style.display = 'none';e.cam(128, 128, 2);for (let i = 0; i < 20; i++) {e.step(100);e.count()}});
-const rows = [], light = [], every = 240;let k = 0;
+await page.evaluate(() => {const e = window.__evo;e.pause(true);e.seedWorld();for (const prof of [0, 1, 2]) e.music.prepare({prof});e.music.prepare({}, {prof: 1});for (const x of document.querySelectorAll('.hud,#hint')) x.style.display = 'none';e.cam(128, 128, 2);for (let i = 0; i < 20; i++) {e.step(100);e.count()}});
+const rows = [], light = [], every = 240;const START = await page.evaluate(() => window.__evo.stats().gen);let k = 0, extra = 0;      // extra: the census steps the world by itself now and then
 for (let i = 0; i < frames.length; i += every) {
-  light.push(...await page.evaluate(q => window.__run(q), frames.slice(i, i + every).map(f => [f.n, f.set])));
-  const c = await page.evaluate(() => window.__evo.census());rows.push({s: Math.round((i + every) / 60), gen: c.gen, alive: c.aliveMean, change: c.change, blink: c.blink, structure: c.structure, kinds: c.kindsEff, lead: c.lead});
+  light.push(...await page.evaluate(q => window.__run(q), placed(frames.slice(i, i + every), START + frames[i].gen + extra)));
+  const c = await page.evaluate(() => window.__evo.census());extra = c.gen - START - G(frames[Math.min(frames.length, i + every) - 1]);rows.push({s: Math.round((i + every) / 60), gen: c.gen, alive: c.aliveMean, change: c.change, blink: c.blink, structure: c.structure, kinds: c.kindsEff, lead: c.lead});
   if (i + every >= (k + 1) * frames.length / 4) await writeFile(`${out}-${++k}.jpg`, await page.evaluate(() => new Promise(r => {window.__evo.pause(true);requestAnimationFrame(() => requestAnimationFrame(r))})).then(() => page.screenshot({type: 'jpeg', quality: 85})));
   if (rows.length % 5 === 0) console.log(JSON.stringify(rows[rows.length - 1]));
 }

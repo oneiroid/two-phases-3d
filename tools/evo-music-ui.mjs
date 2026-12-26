@@ -25,7 +25,7 @@ await E(() => {window.__evo.seedWorld();window.__evo.step(20);window.__evo.music
 ok('play() without other settings is step()', (await E(() => JSON.stringify(window.__evo.state()))) === plain);
 
 await page.click('#mus summary');
-ok('three ways to move, beats first', (await page.$$eval('#mus-moves option', o => o.map(e => e.value).join())) === 'beats,tone,gentle' && (await page.$eval('#mus-moves', e => e.value)) === 'beats');
+ok('four ways to move, ripples first', (await page.$$eval('#mus-moves option', o => o.map(e => e.value).join())) === 'ripples,beats,tone,gentle' && (await page.$eval('#mus-moves', e => e.value)) === 'ripples');
 ok('no file, tab or input to choose; save waits for music', !(await page.$('#mus-file, #mus-tab, #mus-in, #mus audio')) && (await page.isDisabled('#mus-save')) && (await page.getAttribute('#mus-on', 'aria-pressed')) === 'false');
 await page.click('#mus summary');
 await E(() => {window.__evo.seedWorld();window.__evo.pause(false)});
@@ -33,6 +33,8 @@ const before = await own();
 await page.click('#mus-on');
 ok('one press: the sound of the computer is heard', await until(() => window.__music.kind() === 'sound' && window.__music.last().f?.on > .5));
 ok('the panel opens and names the output; the button is on', await until(() => document.getElementById('mus-name').textContent === 'kick.wav') && (await page.$eval('#mus', e => e.open)) && (await page.getAttribute('#mus-on', 'aria-pressed')) === 'true', await text('#mus-name'));
+ok('a beat drops a ripple, and the pattern elsewhere stays the world\'s own', await until(() => window.__music.last().touch?.drops.length > 0 && window.__music.last().set.prof === undefined), await text('#mus-now'));
+await page.selectOption('#mus-moves', 'beats');
 ok('beats break the pattern', await until(() => window.__music.last().set?.prof === 1));
 ok('loudness moves the pace', await until(() => window.__music.last().rate > 120), await text('#mus-now'));
 ok('the panel, the address and the world\'s own settings stay', (await own()) === before);
@@ -46,7 +48,7 @@ ok('and the page says that no sound comes', await until(() => /^No sound from ki
 // save and replay
 let [d] = await Promise.all([page.waitForEvent('download'), page.click('#mus-save')]);const saved = join(dir, 'p.json');await d.saveAs(saved);
 const p = JSON.parse(await readFile(saved, 'utf8'));
-ok('save gives a performance with address, settings and cells', p.evo === 1 && !JSON.stringify(p).includes('kick') && p.page.startsWith('?n=64#sp=R2') && p.frames.length > 60 && p.sets.length > 3 && p.generations > 100, `${p.generations} generations, ${p.sets.length} settings, ${JSON.stringify(p).length} bytes`);
+ok('save gives a performance with address, settings and cells', p.evo === 1 && !JSON.stringify(p).includes('kick') && p.page.startsWith('?n=64#sp=R2') && p.frames.length > 60 && p.sets.length > 3 && p.touches?.length > 1 && p.generations > 100, `${p.generations} generations, ${p.sets.length} settings, ${p.touches?.length - 1} sets of drops, ${JSON.stringify(p).length} bytes`);
 await page.waitForTimeout(1500);ok('what the page said stays', /Saved/.test(await text('#mus-say')));
 await page.click('#mus-on');
 ok('music off: the world goes on by itself', (await text('#mus-name')) === 'off' && (await page.getAttribute('#mus-on', 'aria-pressed')) === 'false' && await E(async () => {const g = window.__evo.stats().gen;await new Promise(r => setTimeout(r, 600));return window.__evo.stats().gen > g}));

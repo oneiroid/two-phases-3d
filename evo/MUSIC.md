@@ -17,11 +17,14 @@ Keep Evo in front: a page behind another tab or fully covered draws about once a
 
 | | loudness | a beat | bright or dark sound |
 |---|---|---|---|
-| beats | pace, update chance `P` | breaks the pattern for about 0.1 s, and a burst of generations knits it again | |
+| ripples (the default) | pace, update chance `P` | drops a ring that runs out from one place and breaks the pattern only where it passes; the pace swells and falls | low: wide, slow and far; high: small and quick |
+| beats | pace, `P` | breaks the whole pattern for about 0.1 s, and a burst of generations knits it again | |
 | tone | pace, `P` | a burst | dark ring, middle flat, bright near |
 | gentle | pace, `P` | | |
 
-In all three the loudness of a whole section moves the slow settings: life `L` and takeover `K`.
+Stronger beats make stronger and wider ripples. A sound on the left or right lands on that side; others are spread over the part of the grid in view.
+
+In all four the loudness of a whole section moves the slow settings: life `L` and takeover `K`.
 
 **save** writes a performance: the address, every generation since the seed with its settings, and a fingerprint of the cells. Load it with **load** or drop it on the page. It replays without sound and says at the end whether the cells are the same.
 
