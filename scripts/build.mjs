@@ -40,7 +40,9 @@ console.log('built dist/two-phases-3d.html (%d bytes), dist/artifact.html (%d by
 for (const name of ['petri', 'life', 'evo']) {
   html = rd(`${name}/index.html`);
   swap(`<link rel="stylesheet" href="${name}.css">`, `<style>\n${rd(`${name}/${name}.css`)}</style>`);
-  swap(`<script type="module" src="${name}.js"></script>`, `<script type="module">\n${rd(`${name}/${name}.js`)}</script>`);
+  // every module of the piece's own folder goes in as an inline module, in the same order
+  for (const [tag, file] of html.matchAll(/<script type="module" src="([\w-]+\.js)"><\/script>/g)) swap(tag, `<script type="module">\n${rd(`${name}/${file}`)}</script>`);
+  if (/<script[^>]* src="[\w-]+\.js"/.test(html)) throw new Error(`${name}: a script was not inlined`);
   writeFileSync(join(root, `dist/${name}.html`), html);
   const part = html
     .replace(/^<!doctype html>\s*/i, '')

@@ -459,7 +459,7 @@ function seedWorld(o = {}) {
     alive[i] = 1;genomes.set(packs[s], 4 * i);
     if (meta.L) ages[i] = rnd(seed, x, y, 0, 0, 7) % meta.L;
   }
-  upload(0, 0, N, N, alive, genomes, ages);
+  upload(0, 0, N, N, alive, genomes, ages);fromSeed = true;
   rcap = Math.max(...species.map(q => q.r));
   gen = 0;hist.length = 0;censusReset(species.map(pack));
   showWorld();
@@ -581,7 +581,8 @@ gl.bindFramebuffer(gl.FRAMEBUFFER, src.fbo);
 const readRG = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_FORMAT) === gl.RG && gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE) === gl.UNSIGNED_BYTE;
 const px = readRG ? new Uint16Array(N * N) : new Uint32Array(N * N), bytes = new Uint8Array(px.buffer);
 let pop = 0, act = 0, calm = 0, settledAt = -1, lastSay = 0;
-function stir() {calm = 0;settledAt = -1}                     // the grid was disturbed: any earlier verdict is void
+let stirs = 0, fromSeed = false;    // how often, and whether the grid is what its seed made of it
+function stir() {calm = 0;settledAt = -1;stirs++;fromSeed = false}                     // the grid was disturbed: any earlier verdict is void
 function count() {
   gl.bindFramebuffer(gl.FRAMEBUFFER, src.fbo);
   gl.readPixels(0, 0, N, N, readRG ? gl.RG : gl.RGBA, gl.UNSIGNED_BYTE, bytes);
@@ -849,6 +850,14 @@ addEventListener('keydown', e => {
   else if (k === 'r') {cx = cy = N / 2;zoom = home();hold()}
 });
 
+// ---- music (evo/music.js) ----
+// While drive is set the loop calls it with the frame's ms instead of stepping, and it steps through play(n, settings): settings other than
+// the world's own, lent for those n generations only, so the panel and the address keep showing the world's own.
+let drive = null;
+function play(n, set) {const own = {...meta};Object.assign(meta, set);step(n);Object.assign(meta, own)}
+// Draws one generation with these settings and drops it, so that their shader is ready before it is needed.
+function prepare(set) {play(1, set);[src, dst] = [dst, src];gen--}
+
 // ---- loop ----
 let last = performance.now(), slow = 0, tick = 0, cap = 32, owed = 0;
 function loop(now) {
@@ -856,7 +865,8 @@ function loop(now) {
   const dt = Math.min(100, now - last);last = now;
   // keep the frame rate: drop generations when frames run long, give them back when there is room
   if (dt > 26) {if (++slow > 4 && cap > 1) {cap = Math.max(1, cap >> 1);slow = 0}} else if (dt < 19 && cap < 32 && tick % 30 === 0) cap++;
-  if (!paused) {
+  if (!paused && drive) drive(dt);
+  else if (!paused) {
     owed = Math.min(owed + dt * rate / 1000, cap);
     let n = Math.floor(owed);owed -= n;
     if (n && !cbusy && now - clast > 3000) {step(n - 1);snap();step(1);pageCensus()} else step(n);
@@ -874,5 +884,6 @@ window.__evo = {N, flat: v => {two = !!v}, step, count, reset, put, setMeta, see
   setRule: t => setRule(parseRule(t)), rule: () => ({...species[0]}), species: () => species.map(gText), meta: () => ({...meta}),
   grid: () => {count();return Array.from(px, v => v & 1)},        // alive cells, row by row from the bottom
   stats: () => ({gen, pop, alive: pop / (N * N), act, phase: phase()[0]}), pause: setPaused,
-  cam: (x, y, z) => {cx = x;cy = y;zoom = zclamp(z * dpr);hold()}, camera: () => ({cx, cy, zoom, zmin: zmin(), W, H, dpr})};
+  cam: (x, y, z) => {cx = x;cy = y;zoom = zclamp(z * dpr);hold()}, camera: () => ({cx, cy, zoom, zmin: zmin(), W, H, dpr}),
+  music: {drive: f => {drive = f}, play, prepare, open: h => {readAddress(h);seedWorld()}, now: () => ({gen, rate, cap, stirs, seeded: fromSeed, address: '#' + address()})}};
 requestAnimationFrame(loop);
