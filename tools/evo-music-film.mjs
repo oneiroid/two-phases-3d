@@ -4,12 +4,12 @@
 // Beside the film: <out>.jpg, 24 frames from its middle second on; <out>.mp4.txt, the progress. The sound before <from> is analysed but not filmed.
 import {spawn} from 'node:child_process';import {writeFileSync, createWriteStream} from 'node:fs';
 import {openEvo, HASH} from './evo-music-lib.mjs';import {readWav} from './evo-music-synth.mjs';import {score, placed} from './evo-music-follow.mjs';
-const [wav, out, a = 0, b = 30, mode = 'ripples', W = 1280, H = 720, seed] = process.argv.slice(2), t0 = Date.now();
+const [wav, out, a = 0, b = 30, mode = 'blooms', W = 1280, H = 720, seed] = process.argv.slice(2), t0 = Date.now();
 const sound = readWav(wav), all = score({...sound, x: sound.x.subarray(0, Math.ceil(+b * sound.rate) + 1)}, mode, undefined, 60, {x: 128, y: 128, w: 256 * Math.min(1, W / H), h: 256 * Math.min(1, H / W)}), frames = all.slice(Math.round(a * 60), Math.round(b * 60));
 const {page, close, url} = await openEvo({w: +W, h: +H, hash: seed ? HASH.replace(/seed=\d+/, 'seed=' + seed) : HASH, extra: `
-window.__shoot = fr => fr.map(([n, set, touch]) => {play(n, set, touch);draw();return canvas.toDataURL('image/jpeg', .93).slice(23)});`});
+window.__shoot = fr => fr.map(([n, set, touch]) => {play(n, set, __one(touch));draw();return canvas.toDataURL('image/jpeg', .93).slice(23)});`});
 await page.goto(url);await page.waitForFunction(() => window.__evo && window.__shoot);
-await page.evaluate(() => {const e = window.__evo;e.pause(true);e.seedWorld();for (const prof of [0, 1, 2]) e.music.prepare({prof});e.music.prepare({}, {prof: 1});for (let i = 0; i < 20; i++) {e.step(100);e.count()}});
+await page.evaluate(w => window.__warm(w), +(process.env.WARM || 10000));
 const send = placed(frames, await page.evaluate(() => window.__evo.stats().gen));
 const raw = createWriteStream(out + '.mjpeg'), sheet = [];
 for (let i = 0; i < frames.length; i += 20) {

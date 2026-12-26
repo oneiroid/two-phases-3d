@@ -25,7 +25,7 @@ await E(() => {window.__evo.seedWorld();window.__evo.step(20);window.__evo.music
 ok('play() without other settings is step()', (await E(() => JSON.stringify(window.__evo.state()))) === plain);
 
 await page.click('#mus summary');
-ok('four ways to move, ripples first', (await page.$$eval('#mus-moves option', o => o.map(e => e.value).join())) === 'ripples,beats,tone,gentle' && (await page.$eval('#mus-moves', e => e.value)) === 'ripples');
+ok('four ways to move, blooms first', (await page.$$eval('#mus-moves option', o => o.map(e => e.value).join())) === 'blooms,beats,tone,gentle' && (await page.$eval('#mus-moves', e => e.value)) === 'blooms');
 ok('no file, tab or input to choose; save waits for music', !(await page.$('#mus-file, #mus-tab, #mus-in, #mus audio')) && (await page.isDisabled('#mus-save')) && (await page.getAttribute('#mus-on', 'aria-pressed')) === 'false');
 await page.click('#mus summary');
 await E(() => {window.__evo.seedWorld();window.__evo.pause(false)});
@@ -33,7 +33,9 @@ const before = await own();
 await page.click('#mus-on');
 ok('one press: the sound of the computer is heard', await until(() => window.__music.kind() === 'sound' && window.__music.last().f?.on > .5));
 ok('the panel opens and names the output; the button is on', await until(() => document.getElementById('mus-name').textContent === 'kick.wav') && (await page.$eval('#mus', e => e.open)) && (await page.getAttribute('#mus-on', 'aria-pressed')) === 'true', await text('#mus-name'));
-ok('a beat drops a ripple, and the pattern elsewhere stays the world\'s own', await until(() => window.__music.last().touch?.drops.length > 0 && window.__music.last().set.prof === undefined), await text('#mus-now'));
+ok('a young world is grown first, at the full pace', await until(() => window.__music.last().growing && window.__music.last().n > 8 && !window.__music.last().touch), await text('#mus-now'));
+await E(() => window.__music.young(0));
+ok('a beat sows a bloom, and the pattern elsewhere stays the world\'s own', await until(() => window.__music.last().touch?.drops.some(d => d.sow?.genome?.length === 4) && window.__music.last().set.prof === undefined && window.__music.last().set.L === undefined), await text('#mus-now'));
 await page.selectOption('#mus-moves', 'beats');
 ok('beats break the pattern', await until(() => window.__music.last().set?.prof === 1));
 ok('loudness moves the pace', await until(() => window.__music.last().rate > 120), await text('#mus-now'));

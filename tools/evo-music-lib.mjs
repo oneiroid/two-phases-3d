@@ -9,7 +9,12 @@ export let BASE = '';
 const LOAD = `
 const kept = [];
 window.__save = () => {const s = state();kept.push({alive: Uint8Array.from(s.alive), age: Uint8Array.from(s.age), genome: Uint16Array.from(s.genome), gen, rcap});return kept.length};
-window.__restore = id => {const k = kept[id - 1];upload(0, 0, N, N, k.alive, k.genome, k.age);gen = k.gen;rcap = k.rcap;snapGen = null};
+// Frames made in Node carry copies of their drops. A drop that sows gets its genome when it is first played, so all its copies must be one object.
+const drops = new Map();window.__fresh = () => drops.clear();
+window.__one = touch => touch && {...touch, drops: touch.drops.map(d => {if (!d.sow || d.sow.genome) return d;const k = JSON.stringify(d);if (!drops.has(k)) drops.set(k, d);return drops.get(k)})};
+// grows the world to g generations (paused, from its seed) with every shader the music needs ready
+window.__warm = g => {const e = window.__evo;e.pause(true);e.seedWorld();for (const prof of [0, 1, 2]) e.music.prepare({prof});e.music.prepare({}, {P: 40});for (let i = 0; i < g; i += 100) {e.step(100);e.count()}return e.stats().gen};
+window.__restore = id => {window.__fresh();const k = kept[id - 1];upload(0, 0, N, N, k.alive, k.genome, k.age);gen = k.gen;rcap = k.rcap;snapGen = null};
 `;
 const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wav': 'audio/wav', '.json': 'application/json'};
 export async function openEvo({w = 1280, h = 720, extra = '', args = [], n = 256, file = 'evo/index.html', launch = {}, context = {}, hash = HASH, helper, rev} = {}) {

@@ -17,14 +17,16 @@ Keep Evo in front: a page behind another tab or fully covered draws about once a
 
 | | loudness | a beat | bright or dark sound |
 |---|---|---|---|
-| ripples (the default) | pace, update chance `P` | drops a ring that runs out from one place and breaks the pattern only where it passes; the pace swells and falls | low: wide, slow and far; high: small and quick |
+| blooms (the default) | pace, update chance `P` | in one place the stripes turn into another kind, in a colour of its own; their neighbours take the place back within about half a second, and now and then the new kind stays | low: large, broad stripes; high: small, fine grain |
 | beats | pace, `P` | breaks the whole pattern for about 0.1 s, and a burst of generations knits it again | |
 | tone | pace, `P` | a burst | dark ring, middle flat, bright near |
 | gentle | pace, `P` | | |
 
-Stronger beats make stronger and wider ripples. A sound on the left or right lands on that side; others are spread over the part of the grid in view.
+Stronger beats make larger blooms. A sound on the left or right lands on that side; others are spread over the part of the grid in view.
 
-In all four the loudness of a whole section moves the slow settings: life `L` and takeover `K`.
+In all four the loudness of a whole section moves takeover `K`.
+
+A new world is noise for its first few thousand generations. With music on it is grown to generation 6 000 at full pace first, which takes some seconds; the panel shows how far it is. With reduced motion set in the system it is not.
 
 **save** writes a performance: the address, every generation since the seed with its settings, and a fingerprint of the cells. Load it with **load** or drop it on the page. It replays without sound and says at the end whether the cells are the same.
 

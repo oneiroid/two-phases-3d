@@ -3,7 +3,7 @@
 // Late is counted from the beat in the sound (the helper's clock: a block counts as played when an output would have played it) to the frame whose settings it changed; the screen adds a frame or two.
 import {readFileSync} from 'node:fs';import {join, dirname, basename} from 'node:path';
 import {openEvo} from './evo-music-lib.mjs';import {tuned} from '../evo/music.js';
-const [wav, secs = 25, mode = 'ripples', W = 1920, H = 1080] = process.argv.slice(2), truth = JSON.parse(readFileSync(join(dirname(wav), 'truth.json'), 'utf8'))[basename(wav, '.wav')].filter(t => t < secs - .2);
+const [wav, secs = 25, mode = 'blooms', W = 1920, H = 1080] = process.argv.slice(2), truth = JSON.parse(readFileSync(join(dirname(wav), 'truth.json'), 'utf8'))[basename(wav, '.wav')].filter(t => t < secs - .2);
 const {page, close, url} = await openEvo({w: +W, h: +H, helper: ['--play', wav]});
 await page.goto(url);await page.waitForFunction(() => window.__music);
 await page.evaluate(() => {
