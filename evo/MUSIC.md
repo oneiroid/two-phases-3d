@@ -1,23 +1,17 @@
 # Evo plays along with music
 
-Start the server `evo-music` from `.claude/launch.json`, or:
+1. Start Evo:
 
-```bash
-python3 -m http.server 8092 --bind 127.0.0.1
-```
+   ```bash
+   python3 tools/evo-music.py
+   ```
 
-Open this address (the ring version of the base world):
+2. Open the address it prints and press **music** (or M).
+3. Play anything on this computer: VLC, YouTube, a game.
 
-```
-http://127.0.0.1:8092/evo/index.html?n=256#sp=R5,B25..42,S24..46,W-1;R3,B8..14,S6..14,W-1&mu32=279429&r=1..6&w=-1..-1&kin=3&L=160&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=2&start=patches,0.5&seed=2304955781
-```
+The page hears what the current output device plays, whichever program it comes from, and follows when the output changes. The panel names the device and says so when no sound comes from it. It never listens to a microphone: anything that is not an output is passed on as silence. The volume does not matter, and what you hear does not change. It needs PipeWire (`pw-record`, `pw-dump`).
 
-The panel **music** is at the bottom left.
-
-- **A file:** press **file**, or drop an audio file on the page.
-- **YouTube:** play the video in another Chrome tab. Press **tab**, choose that tab, switch on "Also share tab audio". Evo stays in front; keep it so, because a page behind another tab draws about once a second (a video in a tab behind plays on). A window or the whole screen has no sound on Linux.
-- **VLC and everything else:** run `tools/evo-music-input.sh` in a terminal and leave it running. Press **input**; the page picks "Evo music" by itself. Ctrl+C in the terminal removes the input again.
-- **F** is full screen; the panels hide while the pointer rests.
+Keep Evo in front: a page behind another tab or fully covered draws about once a second. Play a YouTube video in another window or a tab behind. **F** is full screen; the panels hide while the pointer rests.
 
 **speed** is the pace in silence; music lifts it to 480 generations a second. **moves** chooses how the world answers:
 
@@ -29,6 +23,6 @@ The panel **music** is at the bottom left.
 
 In all three the loudness of a whole section moves the slow settings: life `L` and takeover `K`.
 
-**save** writes a performance: the address, every generation since the seed with its settings, and a fingerprint of the cells. Load it with **file** or drop it. It replays without sound and says at the end whether the cells are the same.
+**save** writes a performance: the address, every generation since the seed with its settings, and a fingerprint of the cells. Load it with **load** or drop it on the page. It replays without sound and says at the end whether the cells are the same.
 
-The page analyses the sound itself and sends it nowhere.
+The sound stays on this computer: `tools/evo-music.py` answers on 127.0.0.1 only, reads the output only while a page has music on, and other web sites cannot read it.

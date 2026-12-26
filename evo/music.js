@@ -1,4 +1,5 @@
-// Evo plays along with music: a file, a browser tab or an audio input. The sound is analysed here and goes nowhere else.
+// Evo plays along with whatever this computer plays: tools/evo-music.py, which also serves the page, passes on the sound of the current
+// output device. It is analysed here and goes nowhere else.
 // Nothing is drawn over the world. The music moves its settings: generations per second, P, prof, L and K, none of which needs a restart.
 // What each of them does to a running world was measured first (tools/evo-music-probe.mjs, PLAN.md "Music"):
 //   prof near instead of ring, for a tenth of a second   the stripes break into foam within a frame and knit together again in about 100 generations
@@ -148,7 +149,7 @@ export function mapper() {
 }
 
 // ---- performances: every generation since the world's seed, with the settings it was made with ----
-// {evo: 1, page, frames: [ms, generations, index into sets, ...], sets, cells, track}. sets[0] is {}: the world's own settings.
+// {evo: 1, page, frames: [ms, generations, index into sets, ...], sets, cells}. sets[0] is {}: the world's own settings.
 // ms 0 marks generations made while no music played; a replay runs through them without waiting.
 export function recorder() {
   const frames = [], sets = [{}], index = new Map([['{}', 0]]);let gen = 0, ms = 0;
@@ -175,10 +176,10 @@ function page() {
   const about = () => {$('mus-about').textContent = MOVES.find(m => m[0] === $('mus-moves').value)[1]};
   $('mus-moves').value = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'gentle' : 'beats';about();$('mus-moves').onchange = about;
 
-  let ctx = null, node = null, source = null, stream = null, url = null, kind = '', name = '', address = '';
+  let kind = '', name = '', address = '', hear = null, started = 0, heard = 0;
   let feed = null, map = null, rec = null, stirs = -1, sound = false,   // sound: the record is whole, from the seed on
     owed = 0, playing = null, last = {};
-  const buf = new Float32Array(SIZE), audio = $('mus-audio');
+  const buf = new Float32Array(SIZE);
 
   // the record starts at the world's seed; generations made while no music played go in as one stretch
   function sync() {
@@ -187,19 +188,20 @@ function page() {
     if (w.address !== address) sound = false;                  // a setting of its own was changed without a restart
     if (w.gen > rec.gen) rec.add(0, w.gen - rec.gen, {});
   }
-  function begin(k, title) {
+  function begin() {
     for (const prof of [0, 1, 2]) world.prepare({prof});
-    feed = analyser(ctx.sampleRate);map = mapper();owed = 0;kind = k;name = title;playing = null;
-    $('mus-name').textContent = title;$('mus-stop').disabled = false;document.body.classList.add('playing');
+    feed = analyser(RATE);map = mapper();owed = 0;kind = 'sound';playing = null;last = {};
+    $('mus-on').setAttribute('aria-pressed', true);document.body.classList.add('playing');$('mus').open = true;
     evo.pause(false);sync();world.drive(drive);
   }
   function drive(ms) {
     sync();
-    node.getFloatTimeDomainData(buf);
-    const dt = ms / 1000, w = world.now(), f = feed(buf, dt), m = map(f, evo.meta(), w.rate, $('mus-moves').value, dt);
+    const dt = ms / 1000;hear.read(buf, dt);
+    const w = world.now(), f = feed(buf, dt), m = map(f, evo.meta(), w.rate, $('mus-moves').value, dt);
     owed = Math.min(owed + dt * m.rate, Math.max(2, w.cap));
     const n = due(owed, w.cap);owed -= n;
     world.play(n, m.set);rec.add(ms, n, m.set);
+    if (f.on > .05) heard = performance.now();
     last = {f: {...f}, rate: m.rate, set: m.set, n, ms};
     meters(f, m);
     $('mus-save').disabled = false;
@@ -211,73 +213,69 @@ function page() {
     lit = f.beat ? 1 : lit * .85;$('mus-beat').style.opacity = .15 + .85 * lit;
     $('mus-now').textContent = `${Math.round(m.rate)} gen/s · ${['flat', 'near', 'ring'][m.set.prof ?? evo.meta().prof]}`;
   }
-  async function listen() {
-    ctx ||= new AudioContext({latencyHint: 'interactive'});
-    if (ctx.state !== 'running') {
-      const go = ctx.resume();
-      await Promise.race([go, new Promise(r => setTimeout(r, 400))]);
-      if (ctx.state !== 'running') addEventListener('pointerdown', () => ctx.resume().then(() => {say();if (kind === 'file' && audio.paused) audio.play()}), {once: true});   // a drop is not a click to the browser
-    }
-    node ||= ctx.createAnalyser();node.fftSize = SIZE;
-  }
   function stop() {
-    world.drive(null);document.body.classList.remove('playing');playing = null;
-    source?.disconnect();source = null;stream?.getTracks().forEach(t => t.stop());stream = null;
-    audio.pause();audio.hidden = true;kind = '';$('mus-dev').hidden = true;
-    $('mus-name').textContent = 'off';$('mus-stop').disabled = true;$('mus-now').textContent = '';
+    world.drive(null);document.body.classList.remove('playing');playing = null;hear?.end();hear = null;kind = '';
+    $('mus-on').setAttribute('aria-pressed', false);$('mus-name').textContent = 'off';$('mus-now').textContent = '';
     for (const k of bars) $('mus-' + k).style.transform = 'scaleX(0)';
     say();
   }
 
-  // a file: heard through the page. The analysis waits as long as the output does, so that picture and sound meet (a Bluetooth headset is late)
-  let element = null, wait = null;
-  async function file(f) {
-    if (/\.json$/i.test(f.name) || f.type === 'application/json') return load(f);
-    stop();await listen();
-    if (url) URL.revokeObjectURL(url);
-    audio.src = url = URL.createObjectURL(f);audio.hidden = false;
-    if (!element) {element = ctx.createMediaElementSource(audio);element.connect(ctx.destination);wait = ctx.createDelay(1);element.connect(wait)}
-    wait.connect(node);source = wait;
-    try {await audio.play()} catch (e) {if (e.name !== 'NotAllowedError') {stop();return say(`Cannot play ${f.name}`)}}
-    begin('file', f.name);
-    if (ctx.state !== 'running' || audio.paused) say('Click the page to start the sound');
+  // What the computer plays, from tools/evo-music.py: the monitor of the current output, stereo floats at 48 kHz.
+  // It comes in blocks of 21 ms. read() hands out the last SIZE samples behind a clock that runs evenly through them, a block and a half
+  // back, and as far back as the output itself is late (a Bluetooth headset), as far as the output says so.
+  const RATE = 48000, RING = 1 << 17;
+  function source(body) {
+    const ring = new Float32Array(RING), reader = body.getReader();let got = 0, pos = 0, came = performance.now(), rest = new Uint8Array(0), late = 0;
+    const me = {ended: null, late: ms => {late = Math.max(0, Math.min(1, (ms - 40) / 1000)) * RATE}, end() {me.ended = null;reader.cancel().catch(() => {})}, at: () => pos,
+      read(out, dt) {
+        if (performance.now() - came > 300) return out.fill(0);
+        pos += dt * RATE;
+        const err = got - 1536 - late - pos;pos = Math.max(0, Math.min(got, pos + (Math.abs(err) > 6000 ? err : err * .05)));
+        for (let i = 0, k = Math.round(pos) - SIZE; i < SIZE; i++, k++) out[i] = k < 0 ? 0 : ring[k & RING - 1];
+      }};
+    (async () => {
+      try {
+        for (;;) {
+          const {done, value} = await reader.read();if (done) break;
+          const b = new Uint8Array(rest.length + value.length);b.set(rest);b.set(value, rest.length);
+          const n = b.length >> 3, f = new Float32Array(b.buffer, 0, 2 * n);rest = b.slice(8 * n);came = performance.now();
+          for (let i = 0; i < n; i++) ring[got + i & RING - 1] = (f[2 * i] + f[2 * i + 1]) / 2;
+          got += n;
+        }
+      } catch {}
+      me.ended?.();
+    })();
+    return me;
   }
-  setInterval(() => {if (kind === 'file' && wait) wait.delayTime.value = Math.max(0, Math.min(.8, (ctx.outputLatency || 0) - .03))}, 500);
-  const RAW = {echoCancellation: false, noiseSuppression: false, autoGainControl: false};
-  function take(s, k, title) {
-    stream = s;source = ctx.createMediaStreamSource(new MediaStream(s.getAudioTracks()));source.connect(node);
-    s.getAudioTracks()[0].onended = () => {if (stream === s) {stop();say(`${title} ended`)}};
-    begin(k, title);
+  const HELPER = 'start Evo with “python3 tools/evo-music.py”';
+  let asked = 0;
+  async function on() {
+    const mine = ++asked;let r;stop();$('mus-name').textContent = 'starting';
+    try {r = await fetch('/sound', {headers: {'X-Evo': '1'}})} catch {}
+    if (mine !== asked) return r?.body?.cancel();
+    const id = r?.headers.get('Evo-Id');
+    if (!r?.ok || !id) {const why = r?.status === 503 ? (await r.json()).error : `To hear this computer, ${HELPER}`;$('mus').open = true;$('mus-name').textContent = 'off';return say(why)}
+    const it = hear = source(r.body);name = '';begin();
+    it.ended = () => {stop();say(`The sound stopped: ${HELPER}`)};
+    started = +r.headers.get('Evo-Start');
+    // which output it is, and whether anything is heard
+    let told = '';heard = performance.now();
+    while (hear === it) {
+      let w = {};try {w = await (await fetch('/sound/from?id=' + id, {headers: {'X-Evo': '1'}})).json()} catch {}
+      if (hear !== it) return;
+      name = w.output || '';it.late(w.late || 0);
+      $('mus-name').textContent = name || 'no output';
+      const t = performance.now() - heard < 3000 ? '' : !w.output ? 'This computer has no sound output now' : !w.monitor ? 'The output cannot be heard' : `No sound from ${name}`;
+      if (t !== told) say(told = t);
+      await new Promise(r => setTimeout(r, 1000));
+    }
   }
-  async function tab() {
-    let s;const c = window.CaptureController && new CaptureController();
-    c?.setFocusBehavior?.('no-focus-change');      // Chrome would bring the shared tab to the front, and a page behind another draws once a second
-    try {s = await navigator.mediaDevices.getDisplayMedia({...c && {controller: c}, video: true, audio: {...RAW, suppressLocalAudioPlayback: false}, systemAudio: 'include', selfBrowserSurface: 'exclude'})}
-    catch (e) {return say(e.name === 'NotAllowedError' ? 'Nothing shared' : `No sound from there: ${e.message}. Share a tab instead of a window or the screen`)}
-    if (!s.getAudioTracks().length) {s.getTracks().forEach(t => t.stop());return say('Shared without sound: pick a tab and switch on “Also share tab audio”')}
-    stop();await listen();
-    s.getVideoTracks().forEach(t => {t.enabled = false});       // the picture is not used; the track stays, because the share ends with it
-    take(s, 'tab', 'tab');
-  }
-  const VIRTUAL = /evo music/i;
-  async function input(id) {
-    let s;const open = c => navigator.mediaDevices.getUserMedia({audio: {...RAW, ...c}});
-    try {
-      s = await open(id ? {deviceId: {exact: id}} : {});
-      const all = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput'), dev = $('mus-dev');
-      const pick = id || all.find(d => VIRTUAL.test(d.label))?.deviceId || s.getAudioTracks()[0].getSettings().deviceId;
-      if (pick !== s.getAudioTracks()[0].getSettings().deviceId) {s.getTracks().forEach(t => t.stop());s = await open({deviceId: {exact: pick}})}
-      stop();await listen();
-      dev.textContent = '';for (const d of all) dev.add(new Option(d.label || 'input', d.deviceId));dev.value = pick;dev.hidden = false;
-      take(s, 'input', all.find(d => d.deviceId === pick)?.label || 'input');
-      if (!VIRTUAL.test(name)) say('This input is a microphone or line. For the sound of VLC or the whole computer, start the “Evo music” input first (evo/MUSIC.md)');
-    } catch (e) {say(e.name === 'NotFoundError' ? 'No audio input. Start the “Evo music” input first (evo/MUSIC.md)' : e.name === 'NotAllowedError' ? 'The browser may not use an audio input here' : e.message)}
-  }
+  const off = () => {asked++;stop()}, toggle = () => kind || playing || $('mus-name').textContent === 'starting' ? off() : on();
 
   // saving and playing a performance
   function performance_() {
     sync();
-    return {evo: 1, page: `?n=${evo.N}${address}`, generations: rec.gen, seconds: Math.round(rec.ms / 1000), track: name, cells: cellsOf(evo.state()), sets: rec.sets, frames: rec.frames};
+    return {evo: 1, page: `?n=${evo.N}${address}`, generations: rec.gen, seconds: Math.round(rec.ms / 1000), cells: cellsOf(evo.state()), sets: rec.sets, frames: rec.frames};
   }
   function save() {
     if (!sound) return say('This world did not start from its seed: restart it (B) to record');
@@ -293,10 +291,10 @@ function page() {
   function replay(p, fast = false) {
     const n = +/n=(\d+)/.exec(p.page)?.[1];
     if (n !== evo.N) return say(`Recorded on a grid of ${n}: open this page with ?n=${n}, then load it again`);
-    stop();world.open(p.page.slice(p.page.indexOf('#')));rec = null;
+    off();world.open(p.page.slice(p.page.indexOf('#')));rec = null;
     for (const s of p.sets) if (s.prof !== undefined) world.prepare(s);
     playing = {p, i: 0, left: 0, due: 0, done: 0, fast};
-    $('mus-name').textContent = p.track ? `replay · ${p.track}` : 'replay';$('mus-stop').disabled = false;document.body.classList.add('playing');
+    $('mus-name').textContent = 'replay';$('mus-on').setAttribute('aria-pressed', true);$('mus').open = true;document.body.classList.add('playing');
     evo.pause(false);world.drive(again);
   }
   function again(ms) {
@@ -315,18 +313,19 @@ function page() {
     if (q.i >= F.length) {stop();const same = cellsOf(evo.state()) === p.cells;evo.pause(true);say(same ? 'End of the performance: the same cells as recorded' : 'End of the performance: the cells differ from the recording')}
   }
 
-  $('mus-file').onclick = () => $('mus-pick').click();
-  $('mus-pick').onchange = e => {const f = e.target.files[0];e.target.value = '';if (f) file(f)};
-  $('mus-tab').onclick = tab;$('mus-in').onclick = () => input();$('mus-dev').onchange = e => input(e.target.value);
-  $('mus-stop').onclick = stop;$('mus-save').onclick = save;
+  $('mus-on').onclick = toggle;$('mus-save').onclick = save;$('mus-load').onclick = () => $('mus-pick').click();
+  $('mus-pick').onchange = e => {const f = e.target.files[0];e.target.value = '';if (f) load(f)};
   addEventListener('dragover', e => e.preventDefault());
-  addEventListener('drop', e => {e.preventDefault();const f = e.dataTransfer.files[0];if (f) file(f)});
+  addEventListener('drop', e => {e.preventDefault();const f = e.dataTransfer.files[0];if (f) load(f)});
   // full screen: the panels hide while the pointer rests
   const full = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
   $('mus-full').onclick = full;
   let rest = 0;const wake = () => {document.body.classList.remove('rest');clearTimeout(rest);if (document.fullscreenElement) rest = setTimeout(() => document.body.classList.add('rest'), 2000)};
   addEventListener('pointermove', wake);addEventListener('keydown', wake);document.addEventListener('fullscreenchange', wake);
-  addEventListener('keydown', e => {if (e.key.toLowerCase() === 'f' && !/^(INPUT|SELECT)$/.test(e.target.tagName) && !e.metaKey && !e.ctrlKey && !e.altKey) full()});
-  window.__music = {file, stop, replay, save, take: async (s, k = 'tab', t = 'test') => {stop();await listen();take(s, k, t)}, listen: async () => {await listen();return ctx},
-    performance: performance_, last: () => last, kind: () => kind, stream: () => stream, name: () => name, busy: () => !!playing, heard: () => ({latency: ctx?.outputLatency, base: ctx?.baseLatency, wait: wait?.delayTime.value})};
+  addEventListener('keydown', e => {
+    if (/^(INPUT|SELECT)$/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+    if (e.key.toLowerCase() === 'f') full();else if (e.key.toLowerCase() === 'm') toggle();
+  });
+  window.__music = {on, off, replay, save, performance: performance_, last: () => last, kind: () => kind, name: () => name, busy: () => !!playing,
+    clock: () => ({start: started, at: hear ? hear.at() / RATE : 0})};
 }

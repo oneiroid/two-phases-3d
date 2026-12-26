@@ -43,14 +43,11 @@
 </details>
 <details id="mus" class="hud">
   <summary><span>music</span><span id="mus-name">off</span></summary>
-  <div class="row"><button id="mus-file" type="button" title="Play an audio file, or load a saved performance. Files can also be dropped on the page">file</button><button id="mus-tab" type="button" title="Share a browser tab with its sound">tab</button><button id="mus-in" type="button" title="Listen to an audio input">input</button><button id="mus-stop" type="button" disabled>stop</button></div>
-  <input id="mus-pick" type="file" accept="audio/*,.json" hidden>
-  <select id="mus-dev" aria-label="Audio input" hidden></select>
-  <audio id="mus-audio" controls hidden></audio>
+  <input id="mus-pick" type="file" accept=".json" hidden>
   <div class="row"><label class="lab" for="mus-moves">moves</label><select id="mus-moves"></select><span id="mus-about"></span></div>
   <div class="mus-bars"><span>loud</span><i><b id="mus-loud"></b></i><span>bass</span><i><b id="mus-bass"></b></i><span>mid</span><i><b id="mus-mid"></b></i><span>treble</span><i><b id="mus-treble"></b></i></div>
   <div class="row"><span id="mus-beat" title="beat"></span><span id="mus-now"></span></div>
-  <div class="row"><button id="mus-save" type="button" disabled title="Save every generation since the seed with its settings">save</button><button id="mus-full" type="button" title="Full screen (F)">full screen</button></div>
+  <div class="row"><button id="mus-save" type="button" disabled title="Save every generation since the seed with its settings">save</button><button id="mus-load" type="button" title="Replay a saved performance. It can also be dropped on the page">load</button><button id="mus-full" type="button" title="Full screen (F)">full screen</button></div>
   <div id="mus-say" role="status"></div>
 </details>
 <div id="bar" class="hud">
@@ -58,6 +55,7 @@
   <div class="grp">
     <button id="restart" type="button" title="Start again from the seed (B)">restart</button>
     <button id="clear" type="button" title="Empty the grid (C)">clear</button>
+    <button id="mus-on" type="button" aria-pressed="false" title="Follow the sound this computer plays (M)">music</button>
   </div>
 </div>
 <div id="hint"><b>wheel</b> or <b>pinch</b> to zoom · <b>drag</b> to move · the world is top right</div>
