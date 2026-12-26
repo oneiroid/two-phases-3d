@@ -1,0 +1,35 @@
+# Evo plays along with music
+
+1. Start Evo:
+
+   ```bash
+   python3 tools/evo-music.py
+   ```
+
+2. Open the address it prints and press **music** (or M).
+3. Play anything on this computer: VLC, YouTube, a game.
+
+The page hears what the current output device plays, whichever program it comes from, and follows when the output changes. The panel names the device and says so when no sound comes from it. It never listens to a microphone: anything that is not an output is passed on as silence. The volume does not matter, and what you hear does not change. It needs PipeWire (`pw-record`, `pw-dump`).
+
+Keep Evo in front: a page behind another tab or fully covered draws about once a second. Play a YouTube video in another window or a tab behind. **F** is full screen; the panels hide while the pointer rests.
+
+**speed** is the pace in silence; music lifts it to 480 generations a second. **moves** chooses how the world answers:
+
+| | loudness | a beat | bright or dark sound |
+|---|---|---|---|
+| blooms (the default) | pace, update chance `P` | in one place the stripes turn into another kind, in a colour of its own; their neighbours take the place back within about half a second, and now and then the new kind stays | low: large, broad stripes; high: small, fine grain |
+| beats | pace, `P` | breaks the whole pattern for about 0.1 s, and a burst of generations knits it again | |
+| tone | pace, `P` | a burst | dark ring, middle flat, bright near |
+| gentle | pace, `P` | | |
+
+Stronger beats make larger blooms. When the bass and the kick come in, or come back after some seconds without them, five bloom at once across the view, at most once in 8 seconds; the loudness does not matter. The same happens when everything had stopped, and in music without bass when it is loud again after a long quiet stretch. Music without drums sows a bloom on each note it can tell apart, and small, soft ones where the sound swells slowly. A sound on the left or right lands on that side; others are spread over the part of the grid in view.
+
+**bloom** sets how much of this there is: none at the left, more and larger blooms toward the right, with more of them from hats and notes. It acts at once, and this browser remembers it. Whatever it is set to, the blooms of any one second cover at most a fifth of the view, so that they cannot make the whole picture flash.
+
+In all four the loudness of a whole section moves takeover `K`.
+
+A new world is noise for its first few thousand generations. With music on it is grown to generation 6 000 at full pace first, which takes some seconds; the panel shows how far it is. With reduced motion set in the system it is not.
+
+**save** writes a performance: the address, every generation since the seed with its settings, and a fingerprint of the cells. Load it with **load** or drop it on the page. It replays without sound and says at the end whether the cells are the same.
+
+The sound stays on this computer: `tools/evo-music.py` answers on 127.0.0.1 only, reads the output only while a page has music on, and other web sites cannot read it.

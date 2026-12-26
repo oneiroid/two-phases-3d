@@ -41,16 +41,28 @@
   <p>A cell counts the live cells within its radius, in a <b>square</b> or a <b>disc</b>, without itself; <b>weight</b> makes near or far cells count more, and limits are shares of the total; one with another genome counts <b>w</b>/2, unless it is within <b>kin</b> mutation notches, when it counts as the same kind. A live cell <b>stays</b> by its own genome. An empty cell takes a random live cell that reaches it as parent, is <b>born</b> by the parent's genome and inherits it; with chance <b>μ</b> one gene moves a notch. Radius and w ranges bound mutation. With <b>life</b> above 0, a cell lives at most that many generations. With <b>air</b> above 0, a live cell dies unless an empty cell lies within that many steps along its row or column. Each generation a cell <b>updates</b> with chance P/256 and otherwise stays as it is. <b>bw</b> and <b>sw</b> above 0 fix the width of the born and stays windows as a share of the neighbourhood; genes then only move the windows. The limits are numbers of cells; switching the shape here rescales them to the same share of the neighbourhood.</p>
   </div>
 </details>
+<details id="mus" class="hud">
+  <summary><span>music</span><span id="mus-name">off</span></summary>
+  <input id="mus-pick" type="file" accept=".json" hidden>
+  <div class="row"><label class="lab" for="mus-moves">moves</label><select id="mus-moves"></select><span id="mus-about"></span></div>
+  <div class="row"><label class="lab" for="mus-bloom">bloom</label><input id="mus-bloom" type="range" min="0" max="100" step="1" value="50" list="mus-mid" title="How many blooms and how large, from none"><datalist id="mus-mid"><option value="50"></option></datalist></div>
+  <div class="mus-bars"><span>loud</span><i><b id="mus-loud"></b></i><span>bass</span><i><b id="mus-bass"></b></i><span>mid</span><i><b id="mus-mid"></b></i><span>treble</span><i><b id="mus-treble"></b></i></div>
+  <div class="row"><span id="mus-beat" title="beat"></span><span id="mus-now"></span></div>
+  <div class="row"><button id="mus-save" type="button" disabled title="Save every generation since the seed with its settings">save</button><button id="mus-load" type="button" title="Replay a saved performance. It can also be dropped on the page">load</button><button id="mus-full" type="button" title="Full screen (F)">full screen</button></div>
+  <div id="mus-say" role="status"></div>
+</details>
 <div id="bar" class="hud">
   <div class="grp"><label for="spd">speed</label><input id="spd" type="range" min="0" max="9" step="1" value="6"><button id="pause" type="button" aria-pressed="false" title="Space">pause</button><button id="one" type="button" title="One generation (.)">step</button></div>
   <div class="grp">
     <button id="restart" type="button" title="Start again from the seed (B)">restart</button>
     <button id="clear" type="button" title="Empty the grid (C)">clear</button>
+    <button id="mus-on" type="button" aria-pressed="false" title="Follow the sound this computer plays (M)">music</button>
   </div>
 </div>
 <div id="hint"><b>wheel</b> or <b>pinch</b> to zoom · <b>drag</b> to move · the world is top right</div>
 <div id="fail" hidden>This needs WebGL 2, and it could not start in this browser.</div>
 <script>setTimeout(()=>{if(!window.__evo)document.getElementById('fail').hidden=false},6000);</script>
 <script type="module" src="evo.js"></script>
+<script type="module" src="music.js"></script>
 </body>
 </html>

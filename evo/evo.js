@@ -17,6 +17,7 @@
 const $ = id => document.getElementById(id);
 const canvas = $('c');
 const N = Math.max(64, Math.min(2048, +(new URLSearchParams(location.search).get('n') || 512) | 0));
+const DROPS = 8;                                  // most drops at a time in the local pass (see play())
 const RMAX = 10, KMAX = (2 * RMAX + 1) ** 2 - 1;    // most candidates an empty cell can have
 const gl = canvas.getContext('webgl2', {antialias: false, alpha: false, powerPreference: 'high-performance'});
 if (!gl) {$('fail').hidden = false;throw new Error('WebGL 2 unavailable')}
@@ -68,6 +69,27 @@ function totals(shape, prof) {
     return s;
   });
 }
+
+// The field of the local passes (PLAN.md, "Local settings, exact"), in whole numbers, so that every graphics card picks the same cells.
+// part(p, i): the chance, of 32768, that drop i picks cell p
+const FIELD = `
+uniform int DN;
+uniform ivec4 DR[${DROPS}];     // a drop: x, y in cells; the front's distance and half its width in sixteenths of a cell
+uniform ivec2 DP[${DROPS}];     // its chance on the front, of 32768, and over how many sixteenths of a cell that falls off at the front's sides
+// <chance>
+int part(ivec2 p, int i){
+  int dx = abs(p.x - DR[i].x), dy = abs(p.y - DR[i].y);
+  dx = min(dx, N - dx); dy = min(dy, N - dy);
+  int e = 256*(dx*dx + dy*dy), d = int(sqrt(float(e)));
+  if(d*d > e) d--;                                         // the root may round to either side of a whole number
+  if((d + 1)*(d + 1) <= e) d++;
+  int t = min(DR[i].w - abs(d - DR[i].z), DP[i].y);
+  if(t <= 0) return 0;
+  int v = 256*t/DP[i].y;
+  v = v*(512 - v) >> 8;                                    // 0 at the side of the front, 256 where the fall ends, level there
+  return DP[i].x*v >> 8;
+}
+// </chance>`;
 
 const SIM = `#version 300 es
 precision highp float;
@@ -188,12 +210,27 @@ void pick(ivec2 p, uvec2 u, out uvec4 par, out uint k, out bool uni){
     }
   }
 }
+#ifdef TOUCH
+// The local pass (PLAN.md, "Local settings, exact"): this program runs after the plain step, over the same source into the same target, with
+// other settings, and leaves out every cell its field does not pick. All in whole numbers, so that every graphics card picks the same cells.
+uniform int DA;                 // the chance everywhere, of 32768
+uniform uint TF;                // rnd(x, y, gen, 512, 3) = pcg(x ^ pcg(y ^ TF))
+${FIELD}
+int chance(ivec2 p){
+  int keep = 32768 - DA;
+  for(int i = 0; i < DN; i++) keep = keep*(32768 - part(p, i)) >> 15;
+  return 32768 - keep;
+}
+#endif
 uvec4 child(uvec2 u, uvec4 par){                       // a newborn's genome
   return mu32 != 0u && pcg(u.x ^ pcg(u.y ^ tab(441u))) < mu32 ? mutate(par, pcg(u.x ^ pcg(u.y ^ tab(442u)))) : par;
 }
 void main(){
   ivec2 p = ivec2(gl_FragCoord.xy);
   uvec2 u = uvec2(p);
+#ifdef TOUCH
+  if(int(pcg(u.x ^ pcg(u.y ^ TF)) >> 17u) >= chance(p)) discard;
+#endif
   uvec4 g = texelFetch(G, p, 0), ng = uvec4(0u);
   int age = int(texelFetch(A, p, 0).g*255. + .5);
   bool live = g.x != 0u, next = false;
@@ -229,6 +266,36 @@ void main(){
   }
   o = vec4(next ? 1. : 0., next == live ? float(min(age + 1, 255))/255. : 0., 0., 1.);
   og = ng;
+}`;
+
+// Sowing (PLAN.md, "Sowing, exact"): after the step, a cell that a drop picks becomes a newborn cell of the drop's genome, alive with the drop's
+// chance, or dead. It reads no neighbours. Where several drops pick a cell, the last one has it.
+const SOW = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+precision highp usampler2D;
+uniform sampler2D A;
+uniform usampler2D G;
+uniform int N;
+uniform uint SF[${DROPS}];      // rnd(x, y, gen, 513 + i, 3) = pcg(x ^ pcg(y ^ SF[i])): whether drop i picks the cell
+uniform uint FF;                // rnd(x, y, gen, 513, 4), the same way: whether a picked cell is alive
+uniform uvec4 SG[${DROPS}];     // genomes
+uniform int SA[${DROPS}];       // chance of being alive, of 32768; below 0: alive where a cell lived before the step
+layout(location = 0) out vec4 o;
+layout(location = 1) out uvec4 og;
+${GLSL_COMMON}
+${FIELD}
+void main(){
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  uvec2 u = uvec2(p);
+  int k = -1;
+  for(int i = 0; i < DN; i++) if(int(pcg(u.x ^ pcg(u.y ^ SF[i])) >> 17u) < part(p, i)) k = i;
+  if(k < 0) discard;
+  bool was = texelFetch(G, p, 0).x != 0u, live = SA[k] < 0 ? was : int(pcg(u.x ^ pcg(u.y ^ FF)) >> 17u) < SA[k];
+  int age = live || was ? 0 : min(int(texelFetch(A, p, 0).g*255. + .5) + 1, 255);
+  o = vec4(live ? 1. : 0., float(age)/255., 0., 1.);
+  og = live ? SG[k] : uvec4(0u);
 }`;
 
 const SHOW = `#version 300 es
@@ -282,8 +349,8 @@ void main(){
   o = vec4(col*(1. - .45*dot(v, v)), 1.);
 }`;
 
-function prog(fs, shape, prof) {
-  fs = fs.replace('#version 300 es', `#version 300 es\n#define SHAPE ${shape}\n#define PROF ${prof}`).replace('TOTALS', totals(shape, prof).join(', '));
+function prog(fs, shape, prof, touch) {
+  fs = fs.replace('#version 300 es', `#version 300 es\n#define SHAPE ${shape}\n#define PROF ${prof}${touch ? '\n#define TOUCH' : ''}`).replace('TOTALS', totals(shape, prof).join(', '));
   const p = gl.createProgram();
   for (const [t, s] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) {
     const sh = gl.createShader(t);
@@ -311,6 +378,15 @@ function programs() {
   const b = {sim: prog(SIM, meta.shape, meta.prof), show: prog(SHOW, meta.shape, meta.prof)};
   for (const q of [b.sim, b.show]) {gl.useProgram(q.p);gl.uniform1i(q.u.N, N);gl.uniform1i(q.u.A, 0);gl.uniform1i(q.u.G, 1)}
   return built[key] = b;
+}
+// the step again, for the cells a field picks; compiled when first used
+const builtTouch = [];
+function touchProgram() {
+  const key = meta.shape + 2 * meta.prof;
+  if (builtTouch[key]) return builtTouch[key];
+  const q = prog(SIM, meta.shape, meta.prof, true);
+  gl.useProgram(q.p);gl.uniform1i(q.u.N, N);gl.uniform1i(q.u.A, 0);gl.uniform1i(q.u.G, 1);
+  return builtTouch[key] = q;
 }
 function tex(format) {
   const t = gl.createTexture();
@@ -376,14 +452,17 @@ const ruleText = q => `R${q.r},B${q.b0}..${q.b1},S${q.s0}..${q.s1}`;
 const gText = q => ruleText(q) + `,W${q.w}`;
 const pack = q => [q.b0 + 512 * q.r, q.b1 + 512 * (q.w + 2), q.s0, q.s1];
 const unpack = ([X, Y, Z, W]) => ({r: X >> 9, b0: X & 511, b1: Y & 511, s0: Z, s1: W, w: (Y >> 9) - 2});
-// the same colour as gcol() in the display shader, as a CSS colour
-function gcol(q) {
+// the same colour as gcol() in the display shader, as [red, green, blue] to 255 and as a CSS colour
+// <colour>
+function gcolor(q) {
   const m = size(q.r), bc = (q.b0 + q.b1) / 2 / m, sc = (q.s0 + q.s1) / 2 / m, sw = (q.s1 - q.s0) / m, ss = (a, b, x) => {const t = Math.max(0, Math.min(1, (x - a) / (b - a)));return t * t * (3 - 2 * t)};
   const h = 4 * bc + 2 * sc + .06 * q.r + .16 * q.w;
   let c = [0, -1 / 3, 1 / 3].map(o => .5 + .5 * Math.cos(2 * Math.PI * (h + o)));
   const grey = .3 * c[0] + .55 * c[1] + .15 * c[2], k = .55 + .45 * ss(.04, .3, sw), v = .7 + .4 * ss(.1, .7, sc);
-  return `rgb(${c.map(x => Math.round(255 * Math.min(1, (grey + (x - grey) * k) * v))).join(',')})`;
+  return c.map(x => Math.round(255 * Math.min(1, (grey + (x - grey) * k) * v)));
 }
+// </colour>
+const gcol = q => `rgb(${gcolor(q).join(',')})`;
 
 // ---- meta-rules and the world's starting settings ----
 const meta = {seed: 1, mu32: 0, rlo: 1, rhi: RMAX, wlo: -2, whi: 2, kin: 0, L: 0, D: 0, P: 256, bw: 0, sw: 0, K: 0, shape: 0, prof: 0};
@@ -459,7 +538,7 @@ function seedWorld(o = {}) {
     alive[i] = 1;genomes.set(packs[s], 4 * i);
     if (meta.L) ages[i] = rnd(seed, x, y, 0, 0, 7) % meta.L;
   }
-  upload(0, 0, N, N, alive, genomes, ages);
+  upload(0, 0, N, N, alive, genomes, ages);fromSeed = true;
   rcap = Math.max(...species.map(q => q.r));
   gen = 0;hist.length = 0;censusReset(species.map(pack));
   showWorld();
@@ -506,30 +585,128 @@ function table(g) {
   }
   for (let k = 0; k < 445; k++) T[k] = pcg((g ^ inner[k]) >>> 0);
 }
-function step(n) {
+// the settings in force, for one of the two programs
+function settings(u) {
+  gl.uniform1i(u.RS, Math.min(meta.rhi, rcap));
+  gl.uniform4i(u.rng, meta.rlo, meta.rhi, meta.wlo, meta.whi);
+  gl.uniform1ui(u.mu32, meta.mu32);
+  gl.uniform1i(u.kin, meta.kin);
+  gl.uniform1i(u.L, meta.L);
+  gl.uniform1i(u.D, meta.D);
+  gl.uniform1i(u.P, meta.P);
+  gl.uniform2i(u.wid, meta.bw, meta.sw);
+  gl.uniform1i(u.K, meta.K);
+}
+// touch: other settings for some of the cells (play() below); without it, or while its field is empty, there is one pass and nothing else.
+function step(n, touch) {
   if (n <= 0) return;
+  const own = {...meta}, there = touch && {...meta, ...touch.set};
   if (meta.mu32) rcap = Math.max(rcap, meta.rhi);       // mutation can raise a radius up to rhi
-  const {sim} = programs();
+  if (there?.mu32) rcap = Math.max(rcap, there.rhi);
+  const {sim} = programs();let local = null;
   gl.useProgram(sim.p);
   gl.viewport(0, 0, N, N);
-  gl.uniform1i(sim.u.RS, Math.min(meta.rhi, rcap));
-  gl.uniform4i(sim.u.rng, meta.rlo, meta.rhi, meta.wlo, meta.whi);
-  gl.uniform1ui(sim.u.mu32, meta.mu32);
-  gl.uniform1i(sim.u.kin, meta.kin);
-  gl.uniform1i(sim.u.L, meta.L);
-  gl.uniform1i(sim.u.D, meta.D);
-  gl.uniform1i(sim.u.P, meta.P);
-  gl.uniform2i(sim.u.wid, meta.bw, meta.sw);
-  gl.uniform1i(sim.u.K, meta.K);
+  settings(sim.u);
   for (let i = 0; i < n; i++) {
+    const s = touch && field(touch, gen, N, true);
+    if (s && s.n && settle(s.used)) {gl.useProgram(sim.p);settings(sim.u);local = null}       // a larger radius on the grid from now on
     table(gen >>> 0);gl.uniform4uiv(sim.u.T, T);
     gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
     bindState();
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const f = touch && field(touch, gen, N);
+    if (f && (f.all || f.n)) {
+      if (local) gl.useProgram(local.p);
+      else {Object.assign(meta, there);local = touchProgram();gl.useProgram(local.p);settings(local.u);Object.assign(meta, own)}
+      const u = local.u;
+      gl.uniform4uiv(u.T, T);gl.uniform1ui(u.TF, pcg((gen ^ pcg((meta.seed ^ pcg(4099)) >>> 0)) >>> 0));       // 4099 = 8·512 + 3
+      gl.uniform1i(u.DA, f.all);gl.uniform1i(u.DN, f.n);gl.uniform4iv(u.DR, f.ring);gl.uniform2iv(u.DP, f.peak);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.useProgram(sim.p);
+    }
+    if (s && s.n) {sow(s);gl.useProgram(sim.p)}
     [src, dst] = [dst, src];
     gen++;
   }
 }
+// draws the cells the field s sows, over the step just made; compiled when first used
+let sower = null;
+function sow(s) {
+  if (!sower) {sower = prog(SOW, 0, 0);gl.useProgram(sower.p);gl.uniform1i(sower.u.N, N);gl.uniform1i(sower.u.A, 0);gl.uniform1i(sower.u.G, 1)}
+  const u = sower.u, tag = (k, salt) => pcg((gen ^ pcg((meta.seed ^ pcg(8 * k + salt)) >>> 0)) >>> 0), G = new Uint32Array(4 * DROPS), A = new Int32Array(DROPS);
+  s.used.forEach((d, i) => {G.set(pack(fit(unpack(d.sow.genome), meta)), 4 * i);A[i] = d.sow.fill > 0 ? Math.round(32768 * Math.min(1, d.sow.fill)) : -1});
+  gl.useProgram(sower.p);
+  gl.uniform1i(u.DN, s.n);gl.uniform4iv(u.DR, s.ring);gl.uniform2iv(u.DP, s.peak);
+  gl.uniform1uiv(u.SF, Uint32Array.from({length: DROPS}, (_, i) => tag(513 + i, 3)));gl.uniform1ui(u.FF, tag(513, 4));gl.uniform4uiv(u.SG, G);gl.uniform1iv(u.SA, A);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+// <stranger>
+// The genome a drop sows, chosen by what lives around it. wish: {r, turn} for a stranger with neighbourhood radius r, or {kin, r, turn} for the
+// most common genome there, its radius one step nearer to r (limits as the same shares) and its limits moved by `kin` mutation notches. here: [[genome, cells], ...], most common first; colour(genome): its [red, green, blue].
+// Of the candidates the first is the one whose colour is furthest from the residents', the second the furthest from those and the first, and so on;
+// `turn` takes the first, second or third, so that drops that follow each other differ. The same world and wish give the same genome.
+// None is born from fewer neighbours (as a share) than the most common genome there: a stranger that is sweeps the grid within a second.
+const BORN = [.12, .2, .28, .36, .44], LIVES = [[.15, .5], [.24, .48], [.3, .58]];         // birth from, survival from and to, as shares of M(r)
+function stranger({r, kin = 0, turn = 0}, here, colour) {
+  let list = [];
+  if (kin > 0 && here.length) {
+    const h0 = here[0][0], to = Math.max(meta.rlo, Math.min(meta.rhi, h0.r + Math.sign((r || h0.r) - h0.r))), part = size(to) / size(h0.r);
+    const g = {...h0, r: to, b0: h0.b0 * part, b1: h0.b1 * part, s0: h0.s0 * part, s1: h0.s1 * part}, st = Math.max(1, Math.floor(size(to) / 32)), a = kin * st, h = Math.ceil(kin / 2) * st;
+    list = [[a, 0, 0], [-a, 0, 0], [0, h, h], [0, -h, -h], [h, -h, 0], [-h, h, 0]].map(([b, s, t]) => ({...g, b0: g.b0 + b, b1: g.b1 + b, s0: g.s0 + s, s1: g.s1 + t}));
+  } else {
+    const m = size(r = Math.max(meta.rlo, Math.min(meta.rhi, Math.round(r || 4))));
+    list = BORN.flatMap(b => LIVES.map(([s, t]) => ({r, b0: b * m, b1: (b + .18) * m, s0: s * m, s1: t * m, w: Math.max(meta.wlo, Math.min(meta.whi, -1))})));
+  }
+  const from = q => q.b0 / size(q.r), least = here.length ? from(here[0][0]) - .02 : 0, fits = list.map(q => fit(q, meta)), calm = fits.filter(q => from(q) >= least);
+  list = calm.length ? calm : [...fits].sort((a, b) => from(b) - from(a)).slice(0, 3);
+  const all = here.reduce((s, h) => s + h[1], 0), seen = here.filter((h, i) => !i || h[1] > .1 * all).map(h => colour(h[0]));
+  const far = q => {const c = colour(q);return Math.min(1e9, ...seen.map(s => Math.hypot(s[0] - c[0], s[1] - c[1], s[2] - c[2])))};
+  for (let k = turn % 3; ; k--) {
+    const best = list.reduce((a, b) => far(b) > far(a) ? b : a);
+    if (k <= 0) return best;
+    seen.push(colour(best));
+  }
+}
+// </stranger>
+// Gives the drops about to sow the genome they sow (d.sow.genome, four channels), if they have none, and makes room for its radius in the parent
+// scan (true when that grew). It reads a small square of the grid back, in the first generation in which the drop sows: that generation decides,
+// however the generations are cut into frames, so a replay that has to choose again chooses the same.
+function settle(sowing) {
+  const was = rcap;
+  for (const d of sowing) {
+    if (!d.sow.genome) {
+      const R = Math.min(N, Math.max(8, Math.ceil(d.width))), w = Math.min(N, 2 * R + 1), at = v => Math.max(0, Math.min(N - w, (Math.round(v) % N + N) % N - R)), b = new Uint32Array(4 * w * w), n = new Map();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, src.fbo);gl.readBuffer(gl.COLOR_ATTACHMENT1);
+      gl.readPixels(at(d.x), at(d.y), w, w, gl.RGBA_INTEGER, gl.UNSIGNED_INT, b);gl.readBuffer(gl.COLOR_ATTACHMENT0);
+      for (let i = 0; i < b.length; i += 4) if (b[i]) {const k = b.slice(i, i + 4).join();n.set(k, (n.get(k) || 0) + 1)}
+      d.sow.genome = pack(stranger(d.sow, [...n].sort((x, y) => y[1] - x[1]).slice(0, 8).map(([k, c]) => [unpack(k.split(',')), c]), gcolor));
+    }
+    rcap = Math.max(rcap, fit(unpack(d.sow.genome), meta).r);
+  }
+  return rcap > was;
+}
+// <field>
+// The field of a touch in generation g, as the shader takes it. A drop is {x, y, born, strength, width, speed, reach}: a ring that leaves
+// (x, y) in generation `born`, runs `speed` cells a generation, is 2·width cells wide, has the chance `strength` in its middle and fades evenly
+// to nothing at `reach` cells. With speed 0 it is a spot of radius `width` that fades over `life` generations instead.
+// `edge` cells inside its sides the chance has risen to its full height (left out: in the middle). sown: the drops that sow, or the others.
+function field(touch, g, N, sown = false) {
+  const unit = v => Math.max(0, Math.min(1, +v || 0)), wrap = v => ((Math.round(v) % N) + N) % N;
+  const ring = new Int32Array(4 * DROPS), peak = new Int32Array(2 * DROPS), used = [];
+  for (const d of touch.drops || []) {
+    if (!!d.sow !== sown) continue;
+    const age = g - d.born, life = d.speed > 0 ? d.reach / d.speed : d.life;
+    if (!(age >= 0 && age < life)) continue;
+    const c = Math.round(32768 * unit(d.strength) * (1 - age / life)), n = used.length;
+    if (!c || n === DROPS) continue;
+    const w = Math.max(1, Math.round(16 * d.width));
+    ring.set([wrap(d.x), wrap(d.y), Math.round(16 * (d.speed || 0) * age), w], 4 * n);
+    peak.set([c, Math.max(1, Math.min(w, Math.round(16 * (d.edge ?? d.width))))], 2 * n);
+    used.push(d);
+  }
+  return {n: used.length, all: sown ? 0 : Math.round(32768 * unit(touch.all)), ring, peak, used};
+}
+// </field>
 const gbuf = new Uint32Array(4 * N * N);
 function readGenomes() {
   gl.bindFramebuffer(gl.FRAMEBUFFER, src.fbo);
@@ -581,7 +758,8 @@ gl.bindFramebuffer(gl.FRAMEBUFFER, src.fbo);
 const readRG = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_FORMAT) === gl.RG && gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE) === gl.UNSIGNED_BYTE;
 const px = readRG ? new Uint16Array(N * N) : new Uint32Array(N * N), bytes = new Uint8Array(px.buffer);
 let pop = 0, act = 0, calm = 0, settledAt = -1, lastSay = 0;
-function stir() {calm = 0;settledAt = -1}                     // the grid was disturbed: any earlier verdict is void
+let stirs = 0, fromSeed = false;    // how often, and whether the grid is what its seed made of it
+function stir() {calm = 0;settledAt = -1;stirs++;fromSeed = false}                     // the grid was disturbed: any earlier verdict is void
 function count() {
   gl.bindFramebuffer(gl.FRAMEBUFFER, src.fbo);
   gl.readPixels(0, 0, N, N, readRG ? gl.RG : gl.RGBA, gl.UNSIGNED_BYTE, bytes);
@@ -849,6 +1027,16 @@ addEventListener('keydown', e => {
   else if (k === 'r') {cx = cy = N / 2;zoom = home();hold()}
 });
 
+// ---- music (evo/music.js) ----
+// While drive is set the loop calls it with the frame's ms instead of stepping, and it steps through play(n, settings): settings other than
+// the world's own, lent for those n generations only, so the panel and the address keep showing the world's own.
+// touch = {set, drops, all} lends further settings to some cells only: a cell uses touch.set on top with the chance its place has in that
+// generation, 1 - (1 - all)·(1 - each drop's), see field(). Drops count in generations, so a performance needs no clock.
+let drive = null;
+function play(n, set, touch) {const own = {...meta};Object.assign(meta, set);step(n, touch);Object.assign(meta, own)}
+// Draws one generation with these settings and drops it, so that their shader is ready before it is needed; touched: the same for the local pass
+function prepare(set, touched) {play(1, set, touched && {set: touched, all: 1});[src, dst] = [dst, src];gen--;bindState();sow(field({}, 0, N, true))}
+
 // ---- loop ----
 let last = performance.now(), slow = 0, tick = 0, cap = 32, owed = 0;
 function loop(now) {
@@ -856,7 +1044,8 @@ function loop(now) {
   const dt = Math.min(100, now - last);last = now;
   // keep the frame rate: drop generations when frames run long, give them back when there is room
   if (dt > 26) {if (++slow > 4 && cap > 1) {cap = Math.max(1, cap >> 1);slow = 0}} else if (dt < 19 && cap < 32 && tick % 30 === 0) cap++;
-  if (!paused) {
+  if (!paused && drive) drive(dt);
+  else if (!paused) {
     owed = Math.min(owed + dt * rate / 1000, cap);
     let n = Math.floor(owed);owed -= n;
     if (n && !cbusy && now - clast > 3000) {step(n - 1);snap();step(1);pageCensus()} else step(n);
@@ -874,5 +1063,6 @@ window.__evo = {N, flat: v => {two = !!v}, step, count, reset, put, setMeta, see
   setRule: t => setRule(parseRule(t)), rule: () => ({...species[0]}), species: () => species.map(gText), meta: () => ({...meta}),
   grid: () => {count();return Array.from(px, v => v & 1)},        // alive cells, row by row from the bottom
   stats: () => ({gen, pop, alive: pop / (N * N), act, phase: phase()[0]}), pause: setPaused,
-  cam: (x, y, z) => {cx = x;cy = y;zoom = zclamp(z * dpr);hold()}, camera: () => ({cx, cy, zoom, zmin: zmin(), W, H, dpr})};
+  cam: (x, y, z) => {cx = x;cy = y;zoom = zclamp(z * dpr);hold()}, camera: () => ({cx, cy, zoom, zmin: zmin(), W, H, dpr}),
+  music: {drive: f => {drive = f}, play, prepare, open: h => {readAddress(h);seedWorld()}, now: () => ({gen, rate, cap, stirs, seeded: fromSeed, address: '#' + address(), view: {x: cx, y: cy, w: Math.min(N, W / zoom), h: Math.min(N, H / zoom)}})}};
 requestAnimationFrame(loop);
