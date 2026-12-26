@@ -1,10 +1,11 @@
 // Evo plays along with music: a file, a browser tab or an audio input. The sound is analysed here and goes nowhere else.
-// Nothing is drawn over the world. The music moves its settings: generations per second, P, prof, L, K and mu32, none of which needs a restart.
+// Nothing is drawn over the world. The music moves its settings: generations per second, P, prof, L and K, none of which needs a restart.
 // What each of them does to a running world was measured first (tools/evo-music-probe.mjs, PLAN.md "Music"):
 //   prof near instead of ring, for a tenth of a second   the stripes break into foam within a frame and knit together again in about 100 generations
 //   P down                                               motion falls by three quarters in 50 ms, stripes come out clean
 //   L, K                                                 L at once, K weakly; both are safe to hold
-//   mu32                                                 slow, and what it brings stays: only for slow features
+//   mu32                                                 slow, and what it brings stays: eight times the world's own filled the grid with
+//                                                        speckle in 100 s of loud music, for good (tools/evo-music-alive.mjs): never touched
 //   kin                                                  the world does not come back within the 0.65 s watched: never touched
 // An answer takes generations, not milliseconds, so a beat also brings a burst of them.
 // The analysis and the mapping are plain functions of the samples and the time, so tools/evo-music-*.mjs run the same code in Node.
@@ -105,7 +106,7 @@ export function analyser(rateHz) {
 
 // ---- mapping ----
 // Three ways to move: 'beats' (a beat breaks the pattern), 'tone' (dark sound ring, middle flat, bright near), 'gentle' (pace only).
-// All of them: loudness sets the pace and P, a whole section's loudness sets life, takeover and mutation.
+// All of them: loudness sets the pace and P, a whole section's loudness sets life and takeover.
 export const MOVES = [['beats', 'beats break the pattern'], ['tone', 'bright or dark picks the pattern'], ['gentle', 'pace only']];
 const FAST = 480, REST = 60;
 const step8 = v => 8 * Math.round(v / 8);
@@ -133,7 +134,6 @@ export function mapper() {
     // slow ones, only where the world uses the setting at all, within bounds the world lives in
     if (own.L) set.L = Math.round(clamp(step8(own.L * mix(1, mix(1.3, .55, s), on)), Math.min(own.L, 40), 255));
     if (own.K) set.K = Math.round(clamp(step8(own.K + on * mix(-.5 * own.K, 64, s)), 0, 256));
-    if (own.mu32) set.mu32 = Math.round(Math.max(own.mu32, Math.min(2 ** 32 * .002, own.mu32 * 2 ** (Math.round(on * mix(0, 3, s) * 2) / 2))));
     if (mode === 'beats' && broken > 0) set.prof = own.prof === 1 ? 2 : 1;
     if (mode === 'tone') {                              // with a margin, so it does not flicker between two
       const b = f.bright, up = [.72, 9, .5], down = [.4, .62, -9];     // by prof: 0 flat, 1 near, 2 ring
@@ -189,7 +189,7 @@ function page() {
     for (const prof of [0, 1, 2]) world.prepare({prof});
     feed = analyser(ctx.sampleRate);map = mapper();owed = 0;kind = k;name = title;playing = null;
     $('mus-name').textContent = title;$('mus-stop').disabled = false;document.body.classList.add('playing');
-    sync();world.drive(drive);
+    evo.pause(false);sync();world.drive(drive);
   }
   function drive(ms) {
     sync();
@@ -214,7 +214,7 @@ function page() {
     if (ctx.state !== 'running') {
       const go = ctx.resume();
       await Promise.race([go, new Promise(r => setTimeout(r, 400))]);
-      if (ctx.state !== 'running') {say('Click the page to start the sound');addEventListener('pointerdown', () => ctx.resume().then(() => say()), {once: true})}
+      if (ctx.state !== 'running') addEventListener('pointerdown', () => ctx.resume().then(() => {say();if (kind === 'file' && audio.paused) audio.play()}), {once: true});   // a drop is not a click to the browser
     }
     node ||= ctx.createAnalyser();node.fftSize = SIZE;
   }
@@ -238,6 +238,7 @@ function page() {
     wait.connect(node);source = wait;
     try {await audio.play()} catch (e) {if (e.name !== 'NotAllowedError') {stop();return say(`Cannot play ${f.name}`)}}
     begin('file', f.name);
+    if (ctx.state !== 'running' || audio.paused) say('Click the page to start the sound');
   }
   setInterval(() => {if (kind === 'file' && wait) wait.delayTime.value = Math.max(0, Math.min(.8, (ctx.outputLatency || 0) - .03))}, 500);
   const RAW = {echoCancellation: false, noiseSuppression: false, autoGainControl: false};
@@ -293,7 +294,7 @@ function page() {
     for (const s of p.sets) if (s.prof !== undefined) world.prepare(s);
     playing = {p, i: 0, left: 0, due: 0, done: 0, fast};
     $('mus-name').textContent = p.track ? `replay · ${p.track}` : 'replay';$('mus-stop').disabled = false;document.body.classList.add('playing');
-    world.drive(again);
+    evo.pause(false);world.drive(again);
   }
   function again(ms) {
     const {p} = playing, q = playing, F = p.frames;let room = Math.max(4, world.now().cap);

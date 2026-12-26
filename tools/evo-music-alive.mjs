@@ -1,15 +1,17 @@
 // Does the world live through it? Minutes of the loudest music the mapping can meet (full loudness, a beat as often as the pattern may break) or of silence.
-// Usage: flock /tmp/evo-gpu.lock env NODE_PATH=$(npm root -g) node tools/evo-music-alive.mjs <out.json> loud|quiet|silence|<sound.wav> <seconds> [mode] [seed]
+// Usage: flock /tmp/evo-gpu.lock env NODE_PATH=$(npm root -g) node tools/evo-music-alive.mjs <out.json> loud|quiet|silence|<sound.wav> <seconds> [mode] [seed] [held]
+//        held: settings kept at the world's own, to find what does harm (mu32,L,K,P,prof; all: only the pace is left).
 //        quiet: sound that never gets loud (every value 0, no beats). A WAV is repeated. Ends with 20 s of silence, to see the world come back. A picture every quarter: <out>-<k>.jpg
 import {writeFile} from 'node:fs/promises';
 import {openEvo, HASH} from './evo-music-lib.mjs';import {readWav} from './evo-music-synth.mjs';import {score} from './evo-music-follow.mjs';import {mapper} from '../evo/music.js';
-const [out, what, secs = 60, mode = 'beats', seed = 2304955781] = process.argv.slice(2), t0 = Date.now(), OWN = {seed: +seed, mu32: 279429, kin: 3, L: 160, D: 0, P: 225, bw: 47, sw: 0, K: 32, shape: 1, prof: 2};
+const [out, what, secs = 60, mode = 'beats', seed = 2304955781, held = ''] = process.argv.slice(2), t0 = Date.now(), OWN = {seed: +seed, mu32: 279429, kin: 3, L: 160, D: 0, P: 225, bw: 47, sw: 0, K: 32, shape: 1, prof: 2};
 let frames;
 if (what.endsWith('.wav')) {const s = score(readWav(what), mode);frames = Array.from({length: secs * 60}, (_, i) => s[i % s.length])}
 const map = mapper();let owed = 0;
 const v = what === 'loud' ? 1 : 0, made = (n, f) => Array.from({length: n}, (_, i) => {const m = map(f(i), OWN, 60, mode, 1 / 60);owed += m.rate / 60;const g = Math.floor(owed);owed -= g;return {n: g, set: {...m.set}}});
 frames ||= made(secs * 60, i => ({on: what === 'silence' ? 0 : 1, loud: v, section: v, bright: v, beat: v && i % 21 === 0 ? 1 : 0}));
 frames = [...frames, ...made(1200, () => ({on: 0, loud: 0, section: .5, bright: .5, beat: 0}))];
+for (const f of frames) for (const k in f.set) if (held === 'all' || held.split(',').includes(k)) delete f.set[k];
 const {page, close, url} = await openEvo({w: 512, h: 512, hash: HASH.replace(/seed=\d+/, 'seed=' + seed), extra: `
 window.__run = fr => {for (const [n, s] of fr) {play(n, s);if (n && gen % 32 < n) count()}count();return gen};`});
 await page.goto(url);await page.waitForFunction(() => window.__evo && window.__run);
@@ -23,5 +25,5 @@ for (let i = 0; i < frames.length; i += every) {
 }
 await close();await writeFile(out, JSON.stringify(rows));
 const r = (key, a = rows) => {const v = a.map(x => x[key]);return `${Math.min(...v)} to ${Math.max(...v)}`}, last = rows.slice(-3);
-console.log(`${what} ${mode} seed ${seed}: ${secs} s, ${rows[rows.length - 1].gen} generations, ${((Date.now() - t0) / 1000).toFixed(0)} s of run\n  alive ${r('alive')}; change ${r('change')}; blink ${r('blink')}; structure ${r('structure')}; kinds ${r('kinds')}; leaders ${new Set(rows.map(x => x.lead)).size}\n  after 8 to 20 s of silence: alive ${r('alive', last)}; change ${r('change', last)}`);
+console.log(`${what} ${mode} seed ${seed}${held && ' held ' + held}: ${secs} s, ${rows[rows.length - 1].gen} generations, ${((Date.now() - t0) / 1000).toFixed(0)} s of run\n  alive ${r('alive')}; change ${r('change')}; blink ${r('blink')}; structure ${r('structure')}; kinds ${r('kinds')}; leaders ${new Set(rows.map(x => x.lead)).size}\n  after 8 to 20 s of silence: alive ${r('alive', last)}; change ${r('change', last)}`);
 const bad = rows.some(x => x.alive < .1 || x.alive > .95 || x.change < .001);console.log(bad ? 'FAIL: it died, filled or froze' : 'pass: alive throughout');process.exit(bad ? 1 : 0);

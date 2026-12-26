@@ -27,7 +27,7 @@ The panel **music** is at the bottom left.
 | tone | pace, `P` | a burst | dark ring, middle flat, bright near |
 | gentle | pace, `P` | | |
 
-In all three the loudness of a whole section moves the slow settings: life `L`, takeover `K`, mutation μ.
+In all three the loudness of a whole section moves the slow settings: life `L` and takeover `K`.
 
 **save** writes a performance: the address, every generation since the seed with its settings, and a fingerprint of the cells. Load it with **file** or drop it. It replays without sound and says at the end whether the cells are the same.
 

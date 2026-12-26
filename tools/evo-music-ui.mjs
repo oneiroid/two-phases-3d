@@ -52,16 +52,14 @@ ok('a loaded performance replays from its own address', await until(() => window
 ok('and ends in the same cells', await until(() => /End of the performance/.test(document.getElementById('mus-say').textContent), null, 40000) && /the same cells/.test(await text('#mus-say')) && (await E(() => window.__evo.stats().gen)) === p.generations, await text('#mus-say'));
 const other = JSON.parse(JSON.stringify(p));other.sets = other.sets.map(s => s.prof === undefined ? s : {...s, prof: 0});
 await E(q => window.__music.replay(q, true), other);
-await E(() => window.__evo.pause(false));
 ok('one changed setting is noticed', await until(() => /End of the performance/.test(document.getElementById('mus-say').textContent), null, 40000) && /cells differ/.test(await text('#mus-say')), await text('#mus-say'));
 await E(q => window.__music.replay(q), {...p, page: p.page.replace('n=64', 'n=256')});
 ok('another grid size is refused with the size to open', /n=256/.test(await text('#mus-say')), await text('#mus-say'));
 await page.setInputFiles('#mus-pick', {name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{}')});
 ok('a file that is no performance is refused', await until(() => /not a performance/.test(document.getElementById('mus-say').textContent)));
 
-// restart while playing, clear, input
-await E(() => window.__evo.pause(false));
-await page.setInputFiles('#mus-pick', track);await until(() => window.__music.last().f?.on > .5);
+// restart while playing, clear, input. The replay left the world paused; music starts it again
+await page.setInputFiles('#mus-pick', track);ok('music starts a paused world', await until(() => window.__music.kind() === 'file' && window.__music.last().f?.on > .5) && await E(async () => {const g = window.__evo.stats().gen;await new Promise(r => setTimeout(r, 500));return window.__evo.stats().gen > g}));
 await page.click('#restart');await page.waitForTimeout(500);
 ok('a restart starts a new record from the seed', await E(() => {const q = window.__music.performance();return q.generations === window.__evo.stats().gen && q.frames[0] > 0}));
 await page.click('#clear');await page.waitForTimeout(300);await page.click('#mus-save');
