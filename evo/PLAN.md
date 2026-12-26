@@ -531,16 +531,16 @@ Each phase or session appends what it did, what it measured and what it decided,
     By eye `prof` near is the strongest: the stripes break into foam within a frame and are stripes again about 100 generations after. `D` was left out because air led to the strobe in 2d. `kin` is never touched.
   - Mapping. Loudness: generations per second (60 to 480) and `P` (45% to 100% of the world's own). A strong beat: `prof` near for about 0.1 s, at most once in 0.46 s, with the full 480 a second, since the answer takes generations and not time. Loudness of the section against the last minute: `L` x 1.3 to 0.55, `K` 16 to 96. In silence the world's own settings. Two other ways to move: 'tone' (brightness of the sound picks the weights) and 'gentle' (pace only; the default when the system asks for reduced motion).
   - μ was in the first mapping, up to eight times the world's own, and is out: it shows nothing at once and what it brings stays. In that version 100 s of the loudest music filled the grid to 95%, for good. That alone does not convict μ: the same world with only its pace moving also filled, to 93%, on the same seed.
-  - Beats on sound made here, 60 frames a second: all of 42 irregular clicks, 40 kicks, 38 kicks among hats, 100 kicks of a song and of the same song 30 dB down; 12 to 17 ms late (median), 23 ms at worst. Without drums 32 of 40 overlapping plucked notes; steady noise gives 3 false beats in 19 s. On the page in real time at 1920x1080: 60 frames a second, 31 of 31 beats, 23 ms late (median), 50 ms (worst); the screen adds a frame or two.
+  - Beats on sound made here, 60 frames a second: all of 42 irregular clicks, 40 kicks, 38 kicks among hats, 100 kicks of a song and of the same song 30 dB down; 12 to 17 ms late (median), 23 ms at worst. Without drums 32 of 40 overlapping plucked notes; steady noise gives 3 false beats in 19 s. On the page in real time at 1920x1080: 60 frames a second, 31 of 31 beats, 24 ms late (median), 47 ms (worst); the screen adds a frame or two.
   - Does it follow? The drawn picture against the sound (50 s of the song; loudness computed apart from the page's analysis, beats known), and against 400 random shifts of it:
 
     | | real | shifted, mean ± sd (highest) | shifts as high |
     |---|---|---|---|
-    | motion with loudness, slow drift removed | 0.504 | -0.002 ± 0.097 (0.329) | 0 of 400 |
-    | motion rises at a beat by | 0.026 | 0.000 ± 0.007 (0.024) | 0 of 400 |
-    | grain changes at a beat by | 0.070 | -0.001 ± 0.019 (0.058) | 0 of 400 |
+    | motion with loudness, slow drift removed | 0.426 | -0.001 ± 0.116 (0.377) | 0 of 400 |
+    | motion rises at a beat by | 0.049 | 0.000 ± 0.014 (0.043) | 0 of 400 |
+    | grain changes at a beat by | 0.097 | 0.000 ± 0.023 (0.076) | 0 of 400 |
 
-    Controls that must fail do: the world hearing the track turned by 17 s gives -0.069, -0.002 and -0.013 (187 to 300 of 400 shifts as high), no music at 480 a second 0.026, -0.003 and -0.003. Without removing the drift, loudness proves little: no music at all reached 0.469. 'tone' (30 s): 0.537 and 0.021, 0 of 400; its grain does not answer beats, as intended.
+    The control that must fail does: the world hearing the track turned by 17 s gives -0.074, -0.004 and -0.022 (239 to 340 of 400 shifts as high). An earlier version with no music at all, 480 a second, gave 0.026, -0.003 and -0.003. Without removing the drift loudness proves little: no music at all reached 0.469. 'tone' (30 s): 0.347 and 0.019, 0 of 400; 'gentle' (30 s): 0.351 (3 of 400) and 0.010 (0 of 400). One song and one seed.
   - Flashes in the worst second, counted as WCAG 2.3.1 does (its limit is 3; base world, 480 a second, a full beat every time the pattern may break):
 
     | | whole picture | sixteenths | patches of 32 cells |
@@ -550,9 +550,18 @@ Each phase or session appends what it did, what it measured and what it decided,
     | even numbers, a break at most every 0.34 s | 3.5 | | |
     | even numbers, at most every 0.46 s (kept), three seeds | 2 to 2.5 | 4 to 5 | 8.5 to 15 |
 
-    Parts of a world flip every generation, so an odd number a frame shows as flicker: a frame now always makes an even number. The whole picture stays under the limit; sixteenths do not under the hardest beat, and small patches do not even without music. 'gentle' breaks nothing. This is a count on one world, not a safety certificate.
+    Parts of a world flip every generation, so an odd number a frame shows as flicker: a frame now always makes an even number. The whole picture stays under the limit. Sixteenths and small patches do not, and do not without music either (120 s of silence: sixteenths up to 6.5, patches 10; only the pace moving: 8 and 17). 'gentle' breaks nothing. This is a count on one world, not a safety certificate.
   - Sound inputs on this computer (Chrome 158, PipeWire 1.0.5, tried in a private sound server so as not to touch the user's): Chrome does not list monitors of outputs. `pw-loopback` with an `Audio/Source` side makes the input "Evo music"; it hears VLC, follows a change of the default output, leaves the default microphone alone, and is gone after Ctrl+C. Sharing a tab gives its sound; sharing the screen fails ("Could not start audio source"). Chrome brings a shared tab to the front, which starved Evo (5 of 19 beats, 15 frames a second); with `CaptureController.setFocusBehavior('no-focus-change')` it is 19 of 19, 60 ms late through a tab and 40 ms through "Evo music" (Chrome on the GPU, 42 frames a second).
-ALIVE
+  - Does it live? The hardest schedule there is (everything loud, a full beat every 28 frames), then 20 s of silence; none died, filled for good or froze. Two seeds, 100 s, 29 000 generations; quiet and silence 120 s, one seed.
+
+    | | alive during | alive 8 to 20 s into the silence |
+    |---|---|---|
+    | loud, base seed / seed 5 | 40 to 83% / 38 to 95% | 52% / 47% |
+    | the same, only the pace moving | 39 to 94% / 39 to 77% | 90 to 93% / 39 to 42% |
+    | quiet sound | 35 to 58% | 40 to 56% |
+    | silence | 38 to 82% | 64 to 66% |
+
+    Cells born together die together 160 generations later, so the grid can stand still for a moment; only a standstill of 12 s counts as frozen. Nothing longer than two minutes has been run.
 
 ## Prior work
 
