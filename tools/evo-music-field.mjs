@@ -85,6 +85,14 @@ if (process.argv[1]?.endsWith('evo-music-field.mjs')) {
   for (const [name, most] of [['song-quiet', 3], ['clicks', 0], ['plucks', 0], ['hats', 0]]) if (existsSync(join(sounds, name + '.wav'))) {const n = score(readWav(join(sounds, name + '.wav')), 'gentle').filter(f => f.f.opens).length;ok(`${name}: ${most} beginnings`, n === most, n)}
   const again = mapper(), opened = [];for (let i = 0; i < 1800; i++) {const o = again({on: 1, loud: .7, section: .5, bright: .5, pitch: .2, beat: 0, opens: i % 60 ? 0 : 1}, {seed: 9, K: 32, P: 225, prof: 2}, 60, 'blooms', 1 / 60, {gen: 2 * i});if (o.now) opened.push(i / 60)}
   ok('not again for 8 seconds', opened.length === 4 && opened.every((t, i) => !i || t - opened[i - 1] >= 7.98), opened.join(', '));
+  // evenly loud music: when the bass comes back there is room for all of them, also at the top of the slider, where the beats use up the cap
+  const back = [];for (const name of ['song-even', 'broken', 'broken-b', 'floor', 'floor-b']) if (existsSync(join(sounds, name + '.wav'))) for (const way of ['blooms', 'blooms:amount=1']) for (const f of score(readWav(join(sounds, name + '.wav')), way)) if (f.f.opens) back.push((f.touch?.drops || []).filter(d => d.sow && d.born === f.gen).map(d => d.width));
+  ok('five at once at every return in evenly loud music, at the middle and the top', back.length === 26 && back.every(w => w.length === BLOOM.opening && Math.min(...w) > 15), `${back.length} returns, smallest radius ${Math.min(...back.flat()).toFixed(0)}`);
+  // music without drums is not left alone, and blooms small there
+  for (const name of ['slow', 'slow-b', 'swells', 'swells-b']) if (existsSync(join(sounds, name + '.wav'))) {
+    const G = score(readWav(join(sounds, name + '.wav')), 'blooms'), d = G.flatMap((f, i) => (f.touch?.drops || []).filter(d => d.sow && d.born === f.gen).map(d => ({t: i / 60, w: d.width, soft: !!f.f.swell}))).filter(q => q.t < 92), gap = Math.max(...d.slice(1).map((q, i) => q.t - d[i].t));
+    ok(`${name}: something to see without drums`, gap < 10 && d.filter(q => q.soft).every(q => q.w < 18), `${d.length} blooms in 92 s, ${d.filter(q => q.soft).length} from swells, at most ${gap.toFixed(1)} s without one`);
+  }
   // the slider
   const sweep = (way, list = song) => {const G = score(list, way), d = G.flatMap((f, i) => (f.touch?.drops || []).filter(d => d.sow && d.born === f.gen).map(d => ({t: i / 60, a: Math.PI * d.width ** 2 / view}))), worst = Math.max(0, ...d.map(q => d.filter(p => p.t >= q.t && p.t < q.t + .999).reduce((s, p) => s + p.a, 0)));return {n: d.length, sum: d.reduce((s, q) => s + q.a, 0), worst, G}};
   const steps = [0, .1, .25, .5, .75, 1].map(a => ({a, ...sweep(`blooms:amount=${a}`)}));

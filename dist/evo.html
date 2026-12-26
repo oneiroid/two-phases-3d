@@ -1295,8 +1295,10 @@ const QUIET = -68, HEARD = -62;                         // dB below full scale: 
 // feed(samples, dt): the last SIZE samples and the seconds since the last call. All results are 0 to 1:
 //   on (0 in silence), loud, bass, mid, treble, bright (dark to bright), section (loudness over seconds against the last minute),
 //   beat (0, or the strength of an onset found in this call), pitch (of that onset: 0 only the lowest band rose, 1 only the highest),
-//   opens (1 in the call in which a loud part begins after a quiet one: the level is back within 4 dB of the loudest of the last minutes after
-//   1.8 s or more below that, or it jumps 5 dB over all that was heard in at least 3 s).
+//   waits (1 while the bass is away for 3.5 s to a minute, after more than 6 s with it: it may come back at any moment),
+//   swell (0, or the strength of a slow rise, a bowed note or a pad, in music with few beats; pitch then is its own),
+//   opens (1 in the call in which a big part begins: the bass and the kick come in, or come back after 3.5 s without them, whatever the loudness;
+//   or everything had stopped for 1.8 s; or, in music without bass, it is loud again after 3.5 quiet seconds, or 8 dB louder than ever before).
 export function analyser(rateHz) {
   const re = new Float64Array(SIZE), im = new Float64Array(SIZE), win = new Float64Array(SIZE), hann = new Float64Array(SIZE), hz = rateHz / SIZE;
   // Two windows, two spectra out of one transform (one in the real part, one in the imaginary): win rises slowly and falls in the last
@@ -1306,24 +1308,32 @@ export function analyser(rateHz) {
   const edge = Array.from({length: BANDS + 1}, (_, i) => Math.round(35 * (13000 / 35) ** (i / BANDS) / hz));
   for (let i = 1; i <= BANDS; i++) edge[i] = Math.max(edge[i], edge[i - 1] + 1);
   const range = (lo, hi) => [Math.max(1, Math.round(lo / hz)), Math.min(SIZE / 2, Math.round(hi / hz))];
-  const three = [range(30, 160), range(160, 2000), range(2000, 12000)];
+  const lowest = [1, Math.max(2, Math.round(60 / hz))], three = [range(30, 160), range(160, 2000), range(2000, 12000)];
   const rel = {loud: relative(15, 2), bass: relative(12, 2.5), mid: relative(12, 2.5), treble: relative(12, 2.5), bright: relative(12, .25), section: relative(45, 2.5, 6)};
-  const now = {on: 0, level: -100, loud: 0, bass: 0, mid: 0, treble: 0, bright: .5, section: .5, beat: 0, pitch: .5, opens: 0};
-  let was = new Float64Array(BANDS), was2 = was, usual = 0, spread = 0, since = 9, slow = null, sounding = 0, top = 1e-9, peak = -100, calm = 0, age = 0;
+  const now = {on: 0, level: -100, loud: 0, bass: 0, mid: 0, treble: 0, bright: .5, section: .5, beat: 0, pitch: .5, opens: 0, swell: 0, waits: 0};
+  let soft = new Float64Array(BANDS), past = [], tick = 0, swells = .01, quiet = 0, ready = true, busy = 1;
+  // for swells: soft: smoothed bands, past: those of the last 0.4 s, busy: beats a second over the last seconds (at first it expects drums)
+  let was = new Float64Array(BANDS), was2 = was, usual = 0, spread = 0, since = 9, slow = null, sounding = 0, top = 1e-9, peak = -100, calm = 0, calmSum = 0, paused = 0, age = 0;
+  let deep = -100, away = 0, held = 0, bassy = false;                 // the lowest band: its loudest of the last minutes, seconds since it was last there, how long it had been there, whether this music has a bass at all
   const smooth = (k, v, dt, up, down) => {now[k] += (v - now[k]) * ease(dt, v > now[k] ? up : down)};
   return (x, dt) => {
     let ms = 0;for (let i = SIZE / 2; i < SIZE; i++) ms += x[i] * x[i];
     now.level = 10 * Math.log10(ms / (SIZE / 2) + 1e-12);
-    now.beat = now.opens = 0;since += dt;
+    now.beat = now.opens = now.swell = 0;since += dt;now.waits = +(held > 6 && away > 3.5 && away < 60);quiet += dt;busy -= busy * ease(dt, 6);
     if (now.level > HEARD || age) {
-      age += dt;calm += dt;
-      if (now.level > peak - 4) {now.opens = +(age > 3 && (calm > 1.8 || now.level > peak + 5));calm = 0}
-      peak = Math.max(peak - .15 * dt, now.level);
+      age += dt;calm += dt;away += dt;
+      if (now.level > peak - 4) {
+        const under = now.level - 10 * Math.log10(calmSum / Math.max(calm, dt) + 1e-12);      // how much quieter it was on average since it was last loud
+        if (age > 3 && (under > 10 && (bassy ? calm > 1.8 && away > 1.5 : calm > 6) || now.level > peak + 8)) {now.opens = 1;away = 0;held = dt}
+        if (calm > .5) paused = calm;
+        calm = calmSum = 0;
+      } else calmSum += dt * 10 ** (now.level / 10);
+      paused = Math.max(0, paused - 3 * dt * (calm < .2));peak = Math.max(peak - .15 * dt, now.level);
     }
     const sound = now.level > (sounding ? QUIET : HEARD);
     now.on += ((sound ? 1 : 0) - now.on) * ease(dt, sound ? .05 : .35);
     if (!sound) {
-      sounding = 0;was2 = was;was = new Float64Array(BANDS);usual -= usual * ease(dt, .6);spread -= spread * ease(dt, .6);
+      sounding = 0;past = [];was2 = was;was = new Float64Array(BANDS);usual -= usual * ease(dt, .6);spread -= spread * ease(dt, .6);
       for (const k of ['loud', 'bass', 'mid', 'treble']) smooth(k, 0, dt, .1, .2);
       return now;
     }
@@ -1334,6 +1344,13 @@ export function analyser(rateHz) {
     const pow = (a, b) => {let s = 0;for (let i = a; i < b; i++) s += (im[i] + im[SIZE - i]) ** 2 + (re[SIZE - i] - re[i]) ** 2;return s / 4};
     const db = p => 10 * Math.log10(p + 1e-9);
     const all = pow(1, SIZE / 2);
+    // The kick and the bass: up to about 70 Hz, under a voice. There: not far under the whole and under its own loudest
+    const low = db(quick(...lowest));
+    if (low > db(quick(1, SIZE / 2)) - 10 && low > deep - 10) {
+      if (age > 3 && (held ? held > 6 && (away > 3.5 || away > 1.5 && Math.max(paused, calm) > 1.5) : age - away < .1)) now.opens = 1;
+      held = away > 1.5 ? dt : held + Math.min(away, .5);away = 0;bassy ||= held > 6;deep = Math.max(deep, low);
+    }
+    deep -= .15 * dt;
     smooth('loud', rel.loud(now.level, dt), dt, .03, .12);
     ['bass', 'mid', 'treble'].forEach((k, i) => {
       const p = pow(...three[i]), there = clamp((db(p) - db(all) + 40) / 12);      // a band 40 dB under the whole is not heard
@@ -1342,16 +1359,28 @@ export function analyser(rateHz) {
     slow = slow === null ? now.level : slow + (now.level - slow) * ease(dt, Math.min(3, .3 + sounding));
     now.section += (rel.section(slow, dt, sounding > 1.5) - now.section) * ease(dt, 1);
     // onsets: how much the bands rose since the call before last, in a log scale against the loudest band of the recent past
-    const lev = new Float64Array(BANDS);let most = 0, cen = 0, sum = 0;
-    for (let b = 0; b < BANDS; b++) {const p = quick(edge[b], edge[b + 1]);lev[b] = p;most = Math.max(most, p);const a = Math.sqrt(pow(edge[b], edge[b + 1]));cen += a * b;sum += a}
+    const lev = new Float64Array(BANDS), P = new Float64Array(BANDS);let most = 0, cen = 0, sum = 0;
+    for (let b = 0; b < BANDS; b++) {const p = quick(edge[b], edge[b + 1]);lev[b] = p;most = Math.max(most, p);const a = Math.sqrt(pow(edge[b], edge[b + 1]));P[b] = a * a;cen += a * b;sum += a}
     smooth('bright', rel.bright(cen / (sum + 1e-9), dt), dt, .08, .2);
     top = Math.max(most, top * Math.exp(-dt / 4));
     for (let b = 0; b < BANDS; b++) lev[b] = Math.log(1 + 300 * lev[b] / top);
     let rise = 0, high = 0;for (let b = 0; b < BANDS; b++) {const v = Math.max(0, lev[b] - Math.max(was[b], was2[b]));rise += v;high += b * v}
     if (rise > 0) high /= rise * (BANDS - 1);
     rise /= BANDS;
+    // Swells: sound that rises too slowly for an onset (bowed notes, pads). How much the smoothed bands rose in 0.4 s, against what is usual here;
+    // only in music with less than a beat in two seconds, and 1.5 s after the last.
+    let grown = 0, where = 0;const before = past[0];
+    for (let b = 0; b < BANDS; b++) {soft[b] += (Math.sqrt(P[b] / top) - soft[b]) * ease(dt, .12);if (before) {const v = Math.max(0, soft[b] - before[b]);grown += v;where += b * v}}
+    if (grown > 0) where /= grown * (BANDS - 1);
+    grown /= BANDS;tick += dt;
+    if (tick >= .05) {tick = 0;past.push(Float64Array.from(soft));if (past.length > 8) past.shift()}
+    if (past.length === 8 && sounding > 1) {
+      if (grown < swells) ready = true;
+      if (ready && busy < .5 && quiet > 1.5 && grown > .004 && grown > 2 * swells) {now.swell = clamp(.3 + .1 * (grown / swells - 2));now.pitch = where;ready = false;quiet = 0}
+      swells += (grown - swells) * ease(dt, 4);
+    }
     const over = rise - usual - 4 * spread;
-    if (over > .05 && since > .11) {now.beat = clamp(over / .8, .15);now.pitch = high;since = 0}
+    if (over > .05 && since > .11) {now.beat = clamp(over / .8, .15);now.pitch = high;since = quiet = 0;busy += 1 / 6}
     // what is usual is learnt from capped rises, or the beats of a sparse track would lift their own threshold
     const k = ease(dt, Math.min(1.2, .1 + sounding)), r = Math.min(rise, usual + 2 * spread + .04);spread += (Math.abs(r - usual) - spread) * k;usual += (r - usual) * k;
     was2 = was;was = lev;
@@ -1371,12 +1400,13 @@ export const BLOOM = {
   area: [.03, .012],          // of the view, for the strongest beat
   least: 10, most: 28,        // radius in cells: a smaller one is gone within a few frames
   amount: .5,                 // the slider in the panel: 0 none, 0.5 the values here, 1 those in `top`; the area grows evenly from 0 to twice
-  cap: .2,                    // share of the view that all blooms of any one second may cover; small ones get 0.6 of it, an opening 0.75. The one limit against
+  cap: .2,                    // share of the view that all blooms of any one second may cover; small ones get 0.6 of it, an opening 0.75. While the bass is
+                              // away beats get 0.4 of that, so that there is room when it comes back. The one limit against
                               // flashes: whatever the music and the settings, less than the quarter of the picture that counts as a flash
   kin: 6,                     // sows the most common genome there, moved by this many mutation notches; 0: strangers
   r: [6, 2],                  // neighbourhood radius: strangers have it, kin move one step toward it (wide: broad stripes, small: fine grain)
   fill: 0,                    // share of the sown cells that live; 0: those that lived before, so that the pattern stays and changes colour
-  soft: .33,                  // share of the radius over which the edge is ragged
+  soft: .33, softer: .8,      // share of the radius over which the edge is ragged; softer: for a slow rise in music without drums
   slow: 40, hold: 70,         // P inside a bloom, for so many generations, so that it lasts long enough to be seen; slow 0: not slowed
   weak: .5,                   // a beat of strength 0 has this share of the area of the strongest
   pitch: [.3, .65],           // the analyser's pitch that counts as low and as high
@@ -1385,7 +1415,7 @@ export const BLOOM = {
   faint: .25,                 // others under this share of the strongest sow nothing
   gap: [.18, .12],            // least time in seconds between two strong ones (and from one to a small one), and after a small one to the next small one
   many: 6,                    // blooms at a time; a strong beat takes the place of the oldest
-  opening: 5, rest: 8,        // so many at once, across the view, when a loud part begins after a quiet one, and not again for so many seconds
+  opening: 5, rest: 8,        // so many at once, across the view, when a big part begins, and not again for so many seconds
   pan: [.08, .35],            // a sound this far to one side begins to be placed there, and is placed there
   pace: .6,                   // share of the loudness's pull on the pace: at the full pace a bloom is healed before it is seen
   top: {area: 2, gap: .5, most: 40, hits: .9, faint: .05, many: 8},       // at amount 1: area and gap as factors, the others in place of those above
@@ -1440,22 +1470,24 @@ export function mapper(over = {}) {
     while (sown.length && clock - sown[0][0] >= 1) sown.shift();
     let now = false;
     // sows a disc: area as a share of the view, t from 0 (low) to 1 (high), limit: the share it may still take. False when there is no room for it
-    const bloom = (area, t, limit, pan) => {
+    const bloom = (area, t, limit, pan, soft = R.soft) => {
       const cells = a => Math.sqrt(Math.max(0, a) * V / Math.PI), least = Math.min(R.least, cells(.05)), w = r3(Math.min(clamp(cells(area), least, R.most), cells(limit)));
       if (w < .7 * least || w < 2) return false;
       while (blooms.length >= R.many) blooms.shift();
       const [x, y] = place(own.seed, pan, view), at = {x, y, born: gen, strength: 1, speed: 0};
-      const drops = [{...at, width: w, edge: r3(R.soft * w), life: 1, sow: {r: Math.round(two(R.r, t)), kin: R.kin, fill: R.fill, turn: count}}];
+      const drops = [{...at, width: w, edge: r3(soft * w), life: 1, sow: {r: Math.round(two(R.r, t)), kin: R.kin, fill: R.fill, turn: count}}];
       if (R.slow) drops.push({...at, width: w + 4, edge: 6, life: R.hold});
       blooms.push({born: gen, life: R.slow ? R.hold : 1, drops});sown.push([clock, Math.PI * w * w / V]);
       return now = true;
     };
-    const room = share => share * R.cap - sown.reduce((s, q) => s + q[1], 0);
+    const room = share => share * (f.waits && !f.opens ? .4 : 1) * R.cap - sown.reduce((s, q) => s + q[1], 0);
     if (mode === 'blooms' && R.on && R.opening && f.opens && waitOpen <= 0) {
       const each = room(.75) / R.opening;                // the rest is for the next beat
       for (let i = 0; i < R.opening; i++) bloom(R.area[0], i / Math.max(1, R.opening - 1), each, 0);
       if (now) {waitOpen = R.rest;wait = waitStrong = R.gap[0]}
     }
+    // music without drums: a slow rise sows a small one with a wide, thin edge
+    if (mode === 'blooms' && R.on && f.swell && wait <= 0 && blooms.length < R.many && bloom(R.area[1] * (.5 + .5 * f.swell), clamp((f.pitch - R.pitch[0]) / (R.pitch[1] - R.pitch[0])), room(.6), pan, R.softer)) wait = waitStrong = R.gap[0];
     if (f.beat) {
       strong = Math.max(strong, f.beat);
       const s = f.beat / strong, main = s > (mode === 'blooms' ? R.main : .6);
@@ -1555,7 +1587,7 @@ function page() {
   function drive(ms) {
     sync();
     const dt = ms / 1000;hear.read(buf, dt);
-    const w = world.now(), growing = w.gen < young, f = feed(buf, dt), m = map(f, evo.meta(), w.rate, $('mus-moves').value, dt, {gen: w.gen, view: w.view, pan: f.beat ? hear.pan() : 0, amount: growing ? 0 : amount.value / 100});
+    const w = world.now(), growing = w.gen < young, f = feed(buf, dt), m = map(f, evo.meta(), w.rate, $('mus-moves').value, dt, {gen: w.gen, view: w.view, pan: f.beat || f.swell ? hear.pan() : 0, amount: growing ? 0 : amount.value / 100});
     owed = Math.min(owed + dt * m.rate, Math.max(2, w.cap));
     if (growing) {m.set = {};delete m.touch;m.now = false;owed = w.cap}
     const n = due(owed, w.cap, m.now);owed = growing ? 0 : owed - n;

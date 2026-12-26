@@ -1,5 +1,5 @@
 // Checks the analysis in evo/music.js against sound with a known answer, frame by frame at 60 a second as the page does it.
-// Usage: node tools/evo-music-beats.mjs [dir made by evo-music-synth.mjs]
+// Usage: node tools/evo-music-beats.mjs [dir made by evo-music-synth.mjs]. The table at the end: beats, big moments and swells on every track.
 import {readFileSync} from 'node:fs';import {join} from 'node:path';
 import {analyser} from '../evo/music.js';import {readWav} from './evo-music-synth.mjs';
 const dir = process.argv[2] || 'live/music/sound', truth = JSON.parse(readFileSync(join(dir, 'truth.json'), 'utf8'));
@@ -20,5 +20,17 @@ if (process.argv[1]?.endsWith('evo-music-beats.mjs')) {
     if (k === 'silence') ok('silence is off', r.every(f => f.on < .01), '');
     if (k === 'sweep') {const a = (q, u, v) => r.filter(f => f.t > u && f.t < v).reduce((c, f) => c + f[q], 0) / r.filter(f => f.t > u && f.t < v).length;ok('bass falls and mid rises along the sweep', a('bass', 3, 9) > a('bass', 17, 19) + .3 && a('mid', 17, 19) > a('mid', 3, 9) + .3, `bass ${a('bass', 3, 9).toFixed(2)} -> ${a('bass', 17, 19).toFixed(2)}, mid ${a('mid', 3, 9).toFixed(2)} -> ${a('mid', 17, 19).toFixed(2)}`)}
   }
+  // Every track: the big moments (found: within 0.12 s), the beats, the swells (found: 0.35 s before to 0.6 s after the middle of the rise; by
+  // chance: the same count with the times shifted). A drum track's other beats are its hats, snares and notes, which are really there.
+  const rows = [['track', 'moments', 'found', 'late ms', 'false/min', 'beats', 'found', 'others/min', 'swells', 'found', 'by chance']];let missed = 0, wrong = 0, far = 0;
+  for (const k of ['song', 'song-quiet', 'song-even', 'broken', 'broken-b', 'floor', 'floor-b', 'slow', 'slow-b', 'swells', 'swells-b', 'speech', 'speech-b', 'four', 'hats', 'plucks']) {
+    const w = readWav(join(dir, k + '.wav')), r = run(w), min = w.x.length / w.rate / 60, times = q => r.filter(f => f[q]).map(f => f.t), want = truth.moments[k] || [], bowed = k.startsWith('swells');
+    const open = times('opens'), late = want.map(t => open.find(u => u > t - .02 && u < t + .12) - t).filter(v => v === v), b = match(times('beat'), bowed ? [] : truth[k]), s = times('swell');
+    const near = shift => bowed ? truth[k].filter(t => s.some(u => {const v = (u + shift) % 94;return v > t - .35 && v < t + .6})).length : 0;let luck = 0;for (let i = 0; i < 100; i++) luck += near((i + .5) * .9) / 100;
+    missed += want.length - late.length;wrong = Math.max(wrong, (open.length - late.length) / min);if (bowed && near(0) < 2 * luck) far++;
+    rows.push([k, want.length, late.length, late.length ? (1000 * Math.max(...late)).toFixed(0) : '-', ((open.length - late.length) / min).toFixed(1), bowed ? 0 : truth[k].length, b.hit, (b.extra.length / min).toFixed(0), s.length, bowed ? near(0) + ' of ' + truth[k].length : '-', bowed ? luck.toFixed(1) : '-']);
+  }
+  console.log('\n' + rows.map(r => r.map((v, i) => i ? String(v).padStart(11) : v.padEnd(11)).join('')).join('\n') + '\n');
+  ok('every big moment is found', !missed, missed + ' missed');ok('false ones are rare', wrong <= 1, `at most ${wrong.toFixed(1)} a minute`);ok('swells are found at least twice as often as by chance', !far, '');
   process.exitCode = bad ? 1 : 0;console.log(bad ? bad + ' failed' : 'all passed');
 }
