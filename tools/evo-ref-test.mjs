@@ -698,5 +698,37 @@ for (const [rule, N, d, gens] of [
   report('(l) flat equals no prof; at radius 1 near and ring equal flat; at radius 4 they differ', go(4) === go(4, 0) && go(1, 0) === go(1, 1) && go(1, 0) === go(1, 2) && go(4, 0) !== go(4, 1) && go(4, 0) !== go(4, 2) && go(4, 1) !== go(4, 2));
 }
 
+// ---- Phase 2m: fair ----
+// (m) with parts 1 and 4, one mutation is at most one step of kin, whatever the gene, the shape and the fixed widths; without them it is not.
+{
+  const rand = prng(11), int = (a, b) => a + Math.floor(rand() * (b - a + 1));let n = 0, worst = 0, off = 0, top = 0, what = '';
+  for (let i = 0; i < 60000; i++) {
+    const shape = i & 1, bw = i & 2 ? int(20, 90) : 0, sw = i & 4 ? int(20, 120) : 0, meta = {rlo: 1, rhi: 10, wlo: -2, whi: 2, shape, bw, sw, fair: 5};
+    const r = int(1, 10), m = M(r, shape), G = fit({r, b0: int(1, m), b1: int(1, m), s0: int(0, m), s1: int(0, m), w: int(-2, 2)}, meta), h = Math.floor(rand() * 2 ** 32);
+    const C = mutate(G, h, meta), d = dist(G, C, shape, meta);n++;
+    if (C.b0 === 1 || bw && C.b1 === M(C.r, shape) || sw && C.s1 === M(C.r, shape)) {top = Math.max(top, d);continue}         // the two exceptions of the text
+    if (d > worst) {worst = d;what = `${fmt(G)} -> ${fmt(C)} shape ${shape} bw ${bw} sw ${sw}: ${d}`}
+    off = Math.max(off, dist(G, mutate(G, h, {...meta, fair: 0}), shape, {...meta, fair: 0}));
+  }
+  report('(m) fair 1 + 4: one mutation is at most one step', worst <= 1 && top <= 3, `${n} mutations, worst ${what}, at the exceptions up to ${top}; without them up to ${off}`);
+}
+// (m) part 1 keeps the share: R5 birth 25 of 96 (26%) goes to 35 of 136 (26%), not to 25 (18%).
+{
+  let h = 0;while (h % 6 !== 0 || ((h >>> 8) & 1) !== 1) h++;
+  const G = {r: 5, b0: 25, b1: 42, s0: 24, s1: 46, w: -1}, meta = {rlo: 1, rhi: 6, wlo: -1, whi: -1, shape: 1, bw: 47, sw: 0};
+  const a = fmt(mutate(G, h, meta)), b = fmt(mutate(G, h, {...meta, fair: 1}));
+  report('(m) fair 1: a radius mutation keeps the shares', a === 'R6,B25..49,S24..46,W-1' && b === 'R6,B35..59,S34..65,W-1', `off ${a}, on ${b}`);
+}
+// (m) part 2: an empty cell reached by one cell of radius 6 and one of radius 3 takes the first with chance (1/136)/(1/136 + 1/36) = 0.209, not 1/2.
+{
+  const N = 32, share = fair => {
+    let six = 0, all = 0;const meta = {seed: 5, mu32: 0, rlo: 1, rhi: 6, wlo: -2, whi: 2, shape: 1, fair}, a = world(N, meta), at = (x, y, g) => {a.alive[y * N + x] = 1;a.genome.set(pack(g), 4 * (y * N + x))};
+    at(15, 16, {r: 6, b0: 1, b1: 136, s0: 0, s1: 136, w: 2});at(17, 16, {r: 3, b0: 1, b1: 36, s0: 0, s1: 36, w: 2});
+    for (a.gen = 0; a.gen < 700; a.gen++) {const o = step(a), g = o.genome[4 * (16 * N + 16)];if (g) {all++;if (g >> 9 === 6) six++}}
+    return six / all;
+  }, off = share(0), on = share(2);
+  report('(m) fair 2: a parent weighs the same whatever its radius', Math.abs(off - .5) < .07 && Math.abs(on - .209) < .06, `radius 6 taken in ${off.toFixed(3)} without, ${on.toFixed(3)} with (0.209 expected)`);
+}
+
 console.log(fails ? `${fails} test(s) failed` : 'all tests passed');
 process.exit(fails ? 1 : 0);

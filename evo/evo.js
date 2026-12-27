@@ -12,7 +12,8 @@
 // the birth and survival window widths; mutation then moves a window as a whole. Phase 2g: with K > 0 a surviving cell can be taken over
 // by a cell of another kind whose birth test holds there. Phase 2h: the meta-rule shape makes every neighbourhood a square (0) or a disc
 // (1: i² + j² <= r² + r). Phase 2i: the meta-rule prof weights a neighbour by its distance (flat, near, ring), the limits being shares of the
-// total weight. The shaders are compiled once per shape and prof. No libraries.
+// total weight. Phase 2m: the meta-rule fair (three switches: a radius mutation keeps the limits' shares, a cell's weight as a parent does not
+// grow with its radius, one mutation is one step of kin). The shaders are compiled once per shape, prof and fair. No libraries.
 
 const $ = id => document.getElementById(id);
 const canvas = $('c');
@@ -124,6 +125,16 @@ bool air(ivec2 p){
        texelFetch(G, ivec2(p.x, wx(p.y + t)), 0).x == 0u || texelFetch(G, ivec2(p.x, wx(p.y - t)), 0).x == 0u) return true;
   return false;
 }
+#if (FAIR & 4) != 0
+// d(g, q) of phase 2m: q's limits read in g's size, less what rounding can add; a limit that a fixed width sets does not count
+int steps(uvec4 g, uvec4 q){
+  int r = int(g.x >> 9u), h = int(q.x >> 9u), m = M(r), st = max(1, m/32), e = 0;
+  ivec4 a = ivec4(g.x & 511u, g.y & 511u, g.z, g.w), b = ivec4(q.x & 511u, q.y & 511u, q.z, q.w);
+  if(h != r){int n = M(h); b = (2*b*m + n)/(2*n); e = (m + n)/(2*n);}
+  ivec4 n = (max(abs(b - a) - e, 0) + (st - 1))/st;
+  return abs(h - r) + abs(int(q.y >> 9u) - int(g.y >> 9u)) + n.x + (wid.x > 0 ? 0 : n.y) + n.z + (wid.y > 0 ? 0 : n.w);
+}
+#endif
 // Twice the weighted count over the cells inside radius g.r around p, the centre included (the caller takes it out):
 // 2 for a live cell of g's kin, w for any other live cell. Kin (phase 2b): d(g, q) <= kin, where d counts mutation notches
 // as g sees them; kin = 0 is the same genome, the phase 2 rule, and keeps its own cheaper loop.
@@ -151,14 +162,21 @@ int count2(ivec2 p, uvec4 g){
       if(q.x == 0u) continue;
       int d = 0;
       if(q != g){
+#if (FAIR & 4) != 0
+        d = steps(g, q);
+#else
         vec4 n = floor(vec4(abs(ivec4(uvec4(q.x & 511u, q.y & 511u, q.z, q.w)) - lim) + (st - 1))*ist + 1e-3);
         d = abs(int(q.x >> 9u) - r) + abs(int(q.y >> 9u) - 2 - w) + int(n.x + n.y + n.z + n.w);
+#endif
       }
       c += wt(i*i + j*j, r)*(d <= kin ? 2 : w);
     }
   }
   return c;
 }
+#if (FAIR & 5) != 0
+ivec4 resize(ivec4 x, int a, int b){return (2*x*b + a)/(2*a);}      // phase 2m: limits out of a cells as the same shares of b
+#endif
 uvec4 mutate(uvec4 g, uint h){
   int r = int(g.x >> 9u), b0 = int(g.x & 511u), b1 = int(g.y & 511u), w = int(g.y >> 9u) - 2, s0 = int(g.z), s1 = int(g.w);
   int gene = int(h % 6u), d = ((h >> 8u) & 1u) == 1u ? 1 : -1, st = max(1, M(r)/32);
@@ -167,6 +185,10 @@ uvec4 mutate(uvec4 g, uint h){
   if(gene == 0) r += d; else if(gene == 1) b0 += d*st; else if(gene == 2) b1 += d*st;
   else if(gene == 3) s0 += d*st; else if(gene == 4) s1 += d*st; else w += d;
   r = clamp(r, rng.x, rng.y);
+#if (FAIR & 1) != 0
+  int was = int(g.x >> 9u);
+  if(r != was){ivec4 n = resize(ivec4(b0, b1, s0, s1), M(was), M(r)); b0 = n.x; b1 = n.y; s0 = n.z; s1 = n.w;}
+#endif
   int m = M(r);
   b0 = max(clamp(b0, 0, m), 1); b1 = clamp(b1, 0, m); s0 = clamp(s0, 0, m); s1 = clamp(s1, 0, m);
   w = clamp(w, rng.z, rng.w);
@@ -178,6 +200,9 @@ uvec4 mutate(uvec4 g, uint h){
 bool own(uvec4 g, uvec4 q){
   if(g == q) return true;
   if(kin == 0) return false;
+#if (FAIR & 4) != 0
+  return steps(g, q) <= kin;
+#endif
   int r = int(g.x >> 9u), st = max(1, M(r)/32);
   ivec4 n = (abs(ivec4(q.x & 511u, q.y & 511u, q.z, q.w) - ivec4(g.x & 511u, g.y & 511u, g.z, g.w)) + (st - 1))/st;
   return abs(int(q.x >> 9u) - r) + abs(int(q.y >> 9u) - int(g.y >> 9u)) + n.x + n.y + n.z + n.w <= kin;
@@ -193,6 +218,9 @@ void pick(ivec2 p, uvec2 u, out uvec4 par, out uint k, out bool uni){
   uvec4 first = uvec4(0u), seen = uvec4(0u);
   bool mixed = false;
   par = uvec4(0u); k = 0u; uni = true;
+#if (FAIR & 2) != 0
+  uint t = 0u;            // phase 2m: the candidates' weights so far, 65536/M(r) each
+#endif
   for(int j = -RS; j <= RS; j++){
     int y = p.y + j, a = row(j); y += y < 0 ? N : y >= N ? -N : 0;
     for(int i = -RS; i <= RS; i++){
@@ -201,10 +229,17 @@ void pick(ivec2 p, uvec2 u, out uvec4 par, out uint k, out bool uni){
       if(seen.x == 0u) seen = q; else if(q != seen) uni = false;
       if(inside(i, a, int(q.x >> 9u))){
         k++;
+#if (FAIR & 2) != 0
+        uint v = uint(65536/M(int(q.x >> 9u))); t += v;
+#endif
         if(k == 1u) par = first = q;
         else if(mixed || q != first){
           mixed = true;
+#if (FAIR & 2) != 0
+          if(pcg(u.x ^ pcg(u.y ^ tab(k))) % t < v) par = q;
+#else
           if(pcg(u.x ^ pcg(u.y ^ tab(k))) % k == 0u) par = q;
+#endif
         }
       }
     }
@@ -349,8 +384,8 @@ void main(){
   o = vec4(col*(1. - .45*dot(v, v)), 1.);
 }`;
 
-function prog(fs, shape, prof, touch) {
-  fs = fs.replace('#version 300 es', `#version 300 es\n#define SHAPE ${shape}\n#define PROF ${prof}${touch ? '\n#define TOUCH' : ''}`).replace('TOTALS', totals(shape, prof).join(', '));
+function prog(fs, shape, prof, fair, touch) {
+  fs = fs.replace('#version 300 es', `#version 300 es\n#define SHAPE ${shape}\n#define PROF ${prof}\n#define FAIR ${fair}${touch ? '\n#define TOUCH' : ''}`).replace('TOTALS', totals(shape, prof).join(', '));
   const p = gl.createProgram();
   for (const [t, s] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) {
     const sh = gl.createShader(t);
@@ -373,18 +408,18 @@ gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 // The step and display programs for the shape and the weights in force, compiled when first used.
 const built = [];
 function programs() {
-  const key = meta.shape + 2 * meta.prof;
+  const key = meta.shape + 2 * meta.prof + 6 * meta.fair;
   if (built[key]) return built[key];
-  const b = {sim: prog(SIM, meta.shape, meta.prof), show: prog(SHOW, meta.shape, meta.prof)};
+  const b = {sim: prog(SIM, meta.shape, meta.prof, meta.fair), show: prog(SHOW, meta.shape, meta.prof, 0)};
   for (const q of [b.sim, b.show]) {gl.useProgram(q.p);gl.uniform1i(q.u.N, N);gl.uniform1i(q.u.A, 0);gl.uniform1i(q.u.G, 1)}
   return built[key] = b;
 }
 // the step again, for the cells a field picks; compiled when first used
 const builtTouch = [];
 function touchProgram() {
-  const key = meta.shape + 2 * meta.prof;
+  const key = meta.shape + 2 * meta.prof + 6 * meta.fair;
   if (builtTouch[key]) return builtTouch[key];
-  const q = prog(SIM, meta.shape, meta.prof, true);
+  const q = prog(SIM, meta.shape, meta.prof, meta.fair, true);
   gl.useProgram(q.p);gl.uniform1i(q.u.N, N);gl.uniform1i(q.u.A, 0);gl.uniform1i(q.u.G, 1);
   return builtTouch[key] = q;
 }
@@ -465,7 +500,7 @@ function gcolor(q) {
 const gcol = q => `rgb(${gcolor(q).join(',')})`;
 
 // ---- meta-rules and the world's starting settings ----
-const meta = {seed: 1, mu32: 0, rlo: 1, rhi: RMAX, wlo: -2, whi: 2, kin: 0, L: 0, D: 0, P: 256, bw: 0, sw: 0, K: 0, shape: 0, prof: 0};
+const meta = {seed: 1, mu32: 0, rlo: 1, rhi: RMAX, wlo: -2, whi: 2, kin: 0, L: 0, D: 0, P: 256, bw: 0, sw: 0, K: 0, shape: 0, prof: 0, fair: 0};
 const DEFAULT = ['R5,B31..45,S30..57,W0', 'R3,B11..17,S8..18,W0'];   // they coexist: the first holds about 90% of the grid, the second keeps moving pockets
 let species = DEFAULT.map(parseRule), start = {density: .5, layout: 'patches'};
 function setMeta(o = {}) {
@@ -487,6 +522,7 @@ function setMeta(o = {}) {
   if (o.sw !== undefined) meta.sw = lim(o.sw, 0, 255);
   if (o.shape !== undefined) meta.shape = lim(o.shape, 0, 1);
   if (o.prof !== undefined) meta.prof = lim(o.prof, 0, 2);
+  if (o.fair !== undefined) meta.fair = lim(o.fair, 0, 7);
   showWorld();
 }
 
@@ -632,7 +668,7 @@ function step(n, touch) {
 // draws the cells the field s sows, over the step just made; compiled when first used
 let sower = null;
 function sow(s) {
-  if (!sower) {sower = prog(SOW, 0, 0);gl.useProgram(sower.p);gl.uniform1i(sower.u.N, N);gl.uniform1i(sower.u.A, 0);gl.uniform1i(sower.u.G, 1)}
+  if (!sower) {sower = prog(SOW, 0, 0, 0);gl.useProgram(sower.p);gl.uniform1i(sower.u.N, N);gl.uniform1i(sower.u.A, 0);gl.uniform1i(sower.u.G, 1)}
   const u = sower.u, tag = (k, salt) => pcg((gen ^ pcg((meta.seed ^ pcg(8 * k + salt)) >>> 0)) >>> 0), G = new Uint32Array(4 * DROPS), A = new Int32Array(DROPS);
   s.used.forEach((d, i) => {G.set(pack(fit(unpack(d.sow.genome), meta)), 4 * i);A[i] = d.sow.fill > 0 ? Math.round(32768 * Math.min(1, d.sow.fill)) : -1});
   gl.useProgram(sower.p);
@@ -803,6 +839,11 @@ const gkey = p => ((p[0] * 4096 + p[1]) * 512 + p[2]) * 512 + p[3];
 const keyPack = k => [Math.floor(k / 2 ** 30), Math.floor(k / 2 ** 18) % 4096, Math.floor(k / 512) % 512, k % 512];
 const kdist = (g, h) => {
   const st = Math.max(1, Math.floor(size(g.r) / 32)), c = a => Math.floor((Math.abs(a) + st - 1) / st);
+  if (meta.fair & 4) {                                      // phase 2m, as steps() in the shader
+    const m = size(g.r), n = size(h.r), same = g.r === h.r, e = same ? 0 : Math.floor((m + n) / (2 * n));
+    const k = q => c(Math.max(0, Math.abs((same ? h[q] : Math.floor((2 * h[q] * m + n) / (2 * n))) - g[q]) - e));
+    return Math.abs(g.r - h.r) + Math.abs(g.w - h.w) + k('b0') + (meta.bw ? 0 : k('b1')) + k('s0') + (meta.sw ? 0 : k('s1'));
+  }
   return Math.abs(g.r - h.r) + Math.abs(g.w - h.w) + c(g.b0 - h.b0) + c(g.b1 - h.b1) + c(g.s0 - h.s0) + c(g.s1 - h.s1);
 };
 const deflated = b => new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer().then(a => a.byteLength);
@@ -921,14 +962,14 @@ function speciesRows() {
   $('add').disabled = species.length >= 6;
 }
 function address() {
-  return `sp=${species.map(gText).join(';')}&mu32=${meta.mu32}&r=${meta.rlo}..${meta.rhi}&w=${meta.wlo}..${meta.whi}&kin=${meta.kin}&L=${meta.L}&D=${meta.D}&P=${meta.P}&bw=${meta.bw}&sw=${meta.sw}&K=${meta.K}&shape=${meta.shape}&prof=${meta.prof}&start=${start.layout},${start.density}&seed=${meta.seed}`;
+  return `sp=${species.map(gText).join(';')}&mu32=${meta.mu32}&r=${meta.rlo}..${meta.rhi}&w=${meta.wlo}..${meta.whi}&kin=${meta.kin}&L=${meta.L}&D=${meta.D}&P=${meta.P}&bw=${meta.bw}&sw=${meta.sw}&K=${meta.K}&shape=${meta.shape}&prof=${meta.prof}${meta.fair ? `&fair=${meta.fair}` : ''}&start=${start.layout},${start.density}&seed=${meta.seed}`;
 }
 function readAddress(h) {
   h = decodeURIComponent(h.replace(/^#/, ''));
   if (!h.includes('=')) {const q = parseRule(h);if (q) species = [q];return}     // a phase 1 address: one rule
   const a = Object.fromEntries(h.split('&').map(kv => {const i = kv.indexOf('=');return [kv.slice(0, i), kv.slice(i + 1)]}));
   const pair = (t, lo, hi) => {const m = /(-?\d+)\.\.(-?\d+)/.exec(t || '');return m ? {[lo]: +m[1], [hi]: +m[2]} : {}};
-  setMeta({...pair(a.r, 'rlo', 'rhi'), ...pair(a.w, 'wlo', 'whi'), ...(a.mu32 ? {mu32: +a.mu32} : {}), kin: +a.kin || 0, L: +a.L || 0, D: +a.D || 0, P: +a.P || 256, bw: +a.bw || 0, sw: +a.sw || 0, K: +a.K || 0, shape: +a.shape || 0, prof: +a.prof || 0, ...(a.seed ? {seed: +a.seed} : {})});
+  setMeta({...pair(a.r, 'rlo', 'rhi'), ...pair(a.w, 'wlo', 'whi'), ...(a.mu32 ? {mu32: +a.mu32} : {}), kin: +a.kin || 0, L: +a.L || 0, D: +a.D || 0, P: +a.P || 256, bw: +a.bw || 0, sw: +a.sw || 0, K: +a.K || 0, shape: +a.shape || 0, prof: +a.prof || 0, fair: +a.fair || 0, ...(a.seed ? {seed: +a.seed} : {})});
   const sp = (a.sp || '').split(';').map(parseRule).filter(Boolean);
   if (sp.length) species = sp;
   const [lay, d] = (a.start || '').split(',');
@@ -939,7 +980,7 @@ function readAddress(h) {
 let shown = '';
 function showWorld() {
   const one = species.length === 1, nm = one && nameOf(species[0]);
-  $('wname').textContent = (one ? (species[0].w === 2 ? ruleText(species[0]) : gText(species[0])) + (nm ? ' · ' + nm : '') : `${species.length} species`) + (meta.mu32 ? ' · μ ' + muText(muNow()) : '') + (meta.kin ? ' · kin ' + meta.kin : '') + (meta.L ? ' · L ' + meta.L : '') + (meta.D ? ' · D ' + meta.D : '') + (meta.P < 256 ? ' · P ' + meta.P : '') + (meta.bw ? ' · bw ' + meta.bw : '') + (meta.sw ? ' · sw ' + meta.sw : '') + (meta.shape ? ' · disc' : '') + ['', ' · near', ' · ring'][meta.prof];
+  $('wname').textContent = (one ? (species[0].w === 2 ? ruleText(species[0]) : gText(species[0])) + (nm ? ' · ' + nm : '') : `${species.length} species`) + (meta.mu32 ? ' · μ ' + muText(muNow()) : '') + (meta.kin ? ' · kin ' + meta.kin : '') + (meta.L ? ' · L ' + meta.L : '') + (meta.D ? ' · D ' + meta.D : '') + (meta.P < 256 ? ' · P ' + meta.P : '') + (meta.bw ? ' · bw ' + meta.bw : '') + (meta.sw ? ' · sw ' + meta.sw : '') + (meta.shape ? ' · disc' : '') + ['', ' · near', ' · ring'][meta.prof] + (meta.fair ? ' · fair ' + meta.fair : '');
   const key = address() + '|' + JSON.stringify(meta);
   if (key !== shown) {
     shown = key;

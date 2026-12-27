@@ -97,6 +97,14 @@ Asked for by the user, each in its own session and on its own branch. All three 
 
 Agreed beforehand, because A and C both add a gene: in the genome texel the weights gene sits in bits 9 to 11 of `Z` and the softness gene in bits 9 to 11 of `W` (`s0` and `s1` keep the low 9 bits). The mutation draw is `h mod n` over the genes `r, b0, b1, s0, s1, w`, then weights, then softness, only those switched on being in the list; with both off it is `h mod 6` as before.
 
+**Do the settings do what their names say? (2026-12-27)** The user asked for a check of the meta-rules against their intent. All runs: the ring world, 256², two or six seeds, census averaged over the last 2 000 to 3 000 generations.
+
+- One setting changed at a time, 8 000 generations, two seeds (`evo/notes/one-setting-at-a-time.jpg`): radius sets the stripe width; without mutation, or with kin 0, the world boils in one kind; mutation x16 keeps 4 to 5 kinds; kin 8 blends everything into dots; w 0 and above fills the grid; without a lifespan it freezes (change under 0.05%); survival width 15% is noise.
+- Read from the rules: a large radius is drawn as a parent more often and is born more easily after a radius mutation; kin counted steps unevenly. "Phase 2m amendment, exact" mends both, behind `fair`, off by default.
+- 2m on six seeds, 10 000 generations (`evo/notes/phase2m-fair.jpg`; kinds: 1.5 now; 1.4 shares; 1.1 parents; 1.3 both; 1.1 family; 1.1 all; 1.3 all with kin 2; with part 4 on kinds are grouped more loosely, so those are not quite comparable). **Not better: the world as it is has the most colourful row.** Parents weighing the same lets radius 3 win 6 of 6, so the large radius's extra children were making up for something; with shares the radius stays at 5. One radius ends up with nearly the whole grid almost every time. `fair` stays off and out of the panel; an address can turn it on.
+- Takeover on the same seeds (`evo/notes/takeover-six-seeds.jpg`), kinds: K 0 2.1, K 16 2.0, K 32 (now) 1.5, K 96 1.4. A trend within wide spread (1.0 to 3.9 by seed), in line with phase 2g. The music raises K up to 96 in loud parts, so it is the first suspect for the lost variety under music.
+- Known and left alone: with `P` below 256 the world also runs slower, and cells that skip still age; `sw` 0 leaves survival free to widen (leaders like `S4..82` of 136); air looks along rows and columns only.
+
 **Where the three stand (2026-12-27).** B, music, is merged from `claude/evo-music-c5651a`. `claude/evo-chance-391859` (A) and `claude/evo-weight-gene-2f3656` (C) are not merged. Each branch's `PLAN.md` holds its exact text and full log.
 
 - **B, music: goes on, the user finds it the most promising.** The first version worked on videos, but a beat rewrote the whole grid in one step. Why, and what came of it:
@@ -333,6 +341,20 @@ and 1 everywhere when flat. The zones are the thirds of the disc's radius. At `r
 This is `C·M/S`, the count the same share would give when flat, rounded to a whole half cell with ties let in. Flat makes it `4·lo − 1 <= 2·c2 <= 4·hi + 1`, the old test for whole numbers.
 
 **Unchanged:** the limits, their clamps, steps and widths, the kin distance, the candidates and the parent pick (each candidate is as likely as another, whatever its distance), air, every draw. A change of `prof` changes no limit.
+
+## Phase 2m amendment, exact
+
+Everything in phases 2 to 2i holds, with one new meta-rule. (2j and 2k are the names of experiments A and C, on their own branches; 2l is left out because it reads as 21.)
+
+**Why.** Two settings do more than their names say. An empty cell draws its parent evenly from all live cells that reach it, so a cell of radius 6 (136 places) is drawn almost four times as often as one of radius 3 (36). And a mutation of the radius leaves the limits as counts: birth from 25 of 96 becomes birth from 25 of 136, 18% instead of 26%. Both favour large radii. The kin distance counts a birth mutation twice when the width is fixed (`b0` and `b1` move together), a survival mutation once, and compares counts of neighbourhoods of different size.
+
+**Meta-rule** `fair`, an integer in `[0, 7]`, default 0: the sum of the parts that are on. It joins the others in `setMeta`, `state().meta` and the address (`fair=`; left out means 0, and the page leaves out 0).
+
+- **1, shares.** When a mutation changes the radius from `r` to `r'` (after its clamp to `[rlo, rhi]`), each of the four limits `x` becomes `floor((2·x·M(r') + M(r)) / (2·M(r)))`, its share rounded to the nearest count. Then the clamps and the fit as before.
+- **2, parents.** A candidate of radius `r` weighs `v = floor(65536 / M(r))`. `t` is the sum of the weights of the candidates so far, this one included; candidate `k` becomes the parent iff `rnd(x, y, gen, k, 0) mod t < v`. So every live cell has the same weight over all the places it reaches. A challenger (2g) is picked the same way.
+- **4, family.** `d(G, H)` leaves out `b1` when `bw > 0` and `s1` when `sw > 0`. When the radii differ, each limit `x` of `H` is first read in `G`'s size, `x' = floor((2·x·M(G.r) + M(H.r)) / (2·M(H.r)))`, and its difference to `G`'s limit is lessened by `e = floor((M(G.r) + M(H.r)) / (2·M(H.r)))`, down to 0 at least: the most that rounding there and back can add. The rest of `d` is as in 2b. So one mutation is one step, also one of the radius when part 1 is on. Two exceptions, where a new radius can cost up to 3 steps: a window of fixed width pressed against the top (`b1` or `s1` equal to `M`; the two widths are rounded separately), and `b0` held at its least value, 1.
+
+With `fair = 0` this is phase 2i exactly.
 
 ## Progress log
 

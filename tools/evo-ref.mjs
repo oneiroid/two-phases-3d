@@ -48,9 +48,18 @@ export const fmt = g => `R${g.r},B${g.b0}..${g.b1},S${g.s0}..${g.s1},W${g.w}`;
 
 const GENES = ['r', 'b0', 'b1', 's0', 's1', 'w'];
 
+// Phase 2m: a limit x out of `from` cells as the same share of `to` cells, rounded to the nearest
+export const resize = (x, from, to) => Math.floor((2 * x * to + from) / (2 * from));
+
 // Phase 2b kin distance: mutation notches from G to H as G sees them (G's limit step). Not symmetric when the radii differ.
-export function dist(G, H, shape = 0) {
+// Phase 2m, part 4 of fair: H's limits read in G's size, less what rounding can add; a limit that a fixed width sets does not count.
+export function dist(G, H, shape = 0, {fair = 0, bw = 0, sw = 0} = {}) {
   const st = Math.max(1, Math.floor(M(G.r, shape) / 32)), c = a => Math.floor((a + st - 1) / st);
+  if (fair & 4) {
+    const g = M(G.r, shape), h = M(H.r, shape), same = G.r === H.r, e = same ? 0 : Math.floor((g + h) / (2 * h));
+    const n = k => c(Math.max(0, Math.abs((same ? H[k] : resize(H[k], h, g)) - G[k]) - e));
+    return Math.abs(G.r - H.r) + Math.abs(G.w - H.w) + n('b0') + (bw > 0 ? 0 : n('b1')) + n('s0') + (sw > 0 ? 0 : n('s1'));
+  }
   return Math.abs(G.r - H.r) + Math.abs(G.w - H.w) + c(Math.abs(G.b0 - H.b0)) + c(Math.abs(G.b1 - H.b1)) + c(Math.abs(G.s0 - H.s0)) + c(Math.abs(G.s1 - H.s1));
 }
 
@@ -66,6 +75,7 @@ export function mutate(g, h, meta) {
   n[gene] += d * step;
   const cl = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   n.r = cl(n.r, rlo, rhi);
+  if ((meta.fair ?? 0) & 1 && n.r !== g.r) for (const k of ['b0', 'b1', 's0', 's1']) n[k] = resize(n[k], M(g.r, shape), M(n.r, shape));     // 2m
   const m = M(n.r, shape);
   for (const k of ['b0', 'b1', 's0', 's1']) n[k] = cl(n[k], 0, m);
   n.b0 = Math.max(1, n.b0);
@@ -90,7 +100,7 @@ export function fit(g, meta) {
 // challenged and taken (2g: survivors challenged, and those another kind took over).
 // With trace = {x, y}, fills trace.log with how that cell was decided.
 export function step(state, trace) {
-  const {N, gen, meta} = state, {seed, mu32, rhi} = meta, kin = meta.kin ?? 0, L = meta.L ?? 0, D = meta.D ?? 0, P = meta.P ?? 256, K = meta.K ?? 0, shape = meta.shape ?? 0, prof = meta.prof ?? 0;
+  const {N, gen, meta} = state, {seed, mu32, rhi} = meta, kin = meta.kin ?? 0, L = meta.L ?? 0, D = meta.D ?? 0, P = meta.P ?? 256, K = meta.K ?? 0, shape = meta.shape ?? 0, prof = meta.prof ?? 0, fair = meta.fair ?? 0;
   const A = state.alive, GN = state.genome, NN = N * N, AG = state.age || new Uint8Array(NN);
   // Species id per live cell: equal ids exactly when all four channels are equal.
   const sp = new Int32Array(NN).fill(-1), ids = new Map(), G = [];
@@ -105,7 +115,7 @@ export function step(state, trace) {
   const kinMemo = new Map(), kinOf = (id, s) => {
     if (id === s) return true;
     const key = id * NN + s;let v = kinMemo.get(key);
-    if (v === undefined) kinMemo.set(key, v = dist(G[id], G[s], shape) <= kin);
+    if (v === undefined) kinMemo.set(key, v = dist(G[id], G[s], shape, meta) <= kin);
     return v;
   };
   const WT = Array.from({length: 11}, (_, r) => Array.from({length: 21}, (_, j) => Array.from({length: 21}, (_, i) => weight(i - 10, j - 10, r, prof))));
@@ -135,15 +145,16 @@ export function step(state, trace) {
   const put = (p, g) => {alive[p] = 1;genome.set(pack(g), 4 * p);age[p] = 0};   // a survivor then sets its age
   // The reservoir pick: the live cells q != p whose own neighbourhood holds p, in scan order. Returns the index of the picked cell, or -1.
   const pickParent = (x, y, tr) => {
-    let k = 0, parent = -1;
+    let k = 0, parent = -1, t = 0;
     for (let j = -rhi; j <= rhi; j++) for (let i = -rhi; i <= rhi; i++) {
       if (i === 0 && j === 0) continue;
       const q = wrap(y + j) * N + wrap(x + i);
       if (!A[q] || !inside(i, j, G[sp[q]].r, shape)) continue;
       k++;
-      const h = rnd(seed, x, y, gen, k, 0);
-      if (h % k === 0) parent = q;
-      if (tr) tr.push(`candidate ${k} at (${i},${j}) ${fmt(G[sp[q]])}, rnd ${h}${h % k === 0 ? ' taken' : ''}`);
+      const h = rnd(seed, x, y, gen, k, 0), v = Math.floor(65536 / M(G[sp[q]].r, shape));t += v;
+      const takes = fair & 2 ? h % t < v : h % k === 0;       // 2m: a cell's weight over all the places it reaches is the same for every radius
+      if (takes) parent = q;
+      if (tr) tr.push(`candidate ${k} at (${i},${j}) ${fmt(G[sp[q]])}, rnd ${h}${takes ? ' taken' : ''}`);
     }
     return parent;
   };
