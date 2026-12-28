@@ -1,11 +1,11 @@
 // Does the world live through it? Minutes of the loudest music the mapping can meet (full loudness, a beat as often as the pattern may break) or of silence.
 // Usage: flock /tmp/evo-gpu.lock env NODE_PATH=$(npm root -g) node tools/evo-music-alive.mjs <out.json> loud|quiet|silence|own|<sound.wav> <seconds> [mode] [seed] [held]
 //        held: settings kept at the world's own, to find what does harm (K,P,prof,touch; all: only the pace is left).
-//        own: no music, the world at 480 a second. WARM=<generations> before it starts, default 6000.
+//        own: no music, the world at 480 a second. WARM=<generations> before it starts, default 6000. AIR=<D>: the same world with breathing room.
 //        quiet: sound that never gets loud (every value 0, no beats). A WAV plays once at most. Ends with 20 s of silence, to see the world come back. A picture every quarter: <out>-<k>.jpg
 import {writeFile} from 'node:fs/promises';
 import {openEvo, HASH} from './evo-music-lib.mjs';import {readWav} from './evo-music-synth.mjs';import {score, flashes, player, placed} from './evo-music-follow.mjs';import {due} from '../evo/music.js';
-const [out, what, secs = 60, mode = 'blooms', seed = 2304955781, held = ''] = process.argv.slice(2), t0 = Date.now(), OWN = {seed: +seed, mu32: 279429, kin: 3, L: 160, D: 0, P: 225, bw: 47, sw: 0, K: 32, shape: 1, prof: 2};
+const [out, what, secs = 60, mode = 'blooms', seed = 2304955781, held = ''] = process.argv.slice(2), t0 = Date.now(), AIR = +(process.env.AIR || 0), OWN = {seed: +seed, mu32: 279429, kin: 3, L: 160, D: AIR, P: 225, bw: 47, sw: 0, K: 32, shape: 1, prof: 2};
 let frames;
 if (what.endsWith('.wav')) {                             // repeated until <seconds> are full
   const w = readWav(what), x = new Float32Array(Math.ceil(secs * w.rate) + 1);for (let i = 0; i < x.length; i++) x[i] = w.x[i % w.x.length];
@@ -20,7 +20,7 @@ frames ||= made(secs * 60, i => ({on: what === 'silence' ? 0 : 1, loud: v, secti
 const G = f => f ? f.gen + f.n : 0, end = G(frames.at(-1)), rest = made(1200, () => ({on: 0, loud: 0, section: .5, bright: .5, beat: 0})), by = end - rest[0].gen;
 frames = [...frames, ...rest.map(f => ({...f, gen: f.gen + by, touch: f.touch && {...f.touch, drops: f.touch.drops.map(d => ({...d, born: d.born + by}))}}))];
 for (const f of frames) {for (const k in f.set) if (held === 'all' || held.split(',').includes(k)) delete f.set[k];if (held === 'all' || held.split(',').includes('touch')) delete f.touch}
-const {page, close, url} = await openEvo({w: 512, h: 512, hash: HASH.replace(/seed=\d+/, 'seed=' + seed), extra: `
+const {page, close, url} = await openEvo({w: 512, h: 512, hash: HASH.replace(/seed=\d+/, 'seed=' + seed).replace('&D=0&', `&D=${AIR}&`), extra: `
 const LIN = Float32Array.from({length: 256}, (_, i) => {const c = i / 255;return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4}), buf = new Uint8Array(4 * 128 * 128);
 // steps the frames and returns, for each, the mean luminance of the 8 x 8 patches of 32 cells of the drawn picture (2 x 2 cells a pixel)
 window.__run = fr => {
