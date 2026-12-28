@@ -13,7 +13,7 @@ The page hears what the current output device plays, whichever program it comes 
 
 Keep Evo in front: a page behind another tab or fully covered draws about once a second. Play a YouTube video in another window or a tab behind. **F** is full screen; the panels hide while the pointer rests.
 
-**speed** is the pace in silence; music lifts it to 480 generations a second. **moves** chooses how the world answers:
+**speed** is the pace in silence. With blooms, music runs the world at 160 (quiet) to 400 (loud) generations a second, about 300 on the test song. **moves** chooses how the world answers:
 
 | | loudness | a beat | bright or dark sound |
 |---|---|---|---|
@@ -26,9 +26,7 @@ Stronger beats make larger blooms. When the bass and the kick come in, or come b
 
 **bloom** sets how much of this there is: none at the left, more and larger blooms toward the right, with more of them from hats and notes. It acts at once, and this browser remembers it. Whatever it is set to, the blooms of any one second cover at most a fifth of the view, so that they cannot make the whole picture flash.
 
-In all four the loudness of a whole section moves takeover `K`.
-
-A new world is noise for its first few thousand generations. With music on it is grown to generation 6 000 at full pace first, which takes some seconds; the panel shows how far it is. With reduced motion set in the system it is not.
+A new world is noise for its first few thousand generations. With music on it is grown to generation 6 000 at full pace first, which takes about 12 seconds on a laptop's graphics card; the panel shows how far it is. With reduced motion set in the system it is not.
 
 **save** writes a performance: the address, every generation since the seed with its settings, and a fingerprint of the cells. Load it with **load** or drop it on the page. It replays without sound and says at the end whether the cells are the same.
 

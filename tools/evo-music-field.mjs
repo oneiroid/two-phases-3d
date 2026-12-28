@@ -113,7 +113,7 @@ if (process.argv[1]?.endsWith('evo-music-field.mjs')) {
   ok('strong ones never closer than the gap', close >= BLOOM.gap[0] * 60 - 1, `${close} frames`);
   ok('they land in view', D.every(d => d.x >= 0 && d.x <= 256 && d.y >= 0 && d.y <= 256));
   const ways = ['blooms', 'beats', 'tone', 'gentle'].map(m => [m, m === 'blooms' ? F : score(song, m)]), jump = G => Math.max(...G.slice(1).map((v, i) => v.rate / G[i].rate));
-  ok('no way to move touches L, mu32 or kin', ways.every(([, G]) => G.every(f => ['L', 'mu32', 'kin'].every(k => f.set[k] === undefined && f.touch?.set[k] === undefined))));
+  ok('no way to move touches L, mu32, kin or K', ways.every(([, G]) => G.every(f => ['L', 'mu32', 'kin', 'K'].every(k => f.set[k] === undefined && f.touch?.set[k] === undefined))));
   ok('the other ways drop nothing', ways.slice(1).every(([, G]) => G.every(f => !f.touch)));
   ok('the pace does not jump', jump(F) < 1.5, ways.map(([m, G]) => `${m}: at most ${jump(G).toFixed(2)} times in a frame, ${(G.reduce((s, f) => s + f.n, 0) / G.length * 60).toFixed(0)} generations a second`).join('; '));
   ok('generations a frame stay even, and one is there for a bloom', due(.4, 32, true) === 2 && due(.4) === 0 && due(9.7) === 8 && due(99, 7) === 6 && F.every(f => f.n % 2 === 0));

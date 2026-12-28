@@ -657,7 +657,9 @@ function step(n, touch) {
       const u = local.u;
       gl.uniform4uiv(u.T, T);gl.uniform1ui(u.TF, pcg((gen ^ pcg((meta.seed ^ pcg(4099)) >>> 0)) >>> 0));       // 4099 = 8·512 + 3
       gl.uniform1i(u.DA, f.all);gl.uniform1i(u.DN, f.n);gl.uniform4iv(u.DR, f.ring);gl.uniform2iv(u.DP, f.peak);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      const parts = f.all ? null : boxes(f, N);
+      if (!parts) gl.drawArrays(gl.TRIANGLES, 0, 3);
+      else {gl.enable(gl.SCISSOR_TEST);for (const b of parts) {gl.scissor(...b);gl.drawArrays(gl.TRIANGLES, 0, 3)}gl.disable(gl.SCISSOR_TEST)}
       gl.useProgram(sim.p);
     }
     if (s && s.n) {sow(s);gl.useProgram(sim.p)}
@@ -741,6 +743,17 @@ function field(touch, g, N, sown = false) {
     used.push(d);
   }
   return {n: used.length, all: sown ? 0 : Math.round(32768 * unit(touch.all)), ring, peak, used};
+}
+// The rectangles [x, y, w, h] that hold every cell a drop of the field can pick, cut where they cross the grid's edge; null: the whole grid is
+// no more work. A cell in two of them is worked out twice, from the same state, with the same result.
+function boxes(f, N) {
+  const out = [];let area = 0;
+  const cut = (c, h) => 2 * h + 1 >= N ? [[0, N]] : c - h < 0 ? [[c - h + N, h - c], [0, c + h + 1]] : c + h >= N ? [[c - h, N - c + h], [0, c + h + 1 - N]] : [[c - h, 2 * h + 1]];
+  for (let i = 0; i < f.n; i++) {
+    const h = Math.ceil((f.ring[4 * i + 2] + f.ring[4 * i + 3]) / 16) + 1;
+    for (const [x, w] of cut(f.ring[4 * i], h)) for (const [y, v] of cut(f.ring[4 * i + 1], h)) {out.push([x, y, w, v]);area += w * v}
+  }
+  return area < N * N ? out : null;
 }
 // </field>
 const gbuf = new Uint32Array(4 * N * N);

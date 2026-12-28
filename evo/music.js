@@ -1,11 +1,12 @@
 // Evo plays along with whatever this computer plays: tools/evo-music.py, which also serves the page, passes on the sound of the current
 // output device. It is analysed here and goes nowhere else.
-// Nothing is drawn over the world. The music moves its settings: generations per second, P, prof and K, none of which needs a restart,
+// Nothing is drawn over the world. The music moves its settings: generations per second, P and prof, none of which needs a restart,
 // and sows cells.
 // What each of them does to a running world was measured first (tools/evo-music-probe.mjs, PLAN.md "Music"):
 //   prof near instead of ring, for a tenth of a second   the stripes break into foam within a frame and knit together again in about 100 generations
 //   P down                                               motion falls by three quarters in 50 ms, stripes come out clean
-//   K                                                    weakly; safe to hold
+//   K                                                    nothing to see at once, but raised in loud parts one kind soon has the whole grid, and lowered
+//                                                        it fills with dense grain: never touched
 //   L                                                    lowering it kills all older cells in one step, the whole grid jumps: never touched
 //   settings lent to some cells only                     settled stripes heal at once, nothing to see; a low P there does hold a bloom
 //   sown cells of another genome                         seen at once, in their own colour; taken back by the residents within some 25 generations
@@ -148,7 +149,7 @@ export function analyser(rateHz) {
 // ---- mapping ----
 // Four ways to move: 'blooms' (a beat sows a disc of another kind, which the residents then take back), 'beats' (a beat breaks the whole
 // pattern), 'tone' (dark sound ring, middle flat, bright near), 'gentle' (pace only).
-// All of them: loudness sets the pace and P, a whole section's loudness sets takeover. Lifespan stays the world's own: lowering L kills every
+// All of them: loudness sets the pace and P. Lifespan stays the world's own: lowering L kills every
 // cell older than the new one in the same step, all over the grid.
 export const MOVES = [['blooms', 'beats sow blooms'], ['beats', 'beats break the whole pattern'], ['tone', 'bright or dark picks the pattern'], ['gentle', 'pace only']];
 // Everything that shapes the blooms. A pair is for low and for high sounds (kick, hi-hat), with what lies between in between.
@@ -164,7 +165,8 @@ export const BLOOM = {
   r: [6, 2],                  // neighbourhood radius: strangers have it, kin move one step toward it (wide: broad stripes, small: fine grain)
   fill: 0,                    // share of the sown cells that live; 0: those that lived before, so that the pattern stays and changes colour
   soft: .33, softer: .8,      // share of the radius over which the edge is ragged; softer: for a slow rise in music without drums
-  slow: 40, hold: 70,         // P inside a bloom, for so many generations, so that it lasts long enough to be seen; slow 0: not slowed
+  hold: .5, slow: 22,         // it lasts so many seconds; inside it each cell acts only so many times a second whatever the pace, or it would be
+                              // healed before it is seen; slow 0: not slowed
   weak: .5,                   // a beat of strength 0 has this share of the area of the strongest
   pitch: [.3, .65],           // the analyser's pitch that counts as low and as high
   main: .6,                   // beats over this share of the strongest of the last seconds are strong ones
@@ -174,7 +176,8 @@ export const BLOOM = {
   many: 6,                    // blooms at a time; a strong beat takes the place of the oldest
   opening: 5, rest: 8,        // so many at once, across the view, when a big part begins, and not again for so many seconds
   pan: [.08, .35],            // a sound this far to one side begins to be placed there, and is placed there
-  pace: .6,                   // share of the loudness's pull on the pace: at the full pace a bloom is healed before it is seen
+  pace: [160, 400],           // generations a second in the quietest and in the loudest music
+  dip: .45,                   // share of the world's own P in the quietest music
   top: {area: 2, gap: .5, most: 40, hits: .9, faint: .05, many: 8},       // at amount 1: area and gap as factors, the others in place of those above
 };
 const SLOTS = 8;                                       // the most drops of a kind the shaders take
@@ -198,6 +201,8 @@ export function tuned(text) {
 // nothing the music does can be seen in that. So a world younger than this is first grown at the full pace, some seconds. 0: off.
 export const YOUNG = 6000;
 const FAST = 480, REST = 60;
+// P inside a bloom goes in these steps, so that a recording does not get a new set of drops with every frame
+const SLOW = [4, 6, 8, 11, 16, 22, 32, 45, 64, 90, 128];
 // Generations to make this frame out of what is owed: always an even number. Parts of a world can flip every generation; with an odd
 // number a frame, the screen would show that as flicker, up to 30 flashes a second in large patches. now: a bloom waits, so at least two.
 export const due = (owed, cap = 32, now = false) => 2 * Math.floor(Math.max(now ? 2 : 0, Math.min(owed, Math.max(2, cap))) / 2);
@@ -205,7 +210,7 @@ const step8 = v => 8 * Math.round(v / 8);
 // over: changes to BLOOM
 export function mapper(over = {}) {
   const base = {...BLOOM, ...over}, two = (v, t) => Array.isArray(v) ? v[0] + (v[1] - v[0]) * t : v, r3 = v => Math.round(v * 1000) / 1000;
-  let burst = 0, held = 0, broken = 0, since = 9, tone = 2, strong = 0;
+  let burst = 0, held = 0, broken = 0, since = 9, tone = 2, strong = 0, usual = 0, was = 1e9;  // usual: the pace of the last second or so; was: that of the last frame
   let wait = 0, waitStrong = 0, waitOpen = 0, clock = 0, count = 0, blooms = [], sown = [];     // a bloom: {born, life in generations, drops}; sown: [when, share of the view]
   // Where a drop lands: evenly spread over the view, each far from the one before (the R2 sequence), begun at a place given by the seed.
   // A sound on one side pulls it there.
@@ -220,7 +225,7 @@ export function mapper(over = {}) {
   // Gives {rate, set}, while there are blooms touch = {set, drops, all} for play(), and now: true when a new one waits to be sown.
   // amount: the strength of the blooms now.
   return (f, own, rate, mode, dt, {gen = 0, view = {x: 128, y: 128, w: 256, h: 256}, pan = 0, amount = base.amount} = {}) => {
-    const R = strength(base, amount), V = view.w * view.h;
+    const R = strength(base, amount), V = view.w * view.h, hold = Math.max(2, Math.round(R.hold * (usual ||= rate)));
     since += dt;held -= dt;if (held <= 0) burst *= Math.exp(-dt / .12);broken -= dt;wait -= dt;waitStrong -= dt;waitOpen -= dt;clock += dt;
     strong *= Math.exp(-dt / 5);
     blooms = mode === 'blooms' ? blooms.filter(b => gen - b.born < b.life) : [];
@@ -233,8 +238,8 @@ export function mapper(over = {}) {
       while (blooms.length >= R.many) blooms.shift();
       const [x, y] = place(own.seed, pan, view), at = {x, y, born: gen, strength: 1, speed: 0};
       const drops = [{...at, width: w, edge: r3(soft * w), life: 1, sow: {r: Math.round(two(R.r, t)), kin: R.kin, fill: R.fill, turn: count}}];
-      if (R.slow) drops.push({...at, width: w + 4, edge: 6, life: R.hold});
-      blooms.push({born: gen, life: R.slow ? R.hold : 1, drops});sown.push([clock, Math.PI * w * w / V]);
+      if (R.slow) drops.push({...at, width: w + 4, edge: 6, life: hold});
+      blooms.push({born: gen, life: R.slow ? hold : 1, drops});sown.push([clock, Math.PI * w * w / V]);
       return now = true;
     };
     const room = share => share * (f.waits && !f.opens ? .4 : 1) * R.cap - sown.reduce((s, q) => s + q[1], 0);
@@ -262,15 +267,15 @@ export function mapper(over = {}) {
       }
     }
     const on = f.on, lo = Math.min(rate, REST), hi = Math.max(rate, FAST), pace = clamp(.15 * f.section + .95 * f.loud - .05);
-    const lively = lo * (hi / lo) ** (mode === 'gentle' ? pace : mode === 'blooms' ? pace * R.pace : Math.max(pace * .6, burst));
+    const lively = mode === 'blooms' ? R.pace[0] * (R.pace[1] / R.pace[0]) ** pace : lo * (hi / lo) ** (mode === 'gentle' ? pace : Math.max(pace * .6, burst));
     const out = {rate: rate * (lively / rate) ** on, set: {}, now}, set = out.set;
+    if (mode === 'blooms') out.rate = Math.min(out.rate, 1.45 * was);      // out of a silence too it gathers pace over a few frames
+    was = out.rate;usual += (was - usual) * ease(dt, .8);
     // blooms run on to their end, into a silence too
-    if (blooms.length) out.touch = {set: R.slow ? {P: Math.min(own.P, R.slow)} : {}, drops: blooms.flatMap(b => b.drops.filter(d => gen - d.born < d.life)), all: 0};
+    if (blooms.length) out.touch = {set: R.slow ? {P: Math.min(own.P, SLOW.reduce((a, b) => Math.abs(Math.log(b * usual / 256 / R.slow)) < Math.abs(Math.log(a * usual / 256 / R.slow)) ? b : a))} : {}, drops: blooms.flatMap(b => b.drops.filter(d => gen - d.born < d.life)), all: 0};
     if (on < .02) return out;
-    const mix = (a, b, t) => a + (b - a) * t, s = clamp(1.6 * (f.section - .5) + .5);
-    set.P = clamp(step8(own.P * mix(1, mix(.45, 1, Math.max(f.loud, mode === 'beats' || mode === 'tone' ? burst : 0)), on)), 1, own.P);
-    // a slow one, only where the world uses it at all
-    if (own.K) set.K = Math.round(clamp(step8(own.K + on * mix(-.5 * own.K, 64, s)), 0, 256));
+    const mix = (a, b, t) => a + (b - a) * t;
+    set.P = clamp(step8(own.P * mix(1, mix(R.dip, 1, Math.max(f.loud, mode === 'beats' || mode === 'tone' ? burst : 0)), on)), 1, own.P);
     if (mode === 'beats' && broken > 0) set.prof = own.prof === 1 ? 2 : 1;
     if (mode === 'tone') {                              // with a margin, so it does not flicker between two
       const b = f.bright, up = [.72, 9, .5], down = [.4, .62, -9];     // by prof: 0 flat, 1 near, 2 ring
