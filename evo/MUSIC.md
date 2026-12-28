@@ -13,14 +13,14 @@ The page hears what the current output device plays, whichever program it comes 
 
 Keep Evo in front: a page behind another tab or fully covered draws about once a second. Play a YouTube video in another window or a tab behind. **F** is full screen; the panels hide while the pointer rests.
 
-**speed** is the pace in silence. With blooms, music runs the world at 160 (quiet) to 400 (loud) generations a second, about 300 on the test song. **moves** chooses how the world answers:
+**speed** is the pace in silence. With blooms, music runs the world at 160 (quiet) to 400 (loud) generations a second, about 300 on the test song. With music on, a slower setting slows all of it down. Under **advanced**, **a beat** chooses how the world answers:
 
 | | loudness | a beat | bright or dark sound |
 |---|---|---|---|
-| blooms (the default) | pace, update chance `P` | in one place the stripes turn into another kind, in a colour of its own; their neighbours take the place back within about half a second, and now and then the new kind stays | low: large, broad stripes; high: small, fine grain |
-| beats | pace, `P` | breaks the whole pattern for about 0.1 s, and a burst of generations knits it again | |
-| tone | pace, `P` | a burst | dark ring, middle flat, bright near |
-| gentle | pace, `P` | | |
+| sows a bloom (the default) | pace, update chance `P` | in one place the stripes turn into another kind, in a colour of its own; their neighbours take the place back within about half a second, and now and then the new kind stays | low: large, broad stripes; high: small, fine grain |
+| breaks the whole pattern | pace, `P` | breaks the whole pattern for about 0.1 s, and a burst of generations knits it again | |
+| follows the tone | pace, `P` | a burst | dark ring, middle flat, bright near |
+| does nothing | pace, `P` | | |
 
 Stronger beats make larger blooms. When the bass and the kick come in, or come back after some seconds without them, five bloom at once across the view, at most once in 8 seconds; the loudness does not matter. The same happens when everything had stopped, and in music without bass when it is loud again after a long quiet stretch. Music without drums sows a bloom on each note it can tell apart, and small, soft ones where the sound swells slowly. A sound on the left or right lands on that side; others are spread over the part of the grid in view.
 
@@ -28,6 +28,6 @@ Stronger beats make larger blooms. When the bass and the kick come in, or come b
 
 A new world is noise for its first few thousand generations. With music on it is grown to generation 6 000 at full pace first, which takes about 12 seconds on a laptop's graphics card; the panel shows how far it is. With reduced motion set in the system it is not.
 
-**save** writes a performance: the address, every generation since the seed with its settings, and a fingerprint of the cells. Load it with **load** or drop it on the page. It replays without sound and says at the end whether the cells are the same.
+**save**, under **advanced**, writes a performance: the address, every generation since the seed with its settings, and a fingerprint of the cells. Load it with **load** or drop it on the page. It replays without sound and says at the end whether the cells are the same.
 
 The sound stays on this computer: `tools/evo-music.py` answers on 127.0.0.1 only, reads the output only while a page has music on, and other web sites cannot read it.

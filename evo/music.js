@@ -151,7 +151,7 @@ export function analyser(rateHz) {
 // pattern), 'tone' (dark sound ring, middle flat, bright near), 'gentle' (pace only).
 // All of them: loudness sets the pace and P. Lifespan stays the world's own: lowering L kills every
 // cell older than the new one in the same step, all over the grid.
-export const MOVES = [['blooms', 'beats sow blooms'], ['beats', 'beats break the whole pattern'], ['tone', 'bright or dark picks the pattern'], ['gentle', 'pace only']];
+export const MOVES = [['blooms', 'sows a bloom'], ['beats', 'breaks the whole pattern'], ['tone', 'follows the tone'], ['gentle', 'does nothing']];
 // Everything that shapes the blooms. A pair is for low and for high sounds (kick, hi-hat), with what lies between in between.
 // The tools change any of it without an edit: 'blooms:kin=0,area=.04/.02' (tuned() below).
 export const BLOOM = {
@@ -267,7 +267,7 @@ export function mapper(over = {}) {
       }
     }
     const on = f.on, lo = Math.min(rate, REST), hi = Math.max(rate, FAST), pace = clamp(.15 * f.section + .95 * f.loud - .05);
-    const lively = mode === 'blooms' ? R.pace[0] * (R.pace[1] / R.pace[0]) ** pace : lo * (hi / lo) ** (mode === 'gentle' ? pace : Math.max(pace * .6, burst));
+    const lively = mode === 'blooms' ? R.pace[0] * (R.pace[1] / R.pace[0]) ** pace * clamp(rate / 60, 1 / 8, 1.2) : lo * (hi / lo) ** (mode === 'gentle' ? pace : Math.max(pace * .6, burst));
     const out = {rate: rate * (lively / rate) ** on, set: {}, now}, set = out.set;
     if (mode === 'blooms') out.rate = Math.min(out.rate, 1.45 * was);      // out of a silence too it gathers pace over a few frames
     was = out.rate;usual += (was - usual) * ease(dt, .8);
@@ -319,8 +319,8 @@ if (typeof document !== 'undefined') page();
 function page() {
   const $ = id => document.getElementById(id), evo = window.__evo, world = evo.music;
   const say = (t = '') => {$('mus-say').textContent = t};
-  for (const [v, t] of MOVES) $('mus-moves').add(new Option(v, v)), $('mus-moves').lastChild.title = t;
-  const about = () => {$('mus-about').textContent = MOVES.find(m => m[0] === $('mus-moves').value)[1];$('mus-bloom').disabled = $('mus-moves').value !== 'blooms'};
+  for (const [v, t] of MOVES) $('mus-moves').add(new Option(t, v));
+  const about = () => {$('mus-bloom').disabled = $('mus-moves').value !== 'blooms'};
   $('mus-moves').value = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'gentle' : 'blooms';about();$('mus-moves').onchange = about;
   // how much blooms: remembered on this computer
   const KEY = 'evo-bloom', amount = $('mus-bloom');

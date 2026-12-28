@@ -22,40 +22,55 @@
 <details id="tr" class="hud">
   <summary><span>world</span><span id="wname">&nbsp;</span></summary>
   <div class="scroll">
+  <div class="row" data-help="How far a cell looks around itself, in cells. Each kind has a reach of its own and can change it within these limits. A wider reach makes wider stripes."><label class="lab" for="rlo">reach</label><input id="rlo" type="number" min="1" max="10" step="1"><span>to</span><input id="rhi" type="number" min="1" max="10" step="1" aria-label="reach up to"></div>
+  <div class="row" data-help="How often a newborn differs from its parent. At 1 in 15 000, one birth in 15 000 changes one number of its rule a little. More mutation gives more kinds side by side."><label class="lab" for="mu">mutation</label><input id="mu" type="range" min="0" max="25" step="1" value="0"><span id="muv">none</span></div>
+  <details id="adv" class="fold">
+  <summary>advanced</summary>
+  <h3>neighbours</h3>
+  <div class="row" data-help="The shape of the area a cell looks at. A square favours stripes along rows and columns."><label class="lab" for="shape">area</label><select id="shape"><option value="0">square</option><option value="1">disc</option></select></div>
+  <div class="row" data-help="How much a neighbour counts by its distance. Far ones counting more gives crisp stripes, near ones a fine grain."><label class="lab" for="prof">distance</label><select id="prof"><option value="0">all count alike</option><option value="1">near counts more</option><option value="2">far counts more</option></select></div>
+  <div class="row" data-help="A neighbour of the same family counts 1, any other this much. Below 0 strangers lower the count, which keeps a border between kinds. Each kind has a value of its own within these limits."><label class="lab" for="wlo">strangers count</label><input id="wlo" type="number" min="-1" max="1" step="0.5"><span>to</span><input id="whi" type="number" min="-1" max="1" step="0.5" aria-label="strangers count up to"></div>
+  <div class="row" data-help="How many mutation steps apart two cells can be and still count as family."><label class="lab" for="kin">family</label><input id="kin" type="number" min="0" max="15" step="1"><span>steps</span></div>
+  <h3>life and death</h3>
+  <div class="row" data-help="A cell dies when it reaches this age. 0: no limit; many worlds then freeze."><label class="lab" for="L">longest life</label><input id="L" type="number" min="0" max="255" step="1"><span>generations</span></div>
+  <div class="row" data-help="A cell dies unless there is an empty one within this many cells along its row or column. 0: off."><label class="lab" for="D">breathing room</label><input id="D" type="number" min="0" max="20" step="1"><span>cells</span></div>
+  <div class="row" data-help="The chance that a cell acts in a generation; otherwise it stays as it is. Below 100% the grid does not blink in step."><label class="lab" for="P">update chance</label><input id="P" type="number" min="1" max="100" step="any"><span>%</span></div>
+  <div class="row" data-help="The chance in each generation that a living cell is challenged by another family nearby. If a cell of that family could be born there, it takes the place. With much of it one kind soon has the whole grid. 0: off."><label class="lab" for="K">takeover</label><input id="K" type="number" min="0" max="100" step="any"><span>%</span></div>
+  <h3>evolution</h3>
+  <div class="row" data-help="Birth needs a number of neighbours between a lowest and a highest. This fixes the distance between the two, as a share of all neighbours; mutation then only moves them together. 0: the distance evolves too."><label class="lab" for="bw">birth range</label><input id="bw" type="number" min="0" max="100" step="any"><span>%</span></div>
+  <div class="row" data-help="The same for staying alive."><label class="lab" for="sw">survival range</label><input id="sw" type="number" min="0" max="100" step="any"><span>%</span></div>
+  <h3>start</h3>
+  <div class="row" data-help="Patches: each kind starts in areas of its own. Mixed: all kinds everywhere. The number is the share of cells alive at the start."><label class="lab" for="lay">layout</label><select id="lay"><option value="patches">patches</option><option value="mixed">mixed</option></select><input id="dens" type="number" min="0" max="100" step="5" aria-label="share of living cells at the start"><span>%</span></div>
+  <div class="row" data-help="The number all chance comes from. The same seed and settings always give the same world."><label class="lab" for="seed">seed</label><input id="seed" class="wide" type="number" min="0" step="1"></div>
+  <details class="fold"><summary>starting kinds</summary>
+  <p>A cell is <b>born</b> or <b>stays</b> alive when its count of neighbours lies between the two numbers.</p>
   <div id="sp"></div>
-  <select id="add" aria-label="Add a species"></select>
-  <div class="row meta"><label class="lab" for="mu">μ</label><input id="mu" type="range" min="0" max="25" step="1" value="0"><span id="muv">0</span></div>
-  <div class="row"><label class="lab" for="rlo">radius</label><input id="rlo" type="number" min="1" max="10" step="1"><span>to</span><input id="rhi" type="number" min="1" max="10" step="1" aria-label="radius up to"></div>
-  <div class="row"><label class="lab" for="shape">shape</label><select id="shape"><option value="0">square</option><option value="1">disc</option></select></div>
-  <div class="row"><label class="lab" for="prof">weight</label><select id="prof"><option value="0">flat</option><option value="1">near</option><option value="2">ring</option></select></div>
-  <div class="row"><label class="lab" for="wlo">w</label><input id="wlo" type="number" min="-2" max="2" step="1"><span>to</span><input id="whi" type="number" min="-2" max="2" step="1" aria-label="w up to"></div>
-  <div class="row"><label class="lab" for="kin">kin</label><input id="kin" type="number" min="0" max="15" step="1"><span>notches</span></div>
-  <div class="row"><label class="lab" for="L">life</label><input id="L" type="number" min="0" max="255" step="1"><span>generations, 0 off</span></div>
-  <div class="row"><label class="lab" for="D">air</label><input id="D" type="number" min="0" max="20" step="1"><span>cells, 0 off</span></div>
-  <div class="row"><label class="lab" for="P">update</label><input id="P" type="number" min="1" max="256" step="1"><span id="Pv">/256</span></div>
-  <div class="row"><label class="lab" for="K">takeover</label><input id="K" type="number" min="0" max="256" step="1"><span id="Kv">off</span></div>
-  <div class="row"><label class="lab" for="bw">bw</label><input id="bw" type="number" min="0" max="255" step="1"><span id="bwv">/256</span></div>
-  <div class="row"><label class="lab" for="sw">sw</label><input id="sw" type="number" min="0" max="255" step="1"><span id="swv">/256</span></div>
-  <div class="row"><label class="lab" for="lay">start</label><select id="lay"><option value="patches">patches</option><option value="mixed">mixed</option></select><input id="dens" type="number" min="0" max="1" step="0.05" aria-label="start density"></div>
-  <div class="row"><label class="lab" for="seed">seed</label><input id="seed" class="wide" type="number" min="0" step="1"><button id="reseed" type="button" title="New seed (N)">reseed</button></div>
-  <p>A cell counts the live cells within its radius, in a <b>square</b> or a <b>disc</b>, without itself; <b>weight</b> makes near or far cells count more, and limits are shares of the total; one with another genome counts <b>w</b>/2, unless it is within <b>kin</b> mutation notches, when it counts as the same kind. A live cell <b>stays</b> by its own genome. An empty cell takes a random live cell that reaches it as parent, is <b>born</b> by the parent's genome and inherits it; with chance <b>μ</b> one gene moves a notch. Radius and w ranges bound mutation. With <b>life</b> above 0, a cell lives at most that many generations. With <b>air</b> above 0, a live cell dies unless an empty cell lies within that many steps along its row or column. Each generation a cell <b>updates</b> with chance P/256 and otherwise stays as it is. <b>bw</b> and <b>sw</b> above 0 fix the width of the born and stays windows as a share of the neighbourhood; genes then only move the windows. The limits are numbers of cells; switching the shape here rescales them to the same share of the neighbourhood.</p>
+  <select id="add" aria-label="Add a kind"></select>
+  </details>
+  <details class="fold"><summary>how it works</summary>
+  <p>Every living cell carries a rule. In each generation it counts the living cells within its reach and stays alive if the count fits its rule. An empty cell takes a random living cell that reaches it as its parent; if the count fits the parent's rule, a cell is born there and inherits the rule. The address of this page holds the whole world, so a copied link shows the same one.</p>
+  </details>
+  </details>
   </div>
 </details>
 <details id="mus" class="hud">
   <summary><span>music</span><span id="mus-name">off</span></summary>
   <input id="mus-pick" type="file" accept=".json" hidden>
-  <div class="row"><label class="lab" for="mus-moves">moves</label><select id="mus-moves"></select><span id="mus-about"></span></div>
-  <div class="row"><label class="lab" for="mus-bloom">bloom</label><input id="mus-bloom" type="range" min="0" max="100" step="1" value="50" list="mus-mid" title="How many blooms and how large, from none"><datalist id="mus-mid"><option value="50"></option></datalist></div>
-  <div class="mus-bars"><span>loud</span><i><b id="mus-loud"></b></i><span>bass</span><i><b id="mus-bass"></b></i><span>mid</span><i><b id="mus-mid"></b></i><span>treble</span><i><b id="mus-treble"></b></i></div>
+  <div class="row" data-help="A beat makes a new kind bloom in one place. This sets how many and how large; at the left there are none."><label class="lab" for="mus-bloom">bloom</label><input id="mus-bloom" type="range" min="0" max="100" step="1" value="50" list="mus-mid"><datalist id="mus-mid"><option value="50"></option></datalist></div>
   <div class="row"><span id="mus-beat" title="beat"></span><span id="mus-now"></span></div>
-  <div class="row"><button id="mus-save" type="button" disabled title="Save every generation since the seed with its settings">save</button><button id="mus-load" type="button" title="Replay a saved performance. It can also be dropped on the page">load</button><button id="mus-full" type="button" title="Full screen (F)">full screen</button></div>
   <div id="mus-say" role="status"></div>
+  <div class="row"><button id="mus-full" type="button" title="Full screen (F)">full screen</button></div>
+  <details class="fold"><summary>advanced</summary>
+  <div class="row" data-help="What a beat does. Following the tone, dark sound gives stripes and bright sound a fine grain. In every case loud music runs the world faster than quiet music."><label class="lab" for="mus-moves">a beat</label><select id="mus-moves"></select></div>
+  <div class="mus-bars"><span>loud</span><i><b id="mus-loud"></b></i><span>bass</span><i><b id="mus-bass"></b></i><span>mid</span><i><b id="mus-mid"></b></i><span>treble</span><i><b id="mus-treble"></b></i></div>
+  <div class="row" data-help="Save keeps everything since the world's start, so that load can play it again without the sound. A saved file can also be dropped on the page."><button id="mus-save" type="button" disabled>save</button><button id="mus-load" type="button">load</button></div>
+  </details>
 </details>
 <div id="bar" class="hud">
-  <div class="grp"><label for="spd">speed</label><input id="spd" type="range" min="0" max="9" step="1" value="6"><button id="pause" type="button" aria-pressed="false" title="Space">pause</button><button id="one" type="button" title="One generation (.)">step</button></div>
+  <div class="grp"><label for="spd">speed</label><input id="spd" type="range" min="0" max="9" step="1" value="6" title="Generations a second. With music on, the music moves the speed around this"><button id="pause" type="button" aria-pressed="false" title="Space">pause</button><button id="one" type="button" title="One generation (.)">step</button></div>
   <div class="grp">
-    <button id="restart" type="button" title="Start again from the seed (B)">restart</button>
-    <button id="clear" type="button" title="Empty the grid (C)">clear</button>
+    <button id="restart" type="button" title="The same world from its start (B)">restart</button>
+    <button id="reseed" type="button" title="The same settings, another start (N)">new world</button>
     <button id="mus-on" type="button" aria-pressed="false" title="Follow the sound this computer plays (M)">music</button>
   </div>
 </div>

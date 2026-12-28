@@ -948,28 +948,32 @@ async function census(o = {}) {
 // μ slider: 0, then 1e-7 to 1e-1 in quarter decades
 const MU_STEPS = 25, muAt = i => i ? 10 ** (-7 + (i - 1) / 4) : 0;
 const muNow = () => meta.mu32 / 2 ** 32;
+// "1 in 15 000", two digits
 function muText(m) {
-  if (!m) return '0';
-  const e = Math.floor(Math.log10(m) + 1e-9), f = m / 10 ** e;
-  return (Math.abs(f - Math.round(f)) < .05 ? Math.round(f) : f.toFixed(1)) + 'e' + e;
+  if (!m) return 'none';
+  const v = 1 / m, u = 10 ** Math.max(0, Math.floor(Math.log10(v) + 1e-9) - 1), n = Math.round(v / u) * u;
+  return '1 in ' + (n >= 1e6 ? +(n / 1e6).toFixed(1) + ' million' : String(n).replace(/\B(?=(\d{3})+$)/g, '\u202f'));
 }
+// The panel shows shares of 256 in per cent, and w, which counts halves, as what a stranger counts.
+const pct = v => +(v / 2.56).toFixed(v < 13 ? 1 : 0), SHOWN = {P: pct, K: pct, bw: pct, sw: pct, wlo: v => v / 2, whi: v => v / 2}, READ = {wlo: v => 2 * v, whi: v => 2 * v};
+for (const k of ['P', 'K', 'bw', 'sw']) READ[k] = v => Math.round(2.56 * v);
 // presets are rules for the square; at radius 1 the disc is the same cells
 const nameOf = q => meta.shape && q.r > 1 ? undefined : (PRESETS.find(p => p[1] === ruleText(q)) || [])[0];
-const FIELDS = [['r', 'radius'], ['w', 'w'], ['b0', 'born'], ['b1', 'to'], ['s0', 'stays'], ['s1', 'to']];
+const FIELDS = ['r', 'w', 'b0', 'b1', 's0', 's1'];
 function speciesRows() {
   const box = $('sp');box.textContent = '';
   species.forEach((q, n) => {
     const d = document.createElement('div');d.className = 'sp';
     const fixed = k => k === 'b1' && meta.bw || k === 's1' && meta.sw;   // set by the window width
-    const inp = (k, lab, min, max) => `<input id="sp${n}-${k}" type="number" step="1" min="${min}" max="${max}" value="${q[k]}" aria-label="species ${n + 1} ${lab}"${fixed(k) ? ' disabled' : ''}>`;
+    const half = k => k === 'w' ? 2 : 1, inp = (k, lab, min, max) => `<input id="sp${n}-${k}" type="number" step="${1 / half(k)}" min="${min / half(k)}" max="${max / half(k)}" value="${q[k] / half(k)}" aria-label="kind ${n + 1} ${lab}"${fixed(k) ? ' disabled' : ''}>`;
     const m = size(q.r);
-    d.innerHTML = `<div class="row"><span class="sw" style="background:${gcol(q)}"></span><label class="lab" for="sp${n}-r">radius</label>${inp('r', 'radius', meta.rlo, meta.rhi)}`
-      + `<label class="lab w" for="sp${n}-w">w</label>${inp('w', 'kin weight', meta.wlo, meta.whi)}`
-      + (species.length > 1 ? `<button type="button" class="x" id="sp${n}-x" aria-label="Remove species ${n + 1}" title="Remove">×</button>` : '') + '</div>'
+    d.innerHTML = `<div class="row"><span class="sw" style="background:${gcol(q)}"></span><label class="lab" for="sp${n}-r">reach</label>${inp('r', 'reach', meta.rlo, meta.rhi)}`
+      + `<label class="lab w" for="sp${n}-w">strangers</label>${inp('w', 'strangers count', meta.wlo, meta.whi)}`
+      + (species.length > 1 ? `<button type="button" class="x" id="sp${n}-x" aria-label="Remove kind ${n + 1}" title="Remove">×</button>` : '') + '</div>'
       + `<div class="row"><label class="lab" for="sp${n}-b0">born</label>${inp('b0', 'born from', 1, m)}<span>to</span>${inp('b1', 'born up to', 0, m)}</div>`
       + `<div class="row"><label class="lab" for="sp${n}-s0">stays</label>${inp('s0', 'stays from', 0, m)}<span>to</span>${inp('s1', 'stays up to', 0, m)}<span class="of">of ${m}</span></div>`;
     box.append(d);
-    for (const [k] of FIELDS) $(`sp${n}-${k}`).onchange = e => {species[n] = fit({...species[n], [k]: +e.target.value}, meta);seedWorld()};
+    for (const k of FIELDS) $(`sp${n}-${k}`).onchange = e => {species[n] = fit({...species[n], [k]: Math.round(half(k) * e.target.value)}, meta);seedWorld()};
     if (species.length > 1) $(`sp${n}-x`).onclick = () => {species.splice(n, 1);seedWorld()};
   });
   $('add').disabled = species.length >= 6;
@@ -993,7 +997,7 @@ function readAddress(h) {
 let shown = '';
 function showWorld() {
   const one = species.length === 1, nm = one && nameOf(species[0]);
-  $('wname').textContent = (one ? (species[0].w === 2 ? ruleText(species[0]) : gText(species[0])) + (nm ? ' · ' + nm : '') : `${species.length} species`) + (meta.mu32 ? ' · μ ' + muText(muNow()) : '') + (meta.kin ? ' · kin ' + meta.kin : '') + (meta.L ? ' · L ' + meta.L : '') + (meta.D ? ' · D ' + meta.D : '') + (meta.P < 256 ? ' · P ' + meta.P : '') + (meta.bw ? ' · bw ' + meta.bw : '') + (meta.sw ? ' · sw ' + meta.sw : '') + (meta.shape ? ' · disc' : '') + ['', ' · near', ' · ring'][meta.prof] + (meta.fair ? ' · fair ' + meta.fair : '');
+  $('wname').textContent = (one ? (species[0].w === 2 ? ruleText(species[0]) : gText(species[0])) + (nm ? ' · ' + nm : '') : `${species.length} kinds at the start`);
   const key = address() + '|' + JSON.stringify(meta);
   if (key !== shown) {
     shown = key;
@@ -1003,11 +1007,8 @@ function showWorld() {
     const m = muNow();
     $('mu').value = m ? Math.max(1, Math.min(MU_STEPS, Math.round(4 * (Math.log10(m) + 7)) + 1)) : 0;
     $('muv').textContent = muText(m);
-    for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P', 'bw', 'sw', 'K', 'shape', 'prof', 'seed']) $(k).value = meta[k];
-    $('Pv').textContent = `/256 · ${Math.round(meta.P / 2.56)}%`;
-    $('Kv').textContent = meta.K ? `/256 · ${Math.round(meta.K / 2.56)}%` : 'off';
-    for (const k of ['bw', 'sw']) $(k + 'v').textContent = meta[k] ? `/256 · ${Math.round(meta[k] / 2.56)}% of M` : 'free';
-    $('lay').value = start.layout;$('dens').value = start.density;
+    for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P', 'bw', 'sw', 'K', 'shape', 'prof', 'seed']) $(k).value = SHOWN[k] ? SHOWN[k](meta[k]) : meta[k];
+    $('lay').value = start.layout;$('dens').value = +(100 * start.density).toFixed(1);
     try {history.replaceState(null, '', '#' + address())} catch {}
   }
 }
@@ -1025,8 +1026,7 @@ $('restart').onclick = restart;
 const reseed = () => {seedWorld({seed: (Math.random() * 2 ** 32) >>> 0});say('seed ' + meta.seed)};
 $('reseed').onclick = reseed;
 const clear = () => {reset(null);say('cleared')};
-$('clear').onclick = clear;
-$('add').add(new Option('add species…', ''));
+$('add').add(new Option('add a kind…', ''));
 PRESETS.forEach((p, i) => $('add').add(new Option(p[0], i)));
 $('add').onchange = e => {
   const p = PRESETS[+e.target.value];e.target.value = '';
@@ -1035,7 +1035,7 @@ $('add').onchange = e => {
 };
 $('mu').oninput = e => {$('muv').textContent = muText(muAt(+e.target.value))};
 $('mu').onchange = e => {setMeta({mu: muAt(+e.target.value)});seedWorld()};
-for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P', 'bw', 'sw', 'K', 'prof']) $(k).onchange = e => {setMeta({[k]: +e.target.value});e.target.value = meta[k];seedWorld()};   // shows the clamped value even when nothing changed
+for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P', 'bw', 'sw', 'K', 'prof']) $(k).onchange = e => {const v = +e.target.value;setMeta({[k]: READ[k] ? READ[k](v) : v});e.target.value = SHOWN[k] ? SHOWN[k](meta[k]) : meta[k];seedWorld()};   // shows the clamped value even when nothing changed
 // Switching the shape keeps every limit's share of the neighbourhood. Switching back with the species untouched restores the numbers
 // from before, so a look at the other shape does not round them twice.
 let before = null;
@@ -1050,8 +1050,18 @@ $('shape').onchange = e => {
 };
 $('seed').onchange = e => seedWorld({seed: +e.target.value});
 $('lay').onchange = e => seedWorld({layout: e.target.value});
-$('dens').onchange = e => seedWorld({density: +e.target.value});
+$('dens').onchange = e => seedWorld({density: Math.max(0, Math.min(1, e.target.value / 100))});
 $('tr').open = innerWidth > 640;
+// on a narrow screen there is room for one panel at a time
+for (const [a, b] of [['tr', 'mus'], ['mus', 'tr']]) $(a).addEventListener('toggle', () => {if ($(a).open && innerWidth <= 640) $(b).open = false});
+// data-help: what a control does, behind a "?" at the end of its row
+for (const [i, row] of [...document.querySelectorAll('[data-help]')].entries()) {
+  const b = document.createElement('button'), p = document.createElement('p'), of = row.querySelector('label')?.textContent || row.querySelector('button').textContent;
+  p.className = 'help';p.id = 'help' + i;p.textContent = row.dataset.help;p.hidden = true;
+  b.type = 'button';b.className = 'q';b.textContent = '?';b.setAttribute('aria-label', `About “${of}”`);b.setAttribute('aria-controls', p.id);b.setAttribute('aria-expanded', false);
+  b.onclick = () => {p.hidden = !p.hidden;b.setAttribute('aria-expanded', !p.hidden)};
+  row.append(b);row.after(p);
+}
 
 // One pointer pans; two pan by their midpoint and zoom by their spread.
 const pts = new Map();

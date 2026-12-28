@@ -12,7 +12,7 @@ const track = join(dir, 'kick.wav');await writeFile(track, wav);       // twelve
 const {page, close, url, helper} = await openEvo({n: 64, file, hash, w: 1100, h: 820, helper: ['--play', track]});
 const E = (f, a) => page.evaluate(f, a), text = s => page.$eval(s, e => e.textContent), until = (f, a, ms = 9000) => page.waitForFunction(f, a, {timeout: ms}).then(() => true, () => false);
 const own = () => E(() => JSON.stringify([window.__evo.meta(), location.hash, document.getElementById('wname').textContent]));
-const open = async (u = url) => {await page.goto('about:blank');await page.goto(u);await page.waitForFunction(() => window.__evo && window.__music)};
+const open = async (u = url) => {await page.goto('about:blank');await page.goto(u);await page.waitForFunction(() => window.__evo && window.__music);await page.evaluate(() => {document.querySelector('#mus .fold').open = true})};
 
 await open();
 await E(() => {window.__evo.pause(true);window.__evo.seedWorld()});
@@ -77,7 +77,7 @@ ok('a file that is no performance is refused', await until(() => /not a performa
 await page.focus('#c');await page.keyboard.press('m');ok('M switches music on, and that starts a paused world', await until(() => window.__music.kind() === 'sound' && window.__music.last().f?.on > .5) && await E(async () => {const g = window.__evo.stats().gen;await new Promise(r => setTimeout(r, 500));return window.__evo.stats().gen > g}));
 await page.click('#restart');await page.waitForTimeout(500);
 ok('a restart starts a new record from the seed', await E(() => {const q = window.__music.performance();return q.generations === window.__evo.stats().gen && q.frames[0] > 0}));
-await page.click('#clear');await page.waitForTimeout(300);await page.click('#mus-save');
+await page.focus('#c');await page.keyboard.press('c');await page.waitForTimeout(300);await page.click('#mus-save');
 ok('a cleared world cannot be saved', /did not start from its seed/.test(await text('#mus-say')), await text('#mus-say'));
 await page.click('#restart');
 await E(() => {const b = document.getElementById('mus-on');b.click();b.click();b.click()});await page.waitForTimeout(700);

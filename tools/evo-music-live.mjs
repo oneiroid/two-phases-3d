@@ -10,7 +10,7 @@ await page.evaluate(() => {
   const rows = window.__rows = [];
   const loop = () => {const l = window.__music.last(), c = window.__music.clock();if (l.f && window.__music.kind()) rows.push([(performance.timeOrigin + performance.now() - c.start) / 1000, l.f.beat, l.rate, window.__evo.stats().gen, performance.now(), l.growing ? 1 : 0]);requestAnimationFrame(loop)};requestAnimationFrame(loop);
 });
-page.setDefaultTimeout(4000);await page.click('#mus summary');await page.selectOption('#mus-moves', mode.split(':')[0]);await page.evaluate(o => window.__music.tune(o), tuned(mode).over);await page.click('#mus-on');
+page.setDefaultTimeout(4000);await page.click('#mus summary');await page.evaluate(() => {document.querySelector('#mus .fold').open = true});await page.selectOption('#mus-moves', mode.split(':')[0]);await page.evaluate(o => window.__music.tune(o), tuned(mode).over);await page.click('#mus-on');
 await page.waitForTimeout(secs * 1000);
 const all = await page.evaluate(() => window.__rows);await close();
 // Frames and pace are those of the grown world: before that it steps as fast as it can. Beats count from the start.
