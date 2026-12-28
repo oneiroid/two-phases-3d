@@ -26,6 +26,8 @@ Stronger beats make larger blooms. When the bass and the kick come in, or come b
 
 **bloom** sets how much of this there is: none at the left, more and larger blooms toward the right, with more of them from hats and notes. It acts at once, and this browser remembers it. Whatever it is set to, the blooms of any one second cover at most a fifth of the view, so that they cannot make the whole picture flash.
 
+However fast the pattern moves, the brightness of each part of the picture changes over about a third of a second, so that the parts do not flash. Colours and shapes change at once. Small patches can still flicker faster than three times a second under very loud, dense music.
+
 A new world is noise for its first few thousand generations. With music on it is grown to generation 6 000 at full pace first, which takes about 12 seconds on a laptop's graphics card; the panel shows how far it is. With reduced motion set in the system it is not.
 
 **save**, under **advanced**, writes a performance: the address, every generation since the seed with its settings, and a fingerprint of the cells. Load it with **load** or drop it on the page. It replays without sound and says at the end whether the cells are the same.

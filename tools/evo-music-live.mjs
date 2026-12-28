@@ -4,8 +4,9 @@
 import {readFileSync} from 'node:fs';import {join, dirname, basename} from 'node:path';
 import {openEvo} from './evo-music-lib.mjs';import {tuned} from '../evo/music.js';
 const [wav, secs = 25, mode = 'blooms', W = 1920, H = 1080] = process.argv.slice(2), truth = JSON.parse(readFileSync(join(dirname(wav), 'truth.json'), 'utf8'))[basename(wav, '.wav')].filter(t => t < secs - .2);
-const {page, close, url} = await openEvo({w: +W, h: +H, helper: ['--play', wav]});
+const {page, close, url} = await openEvo({rev: process.env.REV, w: +W, h: +H, helper: ['--play', wav]});
 await page.goto(url);await page.waitForFunction(() => window.__music);
+console.log(`page: ${process.env.REV || 'this one'}, calm light ${await page.evaluate(() => window.__evo.calm ? 'on' : 'not there')}`);
 await page.evaluate(() => {
   const rows = window.__rows = [];
   const loop = () => {const l = window.__music.last(), c = window.__music.clock();if (l.f && window.__music.kind()) rows.push([(performance.timeOrigin + performance.now() - c.start) / 1000, l.f.beat, l.rate, window.__evo.stats().gen, performance.now(), l.growing ? 1 : 0]);requestAnimationFrame(loop)};requestAnimationFrame(loop);

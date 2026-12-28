@@ -34,6 +34,7 @@ window.__run = fr => {
 };`});
 await page.goto(url);await page.waitForFunction(() => window.__evo && window.__run);
 await page.evaluate(w => {for (const x of document.querySelectorAll('.hud,#hint')) x.style.display = 'none';window.__warm(w);window.__evo.cam(128, 128, 2)}, +(process.env.WARM || 6000));
+if (process.env.CALM) await page.evaluate(v => window.__evo.calm(v), +process.env.CALM);          // seconds the light of an area takes; 0: as the cells are
 const rows = [], light = [], every = 240;const START = await page.evaluate(() => window.__evo.stats().gen);let k = 0, extra = 0;      // extra: the census steps the world by itself now and then
 for (let i = 0; i < frames.length; i += every) {
   light.push(...await page.evaluate(q => window.__run(q), placed(frames.slice(i, i + every), START + frames[i].gen + extra)));

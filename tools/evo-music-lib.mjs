@@ -19,11 +19,12 @@ window.__restore = id => {window.__fresh();const k = kept[id - 1];upload(0, 0, N
 const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wav': 'audio/wav', '.json': 'application/json'};
 export async function openEvo({w = 1280, h = 720, extra = '', args = [], n = 256, file = 'evo/index.html', launch = {}, context = {}, hash = HASH, helper, rev} = {}) {
   const {chromium} = createRequire(import.meta.url)('playwright');
+  const older = () => execFileSync('git', ['show', `${rev}:evo/evo.js`], {cwd: root, encoding: 'utf8', maxBuffer: 1 << 24});
   const server = createServer(async (req, res) => {
     try {
       const p = join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
       if (!p.startsWith(root + sep)) throw 0;
-      const body = rev && p.endsWith('evo.js') ? execFileSync('git', ['show', `${rev}:evo/evo.js`], {cwd: root, encoding: 'utf8', maxBuffer: 1 << 24}) : await readFile(p);
+      const body = rev && p.endsWith('evo.js') ? older() : await readFile(p);
       res.writeHead(200, {'content-type': types[extname(p)] || 'application/octet-stream'});res.end(p.endsWith('evo.js') ? body + LOAD + extra : body);
     } catch {res.writeHead(404);res.end()}
   }).listen(0);
@@ -34,7 +35,7 @@ export async function openEvo({w = 1280, h = 720, extra = '', args = [], n = 256
   const page = await (await browser.newContext({viewport: {width: w, height: h}, ...context})).newPage();
   page.on('pageerror', e => {console.log('page error: ' + e.message);process.exit(1)});
   page.setDefaultTimeout(12000);
-  if (own) await page.route('**/evo.js', async q => {const a = await q.fetch();q.fulfill({response: a, body: await a.text() + LOAD + extra})});
+  if (own) await page.route('**/evo.js', async q => {const a = await q.fetch();q.fulfill({response: a, body: (rev ? older() : await a.text()) + LOAD + extra})});
   BASE = `http://localhost:${port}/${file}?n=${n}${hash}`;
   return {page, browser, server, helper: own, url: BASE, close: async () => {await browser.close();server.close();own?.kill()}};
 }
