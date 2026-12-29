@@ -64,7 +64,7 @@ Where it stands (2026-12-29). The best world so far is the **ring world**: disc,
 
 The tools that read `live/sweep4` start it as `4:10:shape=1:L=160:prof=2:K=32`. It plays along with music (`evo/MUSIC.md`), which the user finds the most promising part.
 
-1. **Half the mutation as the default** of the ring world (`mu32=139715`): better on both measures over 250 000 generations, on four seeds. Waits for the user's eye on the side-by-side films.
+1. **Half the mutation as the default** of the ring world (`mu32=139715`): better on both measures over 250 000 generations, on four seeds. But its birth limit drifts towards the point where a world dies out; runs of 500 000 generations are to show whether it gets there. Then the user's eye on the side-by-side films.
 2. **Music on real tracks.** Everything so far is measured on made sound. The user's impressions decide; a Bluetooth headset has not been tried either.
 3. **The weights as a gene** (experiment C): built and piloted on `claude/evo-weight-gene-2f3656`, deferred by the user. The full test has not run; in the pilot ring took over in 15 of 16 starts.
 4. **Hardly varied so far:** air that looks in all directions instead of along rows and columns (never), the founding kinds and the grid size (one seed each).
@@ -129,11 +129,16 @@ Agreed beforehand, because A and C both add a gene: in the genome texel the weig
   |---|---|---|
   | as it is, `mu32=279429` | 20, 28, 44, 0% | 0.045, 0.037, 0.040, 0.053 |
   | half, `mu32=139715` | 1, 4, 25, 0% | 0.063, 0.076, 0.072, 0.070 |
+  | a quarter, `mu32=69857` | 1, 14, 25, 0% | 0.059, 0.071, 0.051, 0.064 |
   | half and the climate | 0, 0, 2, 6% | 0.065, 0.055, 0.060, 0.060 |
   | the climate alone (seeds 5, 15) | 10, 35% | 0.034, 0.044 |
 
   - As it is, the world tires in the second half: the upper survival limit of the median cell climbs from about half of all neighbours to 0.72 to 0.86 on three seeds, and dense grain stays. **100 000 generations were too few to see it**; at that length both mutation rates looked alike.
   - With half the mutation the limit climbs less (0.53 to 0.80 at the end), and the world came out of grain by itself each time it fell in (seed 2304955781, twice). More new patterns late on all four seeds.
+  - A quarter goes too far: seed 2304955781 keeps one stripe pattern for 150 000 generations, then a fine lattice (93% alive) that hardly changes.
+  - The price of half: a calmer start. In the first 70 000 generations one stripe pattern can stay for a minute of film where the world as it is keeps changing. Two minutes of the loudest music, seed 5, leave it alive (42 to 64%), with one kind at the end; flashes stay under the limit but for small patches.
+  - **Slower mutation drifts towards the other cliff.** The lowest birth count climbs too, and a world whose cells are born only in dense crowds cannot fill a hole again: it dies out in a few thousand generations. Seen at 0.51 of all neighbours (price with a quarter) and 0.57 (seasons, below). The highest the median cell reached, seeds 5, 15, 2304955781, 7: as it is 0.39, 0.28, 0.43, 0.35; half 0.51, 0.29, 0.54, 0.36; a quarter 0.57, 0.54, 0.35, 0.39; half and the climate 0.45, 0.25, 0.38, 0.30.
+  - Mutation that changes in the course of a run, a scratch copy, the same seeds (`evo/notes/mutation-in-seasons.jpg`: four rows then-half, four rows seasons, seeds 5, 2304955781, 15, 7). The usual rate for 60 000 generations and half after that: novelty 0.057, 0.055, 0.057, 0.072, over 85% alive 0, 9, 0, 0%, birth limit up to 0.52. Seasons (of every 30 000 the first 10 000 at the usual rate, the rest at a quarter): novelty 0.084, 0.078, 0.056 and 0.104, the highest seen, but seed 7 died out at 166 000 and two more ended near the edge (its novelty covers only the run up to there). Seasons: no.
   - The climate alone does not help. With half the mutation it may keep grain away on the seed that has most of it (25 to 2%), at the price of a little novelty; one seed, so not known.
 - **Slower mutation alone (2026-12-29).** Four seeds (5, 7, 15, 2304955781), 100 000 generations. Clean stripes for long stretches, new kinds come as waves with sharp borders. Half (`mu32=139715`): novelty late 0.066, 0.076, 0.120, 0.044; the last seed is grain at 100 000 (96% alive), and out of it again by 125 000. A quarter (`69857`): 0.121, 0.073, 0.079, 0.046; seed 15 ends as grain (93%), the last seed keeps one stripe pattern from start to end.
 - **A climate (2026-12-29): not needed, built as phase 2n, off.** In one part of the grid a birth counts its neighbours for a quarter more, in the opposite part for a quarter less, and the two wander (`clim=64&year=50000`). The runs below used a scratch copy with a true sine in place of the text's `arch`.
