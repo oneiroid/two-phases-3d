@@ -1,11 +1,11 @@
 // The local passes of evo.js (settings lent to some cells, and sowing) on the graphics card, against answers that are known.
-// Usage: flock /tmp/evo-gpu.lock env NODE_PATH=$(npm root -g) node tools/evo-music-touch.mjs smoke | all [commit to compare with, default 2f33cb6]
+// Usage: flock /tmp/evo-gpu.lock env NODE_PATH=$(npm root -g) node tools/evo-music-touch.mjs smoke | all [commit to compare with, default 3fcf744]
 //   smoke  compiles every shader the blooms can need and steps a few frames with a bloom (seconds)
 //   all    also: without drops the same cells as that commit; chance 1 everywhere is the setting on the whole grid; every cell of single generations
 //          with drops is the one the field says, lent or sown; the choice of a genome; record and replay; what the passes cost
 import {openEvo} from './evo-music-lib.mjs';import {score, placed} from './evo-music-follow.mjs';import {readWav} from './evo-music-synth.mjs';import {part, chance, sown, field, DROPS} from './evo-music-field.mjs';
 import {recorder, cellsOf} from '../evo/music.js';import {existsSync} from 'node:fs';
-const [what = 'all', rev = '2f33cb6'] = process.argv.slice(2);let bad = 0;const ok = (n, c, i = '') => {if (!c) bad++;console.log((c ? 'pass  ' : 'FAIL  ') + n + (i !== '' ? '  ' + i : ''))};
+const [what = 'all', rev = '3fcf744'] = process.argv.slice(2);let bad = 0;const ok = (n, c, i = '') => {if (!c) bad++;console.log((c ? 'pass  ' : 'FAIL  ') + n + (i !== '' ? '  ' + i : ''))};
 const EXTRA = `
 window.__err = () => gl.getError();
 window.__single = (set, touch, f, at) => {

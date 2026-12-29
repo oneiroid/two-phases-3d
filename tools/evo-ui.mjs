@@ -131,6 +131,10 @@ await set('#P', 0);
 ok('update is clamped to at least 1', (await E(() => window.__evo.meta().P)) === 1 && (await page.$eval('#P', e => e.value)) === '0.4');
 await set('#K', 25);
 ok('takeover: meta and address', (await E(() => window.__evo.meta().K)) === 64 && (await hash()).includes('&K=64&') && (await page.$eval('#K', e => e.value)) === '25', await hash());
+await set('#clim', 25);await set('#year', 50000);
+ok('climate: meta and address', (await E(() => window.__evo.meta().clim + '/' + window.__evo.meta().year)) === '64/50000' && (await hash()).includes('&clim=64&year=50000&') && (await page.$eval('#clim', e => e.value)) === '25', await hash());
+await set('#clim', 0);await set('#year', 0);
+ok('no climate: left out of the address', !/clim|year/.test(await hash()), await hash());
 await set('#K', 0);
 await set('#bw', 12);await set('#sw', 21.5);
 ok('window widths: meta, address, fitted species, b1 and s1 locked', (await E(() => [window.__evo.meta().bw, window.__evo.meta().sw].join())) === '31,55' && (await hash()).includes('&bw=31&sw=55&')

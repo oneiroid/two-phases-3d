@@ -28,7 +28,7 @@ const jobs = ids.map(t => {
   if (!run) throw new Error('no run ' + t);
   const {seed = run.seed, ...meta} = Object.fromEntries(set.map(([k, v]) => [k, +v]));
   return {id: `sweep${s}-${i}` + set.map(([k, v]) => '-' + k + v).join(''), two: o.includes('two'), changed: set.length > 0,
-    run: {...run, seed, meta: {K: 0, shape: 0, prof: 0, ...run.meta, ...meta}}};
+    run: {...run, seed, meta: {K: 0, shape: 0, prof: 0, fair: 0, clim: 0, year: 0, ...run.meta, ...meta}}};
 });
 
 const PAGE = `<!doctype html><meta charset="utf-8"><title>Evo time-lapse</title>

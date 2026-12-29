@@ -1,8 +1,8 @@
 // Steps an Evo world on the CPU, for machines without a real GPU. Same cells, genomes and ages as evo/evo.js and tools/evo-ref.mjs
-// (evo/PLAN.md, phases 2 to 2m); tools/evo-cpufilm.mjs drives it and checks it against both.
+// (evo/PLAN.md, phases 2 to 2n); tools/evo-cpufilm.mjs drives it and checks it against both.
 // Build: gcc -O3 -march=native -fopenmp -o <bin> tools/evo-fast.c        needs AVX2
 // Usage: evo-fast <state file> <from>:<to>:<step> [...] > states          writes the state at each generation named, in order
-// A state: 16 little-endian uint32 (N, gen, seed, mu32, rlo, rhi, wlo + 2, whi + 2, kin, L, D, P, bw, sw, K, shape + 2 prof + 8 fair), the genomes
+// A state: 16 little-endian uint32 (N, gen, seed, mu32, rlo, rhi, wlo + 2, whi + 2, kin, L, D, P, bw, sw, K, shape + 2 prof + 8 fair + 64 clim; rlo + 256 year), the genomes
 // (N*N*4 uint16, as in the RGBA16UI texture) and the ages (N*N uint8), rows from the bottom.
 //
 // Shortcuts, none of which changes a result: every genome alive has a small id, and what a cell of id b counts for id a is looked up in W;
@@ -20,7 +20,7 @@
 #define RM 10
 typedef struct {int r, b0, b1, s0, s1, w;} Gen;
 static uint32_t H[16], N, gen, seed, mu32;
-static int rhi, rlo, wlo, whi, kin, L, D, P, bw, sw, K, shape, prof, fair;
+static int rhi, rlo, wlo, whi, kin, L, D, P, bw, sw, K, shape, prof, fair, clim;static uint32_t year;
 static int Sr[RM + 1];static int8_t wt[RM + 1][2 * RM + 1][2 * RM + 1];      // phase 2i: total weight; weight of offset (i - RM, j - RM)
 static int Mr[RM + 1], half[RM + 1][2 * RM + 1];                    // cells inside radius r; half-width of row j - RM inside radius r (-1 none)
 static uint8_t need[2 * RM + 1][32];                                 // smallest radius that holds offset (i - rhi, j - rhi)
@@ -115,12 +115,16 @@ static inline int pick(int p, uint32_t x, const uint32_t *row) {
   return -1;
 }
 typedef struct {int p;uint64_t t;} New;
+// phase 2n: the climate
+static int arch(uint32_t u) {int q = u & 32767, v = q * (32768 - q) >> 13;return u & 32768 ? -v : v;}
+static uint32_t turn(uint32_t Y) {return Y ? (uint32_t)((uint64_t)(gen % Y) * 65536 / Y) : 0;}
 static void step(void) {
   if (ids > MAXID / 2) compact();
   border();
   for (int k = 1; k <= KM; k++) Tk[k] = pcg(gen ^ pcg(seed ^ pcg(k * 8)));
 #define T0(k, salt) pcg(gen ^ pcg(seed ^ pcg((k) * 8 + (salt))))
   const uint32_t tm = T0(0, 1), th = T0(0, 2), tp = T0(1, 3), tc = T0(2, 3);
+  const uint32_t t1 = turn(year), t2 = turn((uint64_t)year * 207 / 128);
   static New *born[64];static int nb[64];
 #pragma omp parallel
   {
@@ -141,7 +145,9 @@ static void step(void) {
         }
         int q = pick(p, x, row);if (q < 0) continue;
         from = id[q];if (a && (from == a || dist(G[from], G[a]) <= kin)) continue;
-        int c = c2(p, from);if (!holds(c, G[from].b0, G[from].b1, G[from].r)) continue;
+        int c = c2(p, from);
+        if (clim) c = (c * (4096 + (clim * (arch((65536 * x / N + t1) & 65535) + arch((65536 * y / N - t2) & 65535)) >> 12)) + 2048) >> 12;
+        if (!holds(c, G[from].b0, G[from].b1, G[from].r)) continue;
         nid[p] = from;nage[p] = a ? 1 : 0;
         if (pcg(x ^ rm) < mu32) born[me][nb[me]++] = (New){p, packg(mutate(G[from], pcg(x ^ rh)))};
       }
@@ -156,7 +162,7 @@ static void step(void) {
 }
 int main(int c, char **v) {
   FILE *f = c > 2 ? fopen(v[1], "rb") : 0;if (!f || fread(H, 4, 16, f) != 16) {fprintf(stderr, "usage: evo-fast <state file> <from>:<to>:<step> ...\n");return 2;}
-  N = H[0];gen = H[1];seed = H[2];mu32 = H[3];rlo = H[4];rhi = H[5];wlo = (int)H[6] - 2;whi = (int)H[7] - 2;kin = H[8];L = H[9];D = H[10];P = H[11];bw = H[12];sw = H[13];K = H[14];shape = H[15] & 1;prof = H[15] >> 1 & 3;fair = H[15] >> 3;
+  N = H[0];gen = H[1];seed = H[2];mu32 = H[3];rlo = H[4] & 255;year = H[4] >> 8;rhi = H[5];wlo = (int)H[6] - 2;whi = (int)H[7] - 2;kin = H[8];L = H[9];D = H[10];P = H[11];bw = H[12];sw = H[13];K = H[14];shape = H[15] & 1;prof = H[15] >> 1 & 3;fair = H[15] >> 3 & 7;clim = H[15] >> 6;
   S = N + 2 * PAD;if (D > PAD || N < 32) {fprintf(stderr, "D above %d or a grid under 32 is not supported\n", PAD);return 2;}
   // 32 spare cells before and after: a scan loads 32 cells of a row whatever its radius
   size_t A = (size_t)S * S + 64;id = (uint16_t *)calloc(A, 2) + 32;nid = (uint16_t *)calloc(A, 2) + 32;rad = (uint8_t *)calloc(A, 1) + 32;age = (uint8_t *)calloc(A, 1) + 32;nage = (uint8_t *)calloc(A, 1) + 32;

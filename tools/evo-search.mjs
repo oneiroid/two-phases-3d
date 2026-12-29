@@ -57,7 +57,7 @@ function sample(S, i, parent) {
 }
 const jobs = mode === 'known' ? rest.map((t, k) => {
   const [s, i, ...o] = t.split(':'), r = past(s, i), set = Object.fromEntries(o.map(x => x.split('=')).map(([k, v]) => [k, +v])), {seed = r.seed, ...m} = set;
-  return {i: k, id: `sweep${s}-${i}` + Object.entries(set).map(([k, v]) => '-' + k + v).join(''), from: t, seed, meta: {K: 0, shape: 0, prof: 0, ...r.meta, ...m}};
+  return {i: k, id: `sweep${s}-${i}` + Object.entries(set).map(([k, v]) => '-' + k + v).join(''), from: t, seed, meta: {K: 0, shape: 0, prof: 0, fair: 0, clim: 0, year: 0, ...r.meta, ...m}};
 }) : Array.from({length: +rest[2]}, (_, k) => {const i = +rest[1] + k;return {i, id: `w${String(i).padStart(3, '0')}`, ...sample(+rest[0] >>> 0, i, mode === 'breed' && rest[3].split(':').map(Number))}});
 
 const PAGE = `<!doctype html><meta charset="utf-8"><title>Evo search</title>

@@ -13,7 +13,7 @@
 // by a cell of another kind whose birth test holds there. Phase 2h: the meta-rule shape makes every neighbourhood a square (0) or a disc
 // (1: i² + j² <= r² + r). Phase 2i: the meta-rule prof weights a neighbour by its distance (flat, near, ring), the limits being shares of the
 // total weight. Phase 2m: the meta-rule fair (three switches: a radius mutation keeps the limits' shares, a cell's weight as a parent does not
-// grow with its radius, one mutation is one step of kin). The shaders are compiled once per shape, prof and fair. No libraries.
+// grow with its radius, one mutation is one step of kin). Phase 2n: the meta-rules clim and year, a climate that wanders. The shaders are compiled once per shape, prof, fair and with or without a climate. No libraries.
 
 const $ = id => document.getElementById(id);
 const canvas = $('c');
@@ -259,6 +259,18 @@ int chance(ivec2 p){
   return 32768 - keep;
 }
 #endif
+#if CLIM
+// phase 2n: the climate, how much a birth here counts its neighbours for (4096: as they are)
+uniform int CL;
+uniform ivec2 CT;
+int arch(int u){int q = u & 32767, v = q*(32768 - q) >> 13; return u < 32768 ? v : -v;}
+int felt(int c){
+  ivec2 p = 65536*ivec2(gl_FragCoord.xy)/N, u = ivec2(p.x + CT.x, p.y - CT.y) & 65535;
+  return (c*(4096 + (CL*(arch(u.x) + arch(u.y)) >> 12)) + 2048) >> 12;
+}
+#else
+int felt(int c){return c;}
+#endif
 uvec4 child(uvec2 u, uvec4 par){                       // a newborn's genome
   return mu32 != 0u && pcg(u.x ^ pcg(u.y ^ tab(441u))) < mu32 ? mutate(par, pcg(u.x ^ pcg(u.y ^ tab(442u)))) : par;
 }
@@ -288,7 +300,7 @@ void main(){
         pick(p, u, par, k, uni);
         if(k > 0u && !own(par, g)){
           int c = count2(p, par) - CW*(int(par.y >> 9u) - 2);               // without p, which counts w here
-          if(holds(c, par.x & 511u, par.y & 511u, int(par.x >> 9u))){ng = child(u, par); age = 0;}   // taken: its age becomes 1
+          if(holds(felt(c), par.x & 511u, par.y & 511u, int(par.x >> 9u))){ng = child(u, par); age = 0;}   // taken: its age becomes 1
         }
       }
     }
@@ -297,7 +309,7 @@ void main(){
     pick(p, u, par, k, uni);
     if(k > 0u){
       int c = PROF == 0 && uni && int(par.x >> 9u) <= RS ? 2*int(k) : count2(p, par);   // the centre is dead and adds nothing
-      next = holds(c, par.x & 511u, par.y & 511u, int(par.x >> 9u));
+      next = holds(felt(c), par.x & 511u, par.y & 511u, int(par.x >> 9u));
       if(next) ng = child(u, par);
     }
   }
@@ -430,8 +442,8 @@ void main(){
   o = vec4(col*(1. - .45*dot(v, v)), 1.);
 }`;
 
-function prog(fs, shape, prof, fair, touch) {
-  fs = fs.replace('#version 300 es', `#version 300 es\n#define SHAPE ${shape}\n#define PROF ${prof}\n#define FAIR ${fair}${touch ? '\n#define TOUCH' : ''}`).replace('TOTALS', totals(shape, prof).join(', '));
+function prog(fs, shape, prof, fair, clim, touch) {
+  fs = fs.replace('#version 300 es', `#version 300 es\n#define SHAPE ${shape}\n#define PROF ${prof}\n#define FAIR ${fair}\n#define CLIM ${clim}${touch ? '\n#define TOUCH' : ''}`).replace('TOTALS', totals(shape, prof).join(', '));
   const p = gl.createProgram();
   for (const [t, s] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) {
     const sh = gl.createShader(t);
@@ -454,18 +466,18 @@ gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 // The step and display programs for the shape and the weights in force, compiled when first used.
 const built = [];
 function programs() {
-  const key = meta.shape + 2 * meta.prof + 6 * meta.fair;
+  const clim = +(meta.clim > 0), key = meta.shape + 2 * meta.prof + 6 * meta.fair + 48 * clim;
   if (built[key]) return built[key];
-  const b = {sim: prog(SIM, meta.shape, meta.prof, meta.fair), show: prog(SHOW, meta.shape, meta.prof, 0), light: prog(LIGHT, meta.shape, meta.prof, 0)};
+  const b = {sim: prog(SIM, meta.shape, meta.prof, meta.fair, clim), show: prog(SHOW, meta.shape, meta.prof, 0, 0), light: prog(LIGHT, meta.shape, meta.prof, 0, 0)};
   for (const q of [b.sim, b.show, b.light]) {gl.useProgram(q.p);gl.uniform1i(q.u.N, N);gl.uniform1i(q.u.A, 0);gl.uniform1i(q.u.G, 1);if (q !== b.sim) gl.uniform1i(q.u.E, 2)}
   return built[key] = b;
 }
 // the step again, for the cells a field picks; compiled when first used
 const builtTouch = [];
 function touchProgram() {
-  const key = meta.shape + 2 * meta.prof + 6 * meta.fair;
+  const clim = +(meta.clim > 0), key = meta.shape + 2 * meta.prof + 6 * meta.fair + 48 * clim;
   if (builtTouch[key]) return builtTouch[key];
-  const q = prog(SIM, meta.shape, meta.prof, meta.fair, true);
+  const q = prog(SIM, meta.shape, meta.prof, meta.fair, clim, true);
   gl.useProgram(q.p);gl.uniform1i(q.u.N, N);gl.uniform1i(q.u.A, 0);gl.uniform1i(q.u.G, 1);
   return builtTouch[key] = q;
 }
@@ -546,7 +558,7 @@ function gcolor(q) {
 const gcol = q => `rgb(${gcolor(q).join(',')})`;
 
 // ---- meta-rules and the world's starting settings ----
-const meta = {seed: 1, mu32: 0, rlo: 1, rhi: RMAX, wlo: -2, whi: 2, kin: 0, L: 0, D: 0, P: 256, bw: 0, sw: 0, K: 0, shape: 0, prof: 0, fair: 0};
+const meta = {seed: 1, mu32: 0, rlo: 1, rhi: RMAX, wlo: -2, whi: 2, kin: 0, L: 0, D: 0, P: 256, bw: 0, sw: 0, K: 0, shape: 0, prof: 0, fair: 0, clim: 0, year: 0};
 const DEFAULT = ['R5,B31..45,S30..57,W0', 'R3,B11..17,S8..18,W0'];   // they coexist: the first holds about 90% of the grid, the second keeps moving pockets
 let species = DEFAULT.map(parseRule), start = {density: .5, layout: 'patches'};
 function setMeta(o = {}) {
@@ -569,6 +581,8 @@ function setMeta(o = {}) {
   if (o.shape !== undefined) meta.shape = lim(o.shape, 0, 1);
   if (o.prof !== undefined) meta.prof = lim(o.prof, 0, 2);
   if (o.fair !== undefined) meta.fair = lim(o.fair, 0, 7);
+  if (o.clim !== undefined) meta.clim = lim(o.clim, 0, 128);
+  if (o.year !== undefined) meta.year = lim(o.year, 0, 1e7);
   showWorld();
 }
 
@@ -679,6 +693,9 @@ function settings(u) {
   gl.uniform2i(u.wid, meta.bw, meta.sw);
   gl.uniform1i(u.K, meta.K);
 }
+// phase 2n: how far the climate has gone around, along x and along y
+const turn = Y => Y ? Math.floor(gen % Y * 65536 / Y) : 0;
+function climate(u) {if (u.CT) {gl.uniform1i(u.CL, meta.clim);gl.uniform2i(u.CT, turn(meta.year), turn(Math.floor(meta.year * 207 / 128)))}}
 // touch: other settings for some of the cells (play() below); without it, or while its field is empty, there is one pass and nothing else.
 function step(n, touch) {
   if (n <= 0) return;
@@ -692,7 +709,7 @@ function step(n, touch) {
   for (let i = 0; i < n; i++) {
     const s = touch && field(touch, gen, N, true);
     if (s && s.n && settle(s.used)) {gl.useProgram(sim.p);settings(sim.u);local = null}       // a larger radius on the grid from now on
-    table(gen >>> 0);gl.uniform4uiv(sim.u.T, T);
+    table(gen >>> 0);gl.uniform4uiv(sim.u.T, T);climate(sim.u);
     gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
     bindState();
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -701,7 +718,7 @@ function step(n, touch) {
       if (local) gl.useProgram(local.p);
       else {Object.assign(meta, there);local = touchProgram();gl.useProgram(local.p);settings(local.u);Object.assign(meta, own)}
       const u = local.u;
-      gl.uniform4uiv(u.T, T);gl.uniform1ui(u.TF, pcg((gen ^ pcg((meta.seed ^ pcg(4099)) >>> 0)) >>> 0));       // 4099 = 8·512 + 3
+      gl.uniform4uiv(u.T, T);climate(u);gl.uniform1ui(u.TF, pcg((gen ^ pcg((meta.seed ^ pcg(4099)) >>> 0)) >>> 0));       // 4099 = 8·512 + 3
       gl.uniform1i(u.DA, f.all);gl.uniform1i(u.DN, f.n);gl.uniform4iv(u.DR, f.ring);gl.uniform2iv(u.DP, f.peak);
       const parts = f.all ? null : boxes(f, N);
       if (!parts) gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -1017,8 +1034,8 @@ function muText(m) {
   return '1 in ' + (n >= 1e6 ? +(n / 1e6).toFixed(1) + ' million' : String(n).replace(/\B(?=(\d{3})+$)/g, '\u202f'));
 }
 // The panel shows shares of 256 in per cent, and w, which counts halves, as what a stranger counts.
-const pct = v => +(v / 2.56).toFixed(v < 13 ? 1 : 0), SHOWN = {P: pct, K: pct, bw: pct, sw: pct, wlo: v => v / 2, whi: v => v / 2}, READ = {wlo: v => 2 * v, whi: v => 2 * v};
-for (const k of ['P', 'K', 'bw', 'sw']) READ[k] = v => Math.round(2.56 * v);
+const pct = v => +(v / 2.56).toFixed(v < 13 ? 1 : 0), SHOWN = {P: pct, K: pct, clim: pct, bw: pct, sw: pct, wlo: v => v / 2, whi: v => v / 2}, READ = {wlo: v => 2 * v, whi: v => 2 * v};
+for (const k of ['P', 'K', 'bw', 'sw', 'clim']) READ[k] = v => Math.round(2.56 * v);
 // presets are rules for the square; at radius 1 the disc is the same cells
 const nameOf = q => meta.shape && q.r > 1 ? undefined : (PRESETS.find(p => p[1] === ruleText(q)) || [])[0];
 const FIELDS = ['r', 'w', 'b0', 'b1', 's0', 's1'];
@@ -1041,14 +1058,14 @@ function speciesRows() {
   $('add').disabled = species.length >= 6;
 }
 function address() {
-  return `sp=${species.map(gText).join(';')}&mu32=${meta.mu32}&r=${meta.rlo}..${meta.rhi}&w=${meta.wlo}..${meta.whi}&kin=${meta.kin}&L=${meta.L}&D=${meta.D}&P=${meta.P}&bw=${meta.bw}&sw=${meta.sw}&K=${meta.K}&shape=${meta.shape}&prof=${meta.prof}${meta.fair ? `&fair=${meta.fair}` : ''}&start=${start.layout},${start.density}&seed=${meta.seed}`;
+  return `sp=${species.map(gText).join(';')}&mu32=${meta.mu32}&r=${meta.rlo}..${meta.rhi}&w=${meta.wlo}..${meta.whi}&kin=${meta.kin}&L=${meta.L}&D=${meta.D}&P=${meta.P}&bw=${meta.bw}&sw=${meta.sw}&K=${meta.K}&shape=${meta.shape}&prof=${meta.prof}${['fair', 'clim', 'year'].map(k => meta[k] ? `&${k}=${meta[k]}` : '').join('')}&start=${start.layout},${start.density}&seed=${meta.seed}`;
 }
 function readAddress(h) {
   h = decodeURIComponent(h.replace(/^#/, ''));
   if (!h.includes('=')) {const q = parseRule(h);if (q) species = [q];return}     // a phase 1 address: one rule
   const a = Object.fromEntries(h.split('&').map(kv => {const i = kv.indexOf('=');return [kv.slice(0, i), kv.slice(i + 1)]}));
   const pair = (t, lo, hi) => {const m = /(-?\d+)\.\.(-?\d+)/.exec(t || '');return m ? {[lo]: +m[1], [hi]: +m[2]} : {}};
-  setMeta({...pair(a.r, 'rlo', 'rhi'), ...pair(a.w, 'wlo', 'whi'), ...(a.mu32 ? {mu32: +a.mu32} : {}), kin: +a.kin || 0, L: +a.L || 0, D: +a.D || 0, P: +a.P || 256, bw: +a.bw || 0, sw: +a.sw || 0, K: +a.K || 0, shape: +a.shape || 0, prof: +a.prof || 0, fair: +a.fair || 0, ...(a.seed ? {seed: +a.seed} : {})});
+  setMeta({...pair(a.r, 'rlo', 'rhi'), ...pair(a.w, 'wlo', 'whi'), ...(a.mu32 ? {mu32: +a.mu32} : {}), kin: +a.kin || 0, L: +a.L || 0, D: +a.D || 0, P: +a.P || 256, bw: +a.bw || 0, sw: +a.sw || 0, K: +a.K || 0, shape: +a.shape || 0, prof: +a.prof || 0, fair: +a.fair || 0, clim: +a.clim || 0, year: +a.year || 0, ...(a.seed ? {seed: +a.seed} : {})});
   const sp = (a.sp || '').split(';').map(parseRule).filter(Boolean);
   if (sp.length) species = sp;
   const [lay, d] = (a.start || '').split(',');
@@ -1069,7 +1086,7 @@ function showWorld() {
     const m = muNow();
     $('mu').value = m ? Math.max(1, Math.min(MU_STEPS, Math.round(4 * (Math.log10(m) + 7)) + 1)) : 0;
     $('muv').textContent = muText(m);
-    for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P', 'bw', 'sw', 'K', 'shape', 'prof', 'seed']) $(k).value = SHOWN[k] ? SHOWN[k](meta[k]) : meta[k];
+    for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P', 'bw', 'sw', 'K', 'clim', 'year', 'shape', 'prof', 'seed']) $(k).value = SHOWN[k] ? SHOWN[k](meta[k]) : meta[k];
     $('lay').value = start.layout;$('dens').value = +(100 * start.density).toFixed(1);
     try {history.replaceState(null, '', '#' + address())} catch {}
   }
@@ -1097,7 +1114,7 @@ $('add').onchange = e => {
 };
 $('mu').oninput = e => {$('muv').textContent = muText(muAt(+e.target.value))};
 $('mu').onchange = e => {setMeta({mu: muAt(+e.target.value)});seedWorld()};
-for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P', 'bw', 'sw', 'K', 'prof']) $(k).onchange = e => {const v = +e.target.value;setMeta({[k]: READ[k] ? READ[k](v) : v});e.target.value = SHOWN[k] ? SHOWN[k](meta[k]) : meta[k];seedWorld()};   // shows the clamped value even when nothing changed
+for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P', 'bw', 'sw', 'K', 'clim', 'year', 'prof']) $(k).onchange = e => {const v = +e.target.value;setMeta({[k]: READ[k] ? READ[k](v) : v});e.target.value = SHOWN[k] ? SHOWN[k](meta[k]) : meta[k];seedWorld()};   // shows the clamped value even when nothing changed
 // Switching the shape keeps every limit's share of the neighbourhood. Switching back with the species untouched restores the numbers
 // from before, so a look at the other shape does not round them twice.
 let before = null;

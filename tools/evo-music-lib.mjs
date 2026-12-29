@@ -3,7 +3,9 @@
 // helper: arguments for tools/evo-music.py, which then serves the page (['--play', 'x.wav']: that WAV is what the computer plays; []: its real output).
 import {spawn, execFileSync} from 'node:child_process';import {createRequire} from 'node:module';import {createServer} from 'node:http';import {readFile} from 'node:fs/promises';import {join, extname, dirname, sep} from 'node:path';import {fileURLToPath} from 'node:url';
 export const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-export const HASH = '#sp=R5,B25..42,S24..46,W-1;R3,B8..14,S6..14,W-1&mu32=279429&r=1..6&w=-1..-1&kin=3&L=160&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=2&start=patches,0.5&seed=2304955781';
+const RING = '#sp=R5,B25..42,S24..46,W-1;R3,B8..14,S6..14,W-1&mu32=279429&r=1..6&w=-1..-1&kin=3&L=160&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=2&start=patches,0.5&seed=2304955781';
+// The ring world; EVO_SET='mu32=139715&clim=64&year=50000' changes it for one run of a tool
+export const HASH = (process.env.EVO_SET || '').split('&').filter(Boolean).reduce((h, kv) => {const k = kv.split('=')[0], at = new RegExp(`([#&])${k}=[^&]*`);return at.test(h) ? h.replace(at, `$1${kv}`) : h.replace('&start=', `&${kv}&start=`)}, RING);
 export let BASE = '';
 // appended to evo.js for the tools only
 const LOAD = `

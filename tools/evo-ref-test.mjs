@@ -1,6 +1,6 @@
 // Self-test of the Evo CPU reference (tools/evo-ref.mjs) against evo/PLAN.md, "Phase 2 rule, exact". Node only.
 // Usage: node tools/evo-ref-test.mjs   (npm run evo-ref). Prints pass/fail per test; exits non-zero on any failure.
-import {pcg, rnd, M, pack, unpack, fmt, step, stepPlain, dist, mutate, fit, Wb, inside, offsets, weight, S, holds} from './evo-ref.mjs';
+import {pcg, rnd, M, pack, unpack, fmt, step, stepPlain, dist, mutate, fit, Wb, inside, offsets, weight, S, holds, climate} from './evo-ref.mjs';
 import {execSync} from 'node:child_process';
 import {writeFileSync, mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -728,6 +728,24 @@ for (const [rule, N, d, gens] of [
     return six / all;
   }, off = share(0), on = share(2);
   report('(m) fair 2: a parent weighs the same whatever its radius', Math.abs(off - .5) < .07 && Math.abs(on - .209) < .06, `radius 6 taken in ${off.toFixed(3)} without, ${on.toFixed(3)} with (0.209 expected)`);
+}
+
+// ---- Phase 2n: climate ----
+// (n) peak and trough stand where the text puts them, and wander: a quarter of a year on, the peak along x has moved a quarter of the grid to the left.
+{
+  const f = (x, y, gen = 0, year = 0) => climate(x, y, gen, 64, 128, year), at = [f(16, 16), f(48, 48), f(0, 0), f(16, 48)];
+  report('(n) the climate at its peak, trough and between', at.join() === '6144,2048,4096,4096' && climate(16, 16, 0, 64, 0, 0) === 4096, at.join());
+  const moved = [f(0, 16, 1000, 4000), f(0, 16, 5000, 4000)], t2 = Math.floor(1000 * 65536 / 6468);     // 4000 * 207 / 128 = 6468.75
+  report('(n) it wanders', moved[0] > 5000 && Math.abs(f(0, 16 + Math.round(t2 / 1024), 1000, 4000) - 6144) < 20 && f(3, 9, 12, 4000) !== f(3, 9, 12, 0), moved.join());
+}
+// (n) an empty cell with ten live neighbours and a kind born from 13 up: born where ten count for fifteen, not where they count for ten or five; survival does not ask the climate.
+{
+  const N = 64, g = {r: 3, b0: 13, b1: 36, s0: 1, s1: 36, w: 2}, go = (cx, cy, clim) => {
+    const a = world(N, {seed: 5, mu32: 0, rlo: 1, rhi: 3, wlo: -2, whi: 2, shape: 1, clim});
+    for (let k = 0; k < 10; k++) {const p = (cy + 1 + (k / 5 | 0)) * N + cx - 2 + k % 5;a.alive[p] = 1;a.genome.set(pack(g), 4 * p)}
+    const o = step(a);return [o.alive[cy * N + cx], a.alive.reduce((n, v, i) => n + (v && o.alive[i]), 0)].join('/');
+  }, got = [go(16, 16, 128), go(2, 2, 128), go(48, 48, 128), go(16, 16, 0)];
+  report('(n) births ask the climate, survival does not', got.join() === '1/10,0/10,0/10,0/10', got.join());
 }
 
 console.log(fails ? `${fails} test(s) failed` : 'all tests passed');

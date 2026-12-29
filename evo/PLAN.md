@@ -64,7 +64,7 @@ Where it stands (2026-12-29). The best world so far is the **ring world**: disc,
 
 The tools that read `live/sweep4` start it as `4:10:shape=1:L=160:prof=2:K=32`. It plays along with music (`evo/MUSIC.md`), which the user finds the most promising part.
 
-1. **A price for greed.** In every long run the upper survival limit climbs, until a kind that survives in any crowd can fill the grid with dense grain. Takeover and air hold that back from outside; nothing in the rule makes tolerance cost anything. Being tried: "A price for greed" under "Own experiments".
+1. **The climate** (phase 2n) with half or a quarter of the mutation: cleaner to look at, not richer by the numbers. The user's eye decides, side by side with the world as it is. A price for greed, tried first, made things worse.
 2. **Music on real tracks.** Everything so far is measured on made sound. The user's impressions decide; a Bluetooth headset has not been tried either.
 3. **The weights as a gene** (experiment C): built and piloted on `claude/evo-weight-gene-2f3656`, deferred by the user. The full test has not run; in the pilot ring took over in 15 of 16 starts.
 4. **Hardly varied so far:** air that looks in all directions instead of along rows and columns (never), the founding kinds and the grid size (one seed each).
@@ -117,6 +117,18 @@ Agreed beforehand, because A and C both add a gene: in the genome texel the weig
   - **Air 6 at the usual mutation is a second good world** (`D` 3 and 6, seeds 5 and 7, 100 000 generations; `evo/notes/air-usual-mutation.jpg`, rows for each seed: as it is, air 3, air 6). Air 6 shows clean stripes, dots and islands to the end on both seeds, 43 to 67% alive at the counts sampled, never grain. Air 3 gives long stretches of one pattern on seed 5 and a fine mosaic from 60 000 to 90 000 on seed 7. Novelty late, seeds 5 and 7: as it is 0.076 and 0.090, air 6 0.058 and 0.090, air 3 0.073 and 0.046. Air 6 is cleaner, the world as it is more colourful. The user, films side by side: seed 5, air 6 "a bit more alive"; seed 7, "can't tell"; both films too fast to judge well (about 2 000 generations a second).
   - Under music (the test song, 60 s, on worlds grown to 60 000 generations first; four pictures a run). `evo/notes/air-under-music.jpg`: seed 5 without music, with the song, with the song and air 6; seed 7 with the song, with the song and air 6. `evo/notes/air-under-music-2.jpg`: seeds 15, 3, 2304955781, each without and with air 6. Without air, seed 5 went to grain that hides the blooms (it did not without music); the other four stayed rich, and three of them richer than with air. **Air stays off by default;** it is the thing to switch on when a world has gone to grain.
   - Flashes in these ten runs, with the calm light: the worst sixteenth 1 to 2, the whole picture 0.5.
+
+- **A price for greed (2026-12-29): no.** A scratch copy of the page (off gives the same bytes); `v` is the width of the survival window as a share of 256, the founders have about 60. Two prices: a shorter life, `L·60/v` or `L·(60/v)²` for `v > 60`; an easier takeover, `K·v/60` or `K·(v/60)²`.
+  - Where grain comes fastest (mutation x4, seeds 5 and 7, 40 000 generations; `evo/notes/price-fast-mutation.jpg`, a picture every 4 000; rows for each seed: no price, life, life squared, takeover, takeover squared): a shorter life keeps the grain off (71 to 85% alive against 92%), squared it is the most varied row on seed 5. An easier takeover breeds kinds that are born and die easily (`R6,B5..29,S0..38`): fine worms or speckle.
+  - At the usual mutation, 100 000 generations, four seeds (`evo/notes/price-usual-mutation.jpg`, a picture every 10 000; rows for each seed: no price, life, life squared), the world as it is wins on all four: clean stripes and clear borders, where the price gives long stretches of mixed mosaic. Novelty late, seeds 7, 15, 2304955781, 5: 0.090, 0.081, 0.073, 0.076 without; 0.047, 0.039, 0.050, 0.066 with life; 0.058, 0.036, 0.051, 0.053 squared. Likely why: shorter lives mean more births, and every birth is a chance to mutate.
+  - The price with a quarter of the mutation: 0.147 and 0.079 on seeds 5 and 7, but seed 7 died out at 94 000. The lowest birth count had climbed until nothing could be born.
+
+- **Slower mutation alone (2026-12-29).** Four seeds (5, 7, 15, 2304955781), 100 000 generations. Clean stripes for long stretches, new kinds come as waves with sharp borders. Half (`mu32=139715`): novelty late 0.066, 0.076, 0.120, 0.044; the last seed ends as grain (96% alive). A quarter (`69857`): 0.121, 0.073, 0.079, 0.046; seed 15 ends as grain (93%), the last seed keeps one stripe pattern from start to end.
+- **A climate (2026-12-29): open, built as phase 2n.** In one part of the grid a birth counts its neighbours for a quarter more, in the opposite part for a quarter less, and the two wander (`clim=64&year=50000`). The runs below used a scratch copy with a true sine in place of the text's `arch`.
+  - With slower mutation, the same four seeds (`evo/notes/climate-slower-mutation.jpg`; `m2` half the mutation without a climate, `x4` the world as it is, `h` climate and half, `s` climate and a quarter): moving borders almost all the time, and a kind draws dots where the climate is poor and stripes where it is rich. Novelty late: 0.102, 0.060, 0.071, 0.073 with half, 0.064, 0.081, 0.062, 0.072 with a quarter. The world as it is: 0.076, 0.090, 0.081, 0.073. So **it brings no more new patterns than the world as it is.**
+  - Grain: none of the 8 runs ended in it, against 2 of 8 with slower mutation alone; too few to be sure. With half the mutation it is no cleaner than the world as it is (time over 85% alive: 0, 15, 0, 0% of the run against 5, 0, 0, 15%); with a quarter it is never there.
+  - At the usual mutation it gives mosaic on one seed of two (0.037 and 0.070). A climate that stands still (40 000 generations) lets life adapt only weakly: the birth limits of the kinds in the rich and the poor part hardly differ.
+  - A spot where mutation is faster, wandering the same way: mosaic on seed 7 (0.046), 0.077 on seed 5. Dropped.
 
 - Two things never varied before, one seed each (seed 5; `evo/notes/grid-size-and-start.jpg`, ten pictures a run).
   - A grid of 512² to 60 000 generations (rows 1 to 3: as it is, a quarter of the mutation, air 6). As it is, it is dense grain from 10 000 to 20 000 and comes out of it by itself; from about 36 000 on it is a patchwork of 5 kinds. A quarter of the mutation gives as many mutants a generation as 256² has: it starts with stripes and arrives at much the same patchwork. Air 6: a finer patchwork all along. It runs at about 170 generations a second here, too slow for the 400 that loud music asks for.
@@ -392,6 +404,19 @@ Everything in phases 2 to 2i holds, with one new meta-rule. (2j and 2k are the n
 - **4, family.** `d(G, H)` leaves out `b1` when `bw > 0` and `s1` when `sw > 0`. When the radii differ, each limit `x` of `H` is first read in `G`'s size, `x' = floor((2·x·M(G.r) + M(H.r)) / (2·M(H.r)))`, and its difference to `G`'s limit is lessened by `e = floor((M(G.r) + M(H.r)) / (2·M(H.r)))`, down to 0 at least: the most that rounding there and back can add. The rest of `d` is as in 2b. So one mutation is one step, also one of the radius when part 1 is on. Two exceptions, where a new radius can cost up to 3 steps: a window of fixed width pressed against the top (`b1` or `s1` equal to `M`; the two widths are rounded separately), and `b0` held at its least value, 1.
 
 With `fair = 0` this is phase 2i exactly.
+
+## Phase 2n amendment, exact
+
+Everything in phases 2 to 2m holds, with two new meta-rules: a climate. In one part of the grid a birth counts its neighbours for more, in another for less, and the parts wander. What they do to a world: "A climate" under "Own experiments".
+
+**Meta-rules** `clim`, an integer in `[0, 128]`, default 0 (no climate), the strength in 256ths; and `year`, an integer in `[0, 10 000 000]`, default 0 (the climate stands still), the generations it takes to go once around the grid. They join the others in `setMeta`, `state().meta` and the address (`clim=`, `year=`; left out means 0, and the page leaves out 0).
+
+- `arch(u)` for `u` in `[0, 65536)`: `q = u mod 32768`, `v = floor(q·(32768 - q) / 8192)`; it is `v` for `u < 32768`, else `-v`. (A sine in whole numbers: 0 to 32768 and back, then the same below 0.)
+- `t1 = floor((gen mod year)·65536 / year)`; `t2` the same with `floor(year·207 / 128)` in place of `year`. Both are 0 when `year` is 0. The two directions take different times, so the climate does not repeat after one `year`.
+- For the cell in column `x` and row `y`: `a = (floor(65536·x / N) + t1) mod 65536`, `b = (floor(65536·y / N) - t2) mod 65536`, taken in `[0, 65536)`. `F(x, y) = 4096 + floor(clim·(arch(a) + arch(b)) / 4096)`. So there is one rich and one poor area, and `F / 4096` runs from `1 - clim/256` to `1 + clim/256`.
+- **A birth** holds when `C' = floor((C·F(x, y) + 2048) / 4096)` lies in the birth window, instead of `C` (doubled and weighted, 2i). The same for the birth test of a challenger (2g). With `clim` 0, `C' = C`.
+
+**Unchanged:** survival, air, age, the parent pick, every draw, sowing.
 
 ## Progress log
 

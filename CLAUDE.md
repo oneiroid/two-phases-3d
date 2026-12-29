@@ -106,12 +106,12 @@ In the tools it is `4:10:shape=1:L=160:prof=2:K=32` (`seed=5` and any meta-rule 
 
 ### The rule
 
-- A live cell carries a genome `(r, b0, b1, s0, s1, w)`, written `R5,B31..45,S30..57,W0`. A rule is outer totalistic: the centre never counts (Golly's `M0`). Meta-rules, the same for the whole world: `mu32`, `rlo`/`rhi`, `wlo`/`whi`, `kin` (what counts as family), `L` (longest life), `D` (air), `P` (update chance), `bw`/`sw` (fixed window widths), `K` (takeover), `shape` (disc), `prof` (distance weights), `fair` (not in use, address only).
+- A live cell carries a genome `(r, b0, b1, s0, s1, w)`, written `R5,B31..45,S30..57,W0`. A rule is outer totalistic: the centre never counts (Golly's `M0`). Meta-rules, the same for the whole world: `mu32`, `rlo`/`rhi`, `wlo`/`whi`, `kin` (what counts as family), `L` (longest life), `D` (air), `P` (update chance), `bw`/`sw` (fixed window widths), `K` (takeover), `shape` (disc), `prof` (distance weights), `fair` (not in use, address only), `clim`/`year` (a climate that wanders: births easier in one part, harder in another; off by default).
 - The text in `evo/PLAN.md` ("Phase 2 rule, exact" and the amendments) is followed literally, and the rule lives in three places that must agree bit for bit: the step shader in `evo/evo.js`, `tools/evo-ref.mjs` (written from the text, never from the shader) and `tools/evo-fast.c` (CPU stepper, AVX2, build line at its top). Write the text first.
 - After a change to the rule: `check2:` in both shapes with `tools/evo-shot.mjs` (one genome with mu32 0; two species in patches at w -2, 0 and 2; several mutating species with radii up to 10; a grid that is not a power of two), `npm run evo-ref`, and `node tools/evo-fast-test.mjs <binary>`. Also: the r-pentomino gives 116 cells at generation 1103 (`rule:R1,B3..3,S2..3`), Bosco's oscillator has period 166.
 - Limits are cell counts of the world's own shape (`M(r)`) and are only clamped when they come from an address, `seedWorld`, `put` or `setRule`. Only the panel converts them when the shape is switched (`reshape()`).
 - State: an RG8 texture (alive, age) and an RGBA16UI genome texture (`X = b0 + 512r`, `Y = b1 + 512(w + 2)`, `Z = s0`, `W = s1`, zero when dead), written together. Alive in RG8 and `X != 0` must always agree; every writer keeps them in step.
-- The step has several shortcuts (folded wrap, tabled hash, late draws in the parent pick, `2k` for births in a one-genome area) that all give the literal rule's cells. Shaders are compiled per `shape`, `prof` and `fair`, so what is off costs nothing. Time a change on one fixed state: a changing grid measures the grid.
+- The step has several shortcuts (folded wrap, tabled hash, late draws in the parent pick, `2k` for births in a one-genome area) that all give the literal rule's cells. Shaders are compiled per `shape`, `prof`, `fair` and with or without a climate, so what is off costs nothing. Time a change on one fixed state: a changing grid measures the grid.
 
 ### The page
 
@@ -127,7 +127,7 @@ In the tools it is `4:10:shape=1:L=160:prof=2:K=32` (`seed=5` and any meta-rule 
 - The music moves the generations per second, `P` and `prof`, and a beat sows a bloom (a disc of a related genome, `BLOOM`). It uses `__evo.music`: `drive(f)`, `play(n, set, touch)` (settings and cells lent for those generations only), `prepare(set)`. `analyser()`, `mapper()` and `recorder()` are plain functions, the same in Node.
 - Never let the music touch `L` (every older cell dies in one step), `K` (raised one kind sweeps, lowered it fills with grain), `kin` or `mu32`.
 - Keep the four things that hold large flashes under three a second: the calm light, an even number of generations a frame (`due()`), at most one break of the pattern in 0.46 s, blooms of any one second over at most `cap` (20%) of the view.
-- After a change: `evo-music-synth.mjs live/music/sound` once, then `evo-music-beats.mjs` and `evo-music-field.mjs` (known answers, no GPU), `evo-music-touch.mjs` (local passes, replay), `evo-music-ui.mjs` (also on `dist/evo.html`), `evo-music-file.mjs`. For what is seen: `evo-music-change`, `-sheet`, `-follow`, `-live` (real time), `-alive` (minutes of loud music), `-film`.
+- After a change: `evo-music-synth.mjs live/music/sound` once, then `evo-music-beats.mjs` and `evo-music-field.mjs` (known answers, no GPU), `evo-music-touch.mjs` (local passes, replay), `evo-music-ui.mjs` (also on `dist/evo.html`), `evo-music-file.mjs`. `EVO_SET='mu32=139715&clim=64&year=50000'` changes the world the music tools play. For what is seen: `evo-music-change`, `-sheet`, `-follow`, `-live` (real time), `-alive` (minutes of loud music), `-film`.
 
 ### Experiments
 

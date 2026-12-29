@@ -1,12 +1,21 @@
 // Checks tools/evo-fast.c against the CPU reference (tools/evo-ref.mjs): alive, genomes and ages of every cell, live or dead, every generation.
-// Usage: node tools/evo-fast-test.mjs <evo-fast binary> [generations = 12] [prof: 0, 1 or 2; all three when left out] [fair: 0 to 7; left out: 0, then 1, 2, 4 and 7 on the ring disc]
-import {spawnSync} from 'node:child_process';
+// Usage: node tools/evo-fast-test.mjs <evo-fast binary> [generations = 12] [prof: 0, 1 or 2] [fair: 0 to 7]
+// With neither prof nor fair: every prof with fair 0 and the ring with fair 1, 2, 4 and 7, in processes side by side.
+import {spawn, spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {writeFileSync, mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {step, rnd, pack, unpack, fit, fmt, M} from './evo-ref.mjs';
 import {encode, decode} from './evo-state.mjs';
 
+if (process.argv.length < 5) {                                         // everything: one process per part
+  const parts = [['0', '0'], ['1', '0'], ['2', '0'], ['2', '1'], ['2', '2'], ['2', '4'], ['2', '7']];
+  const codes = await Promise.all(parts.map(q => new Promise(done => {
+    let t = '';const c = spawn(process.execPath, [fileURLToPath(import.meta.url), process.argv[2], process.argv[3] || '12', ...q], {env: {...process.env, OMP_NUM_THREADS: '1'}});
+    c.stdout.on('data', d => t += d);c.stderr.on('data', d => t += d);c.on('close', code => {process.stdout.write(t);done(code)});
+  })));
+  console.log(codes.some(c => c) ? 'FAILED' : 'every part passes');process.exit(+codes.some(c => c));
+}
 const [bin, gensS, profS, fairS] = process.argv.slice(2), gens = +(gensS || 12), only = profS ? [+profS] : [0, 1, 2], dir = mkdtempSync(join(tmpdir(), 'evo-fast-'));
 const base = {mu32: 0, rlo: 1, rhi: 10, wlo: -2, whi: 2, kin: 0, L: 0, D: 0, P: 256, bw: 0, sw: 0, K: 0};
 // share of the neighbourhood -> limits, so one list serves both shapes
@@ -21,6 +30,8 @@ const worlds = [
   ['every meta-rule', 100, all, [[...five, -1], [...three, 1], [10, .2, .4, .2, .5, 0]]],
   ['every meta-rule, fixed widths', 100, {...all, bw: 40, sw: 90}, [[...five, -1], [...three, 1], [8, .2, .4, .2, .5, 0]]],
   ['takeover without kin', 64, {K: 256, mu32: 2 ** 27}, [[...five, 0], [...three, 0]]],
+  ['a climate that stands still', 90, {clim: 128, mu32: 2 ** 27, kin: 3, K: 64}, [[...five, -1], [...three, -1]]],
+  ['every meta-rule and a climate', 100, {...all, bw: 40, clim: 77, year: 13}, [[...five, -1], [...three, 1], [10, .2, .4, .2, .5, 0]]],
   ['the base world of PLAN.md', 128, {mu32: 279429 * 64, rhi: 6, wlo: -1, whi: -1, kin: 3, L: 160, P: 225, bw: 47, K: 32}, [[...five, -1], [...three, -1]]],
 ];
 let bad = 0;

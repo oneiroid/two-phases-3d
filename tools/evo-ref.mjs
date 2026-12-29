@@ -38,6 +38,14 @@ export function holds(C, lo, hi, r, shape = 0, prof = 0) {
   const s = S(r, shape, prof), v = 2 * C * M(r, shape);
   return (4 * lo - 1) * s <= v && v <= (4 * hi + 1) * s;
 }
+// Phase 2n: how much a birth at (x, y) counts its neighbours for, in 4096ths, and the count so read.
+const arch = u => {const q = u % 32768, v = Math.floor(q * (32768 - q) / 8192);return u < 32768 ? v : -v};
+export function climate(x, y, gen, N, clim, year) {
+  const turn = Y => Y ? Math.floor(gen % Y * 65536 / Y) : 0, m = v => ((v % 65536) + 65536) % 65536;
+  const a = m(Math.floor(65536 * x / N) + turn(year)), b = m(Math.floor(65536 * y / N) - turn(Math.floor(year * 207 / 128)));
+  return 4096 + Math.floor(clim * (arch(a) + arch(b)) / 4096);
+}
+export const felt = (C, F) => Math.floor((C * F + 2048) / 4096);
 const COUNTS = [0, 1].map(shape => Array.from({length: 11}, (_, r) => offsets(r, shape).length));
 export const M = (r, shape = 0) => COUNTS[shape][r];
 
@@ -100,7 +108,7 @@ export function fit(g, meta) {
 // challenged and taken (2g: survivors challenged, and those another kind took over).
 // With trace = {x, y}, fills trace.log with how that cell was decided.
 export function step(state, trace) {
-  const {N, gen, meta} = state, {seed, mu32, rhi} = meta, kin = meta.kin ?? 0, L = meta.L ?? 0, D = meta.D ?? 0, P = meta.P ?? 256, K = meta.K ?? 0, shape = meta.shape ?? 0, prof = meta.prof ?? 0, fair = meta.fair ?? 0;
+  const {N, gen, meta} = state, {seed, mu32, rhi} = meta, kin = meta.kin ?? 0, L = meta.L ?? 0, D = meta.D ?? 0, P = meta.P ?? 256, K = meta.K ?? 0, shape = meta.shape ?? 0, prof = meta.prof ?? 0, fair = meta.fair ?? 0, clim = meta.clim ?? 0, year = meta.year ?? 0;
   const A = state.alive, GN = state.genome, NN = N * N, AG = state.age || new Uint8Array(NN);
   // Species id per live cell: equal ids exactly when all four channels are equal.
   const sp = new Int32Array(NN).fill(-1), ids = new Map(), G = [];
@@ -142,6 +150,7 @@ export function step(state, trace) {
     return false;
   };
   for (let i = 0; i < NN; i++) age[i] = A[i] ? 0 : Math.min(AG[i] + 1, 255);
+  const here = (x, y, C) => clim ? felt(C, climate(x, y, gen, N, clim, year)) : C;          // a birth's count as the climate has it (2n)
   const put = (p, g) => {alive[p] = 1;genome.set(pack(g), 4 * p);age[p] = 0};   // a survivor then sets its age
   // The reservoir pick: the live cells q != p whose own neighbourhood holds p, in scan order. Returns the index of the picked cell, or -1.
   const pickParent = (x, y, tr) => {
@@ -186,7 +195,7 @@ export function step(state, trace) {
           challenged++;
           const q = pickParent(x, y, tr);
           if (q >= 0 && !kinOf(sp[q], sp[p])) {
-            const h = G[sp[q]], ch = c2(x, y, sp[q]), won = holds(ch, h.b0, h.b1, h.r, shape, prof);
+            const h = G[sp[q]], ch = here(x, y, c2(x, y, sp[q])), won = holds(ch, h.b0, h.b1, h.r, shape, prof);
             if (tr) tr.push(`challenged by ${fmt(h)}, c2 ${ch}, ${won ? 'taken' : 'holds'}`);
             if (won) {put(p, child(x, y, h, tr));age[p] = 1;taken++}
           }
@@ -198,7 +207,7 @@ export function step(state, trace) {
     }
     const parent = pickParent(x, y, tr);
     if (parent < 0) continue;
-    const g = G[sp[parent]], c = c2(x, y, sp[parent]);
+    const g = G[sp[parent]], c = here(x, y, c2(x, y, sp[parent]));
     if (tr) tr.push(`empty, parent ${fmt(g)}, c2 ${c}, born iff ${2 * g.b0} <= c2 <= ${2 * g.b1}`);
     if (!holds(c, g.b0, g.b1, g.r, shape, prof)) continue;
     births++;
