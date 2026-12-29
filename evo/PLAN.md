@@ -56,23 +56,21 @@ Headless batch runs scored on those five. Random sampling first, to see where an
 
 ## Next steps
 
-In this order; step 1 is done, step 2 is filmed, the global test of step 3 is done. The evidence is in the progress log, "review of the rules and of earlier decisions" (2026-12-23).
+Where it stands (2026-12-29). The best world so far is the **ring world**: disc, `L` 160, `K` 32, ring weights. It lives by episodes (one kind sweeps, others break it up) and still shows new patterns at 100 000 generations on four seeds.
 
-1. **Round neighbourhood in the app.** The disc `i² + j² ≤ r² + r` of the lab copy (`evo/notes/lab-shape.patch`) goes into `evo/`, with an exact amendment here, the CPU reference, the bit-for-bit checks and an address key. The square stays available, so old addresses replay. New base world: child 10 with the disc and `L` 160. **Done** (2026-12-24): "Phase 2h amendment, exact". The base world, at `n=256`, limits in cells of the disc:
-   ```
-   sp=R5,B25..42,S24..46,W-1;R3,B8..14,S6..14,W-1&mu32=279429&r=1..6&w=-1..-1&kin=3&L=160&D=0&P=225&bw=47&sw=0&K=32&shape=1&start=patches,0.5&seed=2304955781
-   ```
-   The tools that read `live/sweep4` start the same world as `4:10:shape=1:L=160`.
-2. **Film the new base** to 100 000 generations and put it beside child 10, sides hidden, for the user to choose. **Filmed** (2026-12-25), on two seeds. The blind vote is dropped: the straight stripes of the square give the sides away at a glance, so it could not be blind. Films side by side: https://claude.ai/artifact/My9RzMiMGXkpXquZpwV5jy (private to the user). Not chosen by the user in so many words; step 3 runs on the round version either way. Measures in the progress log.
-3. **Distance weights** (asked for by the user, 2026-12-23). A neighbour counts by how far away it is. **Global test done** (2026-12-26, "Phase 2i amendment, exact" and the progress log): the weights change the pattern in the same direction in every matched pair, mostly through ring. The gene is experiment C below.
-   - First a global test: one profile for the whole world, the same for all kinds, short runs on the round version. Three profiles: **flat** (as now), **near** (strongest close to the centre), **ring** (strongest in a ring). Same worlds and same seeds for all three, at least two seeds. Flat must give exactly the cells of step 1.
-   - Judge by strips side by side, `lively()`, novelty and changed cells per step. A clear difference is one larger than the difference between seeds of the same profile, and visible in the pictures. If there is none, stop here.
-   - If there is one, make it a gene: one small integer with 3 to 5 settings, from "near" to "ring", with flat among them. It mutates one notch at a time and counts in the kin distance like the other genes.
-   - Birth and survival limits must be a share of the total weight `Σ weight` of the kind's neighbourhood, not a number of cells. Then a mutation of this gene keeps the kind's limits where they were, and only the profile changes. Test: after such a mutation all four limits, as shares, are the same up to rounding.
-   - Watch whether one setting simply wins everywhere. Start with all settings in equal parts, log each setting's share of the live cells over time, on several seeds and in more than one world. If the same setting takes over each time, the gene adds nothing: fix that setting as a meta-rule, or find what makes it win.
-   - To settle in the exact text: integer weights, so both implementations still agree bit for bit; limits above 511 do not fit the present 9 bits, which a fixed share unit would avoid; a seventh gene changes the mutation draw (`h mod 6`), so with the gene off the old draw must stay. A mutation of `r` has the same problem today: it keeps the limits as cell counts, so their shares jump. Decide there whether shares apply to `r` as well.
-4. **Things hardly varied:** the two founding species and the grid size (one seed each, "Own experiments, 2026-12-28"), and, not at all, air that looks in all directions instead of along rows and columns.
+```
+/evo/index.html?n=256#sp=R5,B25..42,S24..46,W-1;R3,B8..14,S6..14,W-1&mu32=279429&r=1..6&w=-1..-1&kin=3&L=160&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=2&start=patches,0.5&seed=2304955781
+```
+
+The tools that read `live/sweep4` start it as `4:10:shape=1:L=160:prof=2:K=32`. It plays along with music (`evo/MUSIC.md`), which the user finds the most promising part.
+
+1. **A price for greed.** In every long run the upper survival limit climbs, until a kind that survives in any crowd can fill the grid with dense grain. Takeover and air hold that back from outside; nothing in the rule makes tolerance cost anything. Being tried: "A price for greed" under "Own experiments".
+2. **Music on real tracks.** Everything so far is measured on made sound. The user's impressions decide; a Bluetooth headset has not been tried either.
+3. **The weights as a gene** (experiment C): built and piloted on `claude/evo-weight-gene-2f3656`, deferred by the user. The full test has not run; in the pilot ring took over in 15 of 16 starts.
+4. **Hardly varied so far:** air that looks in all directions instead of along rows and columns (never), the founding kinds and the grid size (one seed each).
 5. **World 2:45 without takeover:** a film, for its rimmed islands.
+
+Done: the round neighbourhood (phase 2h), the base world filmed on two seeds (https://claude.ai/artifact/My9RzMiMGXkpXquZpwV5jy, private to the user), distance weights for the whole world (phase 2i). The evidence for all three is in the progress log.
 
 ## Three experiments, 2026-12-26
 
@@ -87,13 +85,13 @@ Asked for by the user, each in its own session and on its own branch. All three 
    - Then, if it makes a clear difference, heritable: strict kinds with sharp edges against easy-going ones with wide slopes, in one world.
    - Other readings, kept for later: a parent picked in proportion to how well its rule fits the place (now every candidate is as likely, then passes or fails); a child that takes each gene from one of two parents.
 
-**B. Music.** The world answers to whatever the computer's sound card is playing, from any program (VLC, YouTube): one input, no files to choose and no tabs to share. Demoscene in spirit: it should be a show.
+**B. Music.** The world answers to whatever the computer's sound card is playing, from any program (VLC, YouTube): one input, no files to choose and no tabs to share. (A published page cannot hear the computer; there, and only there, one chooses files. `tools/evo-music-file.mjs` checks it, 2026-12-29.) Demoscene in spirit: it should be a show.
    - The music changes the rules, not only the picture, and only settings that can move without a restart. Fast features (beats, bass, brightness of the sound) drive what the world forgets at once, such as the generations per second, `P` and `prof`; slow ones (loudness over a section) may drive evolution (`L`, `K`, μ) within bounds that never kill or freeze the world.
    - It must be the music that one sees: the change in the world should follow the real track clearly better than the same track shifted in time.
    - A run can be recorded (setting changes per generation) and played again.
    - **First version built** (2026-12-26): "Experiment B, music" at the end of the progress log; how to use it in `evo/MUSIC.md`.
 
-**C. The weights as a gene.** Step 3 of "Next steps", second half: near, half-near, flat, half-ring, ring, starting in equal parts; watch whether one takes over.
+**C. The weights as a gene.** The global test of phase 2i was its first half. One small gene: near, half-near, flat, half-ring, ring, starting in equal parts; watch whether one takes over.
 
 Agreed beforehand, because A and C both add a gene: in the genome texel the weights gene sits in bits 9 to 11 of `Z` and the softness gene in bits 9 to 11 of `W` (`s0` and `s1` keep the low 9 bits). The mutation draw is `h mod n` over the genes `r, b0, b1, s0, s1, w`, then weights, then softness, only those switched on being in the list; with both off it is `h mod 6` as before.
 
@@ -102,7 +100,7 @@ Agreed beforehand, because A and C both add a gene: in the genome texel the weig
 - One setting changed at a time, 8 000 generations, two seeds (`evo/notes/one-setting-at-a-time.jpg`): radius sets the stripe width; without mutation, or with kin 0, the world boils in one kind; mutation x16 keeps 4 to 5 kinds; kin 8 blends everything into dots; w 0 and above fills the grid; without a lifespan it freezes (change under 0.05%); survival width 15% is noise.
 - Read from the rules: a large radius is drawn as a parent more often and is born more easily after a radius mutation; kin counted steps unevenly. "Phase 2m amendment, exact" mends both, behind `fair`, off by default.
 - 2m on six seeds, 10 000 generations (`evo/notes/phase2m-fair.jpg`; kinds: 1.5 now; 1.4 shares; 1.1 parents; 1.3 both; 1.1 family; 1.1 all; 1.3 all with kin 2; with part 4 on kinds are grouped more loosely, so those are not quite comparable). **Not better: the world as it is has the most colourful row.** Parents weighing the same lets radius 3 win 6 of 6, so the large radius's extra children were making up for something; with shares the radius stays at 5. One radius ends up with nearly the whole grid almost every time. `fair` stays off and out of the panel; an address can turn it on.
-- Takeover on the same seeds (`evo/notes/takeover-six-seeds.jpg`), kinds: K 0 2.1, K 16 2.0, K 32 (now) 1.5, K 96 1.4. A trend within wide spread (1.0 to 3.9 by seed), in line with phase 2g. The music raises K up to 96 in loud parts, so it is the first suspect for the lost variety under music.
+- Takeover on the same seeds (`evo/notes/takeover-six-seeds.jpg`), kinds: K 0 2.1, K 16 2.0, K 32 (now) 1.5, K 96 1.4. A trend within wide spread (1.0 to 3.9 by seed), in line with phase 2g. The music then raised K up to 96 in loud parts and was the first suspect for the lost variety under music; it leaves K alone since (below).
 - Known and left alone: with `P` below 256 the world also runs slower, and cells that skip still age; `sw` 0 leaves survival free to widen (leaders like `S4..82` of 136); air looks along rows and columns only.
 
 **Own experiments, 2026-12-28.** All on the ring world, 256², `tools/evo-search.mjs`; judged by the pictures first, the scores second.
@@ -116,7 +114,7 @@ Agreed beforehand, because A and C both add a gene: in the genome texel the weig
   - A ceiling on the upper survival limit (a scratch copy of the page, not in the rule; 96, 128 or 160 of 256 of the neighbourhood): 128 and 160 fill all the same (85 to 92% alive), at 96 the starting kind stays alone and boils. Dropped.
   - **Air (`D` 3 or 6): no grain by 40 000, 64 to 79% alive, stripes, dots and borders.** The survival limit climbs as before (94 to 110), but a kind that survives any crowd no longer gains by it. Novelty late, seeds 5 and 7: 0.052 and 0.075 (`D` 3), 0.062 and 0.031 (`D` 6), against 0.040 and 0.029 without air.
   - The same with air to 100 000 generations (`evo/notes/air-100000.jpg`; rows for seeds 5 and 7: the world as it is at the usual mutation, then mutation x4 with air 3 and 6): 65 to 82% alive, 3 to 6 kinds, but one fine mosaic from about 40 000 on. Novelty late 0.030 to 0.035, against 0.076 and 0.090 for the world as it is. **So many kinds at once is not the same as new patterns:** the world as it is lives by episodes, one kind sweeps, then others break it up.
-  - **Air 6 at the usual mutation is a second good world** (`D` 3 and 6, seeds 5 and 7, 100 000 generations; `evo/notes/air-usual-mutation.jpg`, rows for each seed: as it is, air 3, air 6). Air 6 shows clean stripes, dots and islands to the end on both seeds, 43 to 67% alive at the counts sampled, never grain. Air 3 gives long stretches of one pattern on seed 5 and a fine mosaic from 60 000 to 90 000 on seed 7. Novelty late, seeds 5 and 7: as it is 0.076 and 0.090, air 6 0.058 and 0.090, air 3 0.073 and 0.046. Air 6 is cleaner, the world as it is more colourful; which is livelier is for the user to say.
+  - **Air 6 at the usual mutation is a second good world** (`D` 3 and 6, seeds 5 and 7, 100 000 generations; `evo/notes/air-usual-mutation.jpg`, rows for each seed: as it is, air 3, air 6). Air 6 shows clean stripes, dots and islands to the end on both seeds, 43 to 67% alive at the counts sampled, never grain. Air 3 gives long stretches of one pattern on seed 5 and a fine mosaic from 60 000 to 90 000 on seed 7. Novelty late, seeds 5 and 7: as it is 0.076 and 0.090, air 6 0.058 and 0.090, air 3 0.073 and 0.046. Air 6 is cleaner, the world as it is more colourful. The user, films side by side: seed 5, air 6 "a bit more alive"; seed 7, "can't tell"; both films too fast to judge well (about 2 000 generations a second).
   - Under music (the test song, 60 s, on worlds grown to 60 000 generations first; four pictures a run). `evo/notes/air-under-music.jpg`: seed 5 without music, with the song, with the song and air 6; seed 7 with the song, with the song and air 6. `evo/notes/air-under-music-2.jpg`: seeds 15, 3, 2304955781, each without and with air 6. Without air, seed 5 went to grain that hides the blooms (it did not without music); the other four stayed rich, and three of them richer than with air. **Air stays off by default;** it is the thing to switch on when a world has gone to grain.
   - Flashes in these ten runs, with the calm light: the worst sixteenth 1 to 2, the whole picture 0.5.
 
@@ -126,7 +124,7 @@ Agreed beforehand, because A and C both add a gene: in the genome texel the weig
 
 **Where the three stand (2026-12-27).** B, music, is merged from `claude/evo-music-c5651a`. `claude/evo-chance-391859` (A) and `claude/evo-weight-gene-2f3656` (C) are not merged. Each branch's `PLAN.md` holds its exact text and full log.
 
-- **B, music: goes on, the user finds it the most promising.** The first version worked on videos, but a beat rewrote the whole grid in one step. Why, and what came of it:
+- **B, music: merged, the user finds it the most promising.** The first version worked on videos, but a beat rewrote the whole grid in one step. Why, and what came of it:
   - A beat put `prof` near on every cell for some 40 generations: 42 to 49% of all cells changed within one frame (grown worlds, two seeds). `L` made even the calm way churn: lowering it kills every older cell at once (18% of the cells changed 6 frames after a beat, 2.6% without `L`, 2.4% without music). `L` is out of the mapping.
   - The base world boils when young: 41% of the cells change in one generation at 3 000, 4% at 5 000 to 6 000. So any test of a beat needs a grown world, and with music on, a young world is grown first.
   - Lending other settings to a passing ring (ten kinds tried) leaves nothing to see: settled stripes heal at once.
@@ -398,6 +396,8 @@ With `fair = 0` this is phase 2i exactly.
 ## Progress log
 
 Each phase or session appends what it did, what it measured and what it decided, with the commit.
+
+Folders under `live/` are scratch on one computer. Most were cleared on 2026-12-29 (kept: `sweep1` to `sweep4`, `timelapse`, `timelapse3`, `children`, `takeover`, `takeover-middle`, `rerun`, `record-113`, `world0`, `sweep3-check`, `death22`, `inversion`). The pictures of phases 2 to 2f and of sweep 1's strobes are no longer in `evo/notes`; commit `b528390` has them.
 
 - Phase 1 (`22ac3b1`, `65f7ff8`): see the phase list above.
 - Phase 2 (`1824493` spec; `fa8c80e`, `e725634`, `37baf2a`, `640983f` GPU world; `92f9adf`, `b33d125` CPU reference). Two sessions wrote the GPU world and the CPU reference independently from the text above; the reference never read `evo/evo.js`. They agree on alive and genome of every cell in every run: one genome (and then also equal to phase 1), two species at w −2, 0, 2, four mutating species with radii 1 to 10, radii growing past the seeded maximum, 96² and 100² grids, 150 to 200 generations each. `npm run evo-ref` (29 tests) passes. Speed at 512² on the Quadro: 7 700 / 1 200 / 380 generations a second at r = 1 / 5 / 10 (phase 1: 20 000 / 2 900 / 820); the parent scan and the 8-byte genome reads cost the difference.

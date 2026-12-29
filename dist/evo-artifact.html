@@ -72,7 +72,7 @@ select{font:500 10px/1 var(--mono);letter-spacing:.04em;color:var(--ink);backgro
   background:linear-gradient(0deg,rgba(5,7,10,.92) calc(100% - 26px),rgba(5,7,10,0))}
 .grp{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px}
 button{font:500 10px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-dim);background:rgba(5,7,10,.55);border:1px solid var(--line);border-radius:3px;padding:8px 9px;cursor:pointer}
-button:hover:not(:disabled){color:var(--ink);border-color:rgba(200,220,255,.5)}
+button:hover:not(:disabled,[aria-pressed="true"]){color:var(--ink);border-color:rgba(200,220,255,.5)}
 button:disabled{opacity:.4;cursor:default}
 button[aria-pressed="true"]{color:var(--void);background:var(--ink);border-color:var(--ink)}
 button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
@@ -95,6 +95,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 #mus-say:empty{display:none}
 .playing #cens{display:none}
 .rest{cursor:none}
+.playing #hint{display:none}
 .rest .hud,.rest #hint{opacity:0;pointer-events:none}
 .rest #c{cursor:none}
 #hint{position:fixed;left:50%;bottom:calc(86px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);text-align:center;
@@ -179,6 +180,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 <div id="hint"><b>wheel</b> or <b>pinch</b> to zoom · <b>drag</b> to move · the world is top right</div>
 <div id="fail" hidden>This needs WebGL 2, and it could not start in this browser.</div>
 <script>setTimeout(()=>{if(!window.__evo)document.getElementById('fail').hidden=false},6000);</script>
+<script>window.EVO_START = {"n":256,"address":"#sp=R5,B25..42,S24..46,W-1;R3,B8..14,S6..14,W-1&mu32=279429&r=1..6&w=-1..-1&kin=3&L=160&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=2&start=patches,0.5&seed=2304955781"};</script>
 <script type="module">
 // Evo, phase 2: Larger than Life where every live cell carries its own rule (its genome), inherited at birth and mutated now and then.
 // The update rule is written out exactly in PLAN.md, section "Phase 2 rule, exact"; this file follows that text, and so does the CPU
@@ -199,7 +201,9 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 
 const $ = id => document.getElementById(id);
 const canvas = $('c');
-const N = Math.max(64, Math.min(2048, +(new URLSearchParams(location.search).get('n') || 512) | 0));
+// a published page carries its first world in START, {n, address}, because its own address cannot (scripts/build.mjs)
+const START = window.EVO_START || {};
+const N = Math.max(64, Math.min(2048, +(new URLSearchParams(location.search).get('n') || START.n || 512) | 0));
 const DROPS = 8;                                  // most drops at a time in the local pass (see play())
 const RMAX = 10, KMAX = (2 * RMAX + 1) ** 2 - 1;    // most candidates an empty cell can have
 const gl = canvas.getContext('webgl2', {antialias: false, alpha: false, powerPreference: 'high-performance'});
@@ -1361,7 +1365,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 resize();
-const seeded = location.hash.length > 1 && readAddress(location.hash);
+const seeded = location.hash.length > 1 ? readAddress(location.hash) : !!START.address && readAddress(START.address);
 programs();                                            // a shader that does not compile fails here, before the page reports itself ready
 seedWorld(seeded ? {} : {seed: (Math.random() * 2 ** 32) >>> 0});
 setTimeout(hideHint, 16000);
@@ -1744,7 +1748,7 @@ function page() {
     $('mus-now').textContent = grown !== false ? `growing the world: ${grown}%` : `${Math.round(m.rate)} gen/s · ${['flat', 'near', 'ring'][m.set.prof ?? evo.meta().prof]}${k ? ` · ${k} bloom${k > 1 ? 's' : ''}` : ''}`;
   }
   function stop() {
-    world.drive(null);document.body.classList.remove('playing');playing = null;hear?.end();hear = null;kind = '';
+    world.drive(null);document.body.classList.remove('playing');playing = null;hear?.end();hear = null;kind = '';if (bar) {bar.hidden = true;$('mus-on').textContent = 'play music'}
     $('mus-on').setAttribute('aria-pressed', false);$('mus-name').textContent = 'off';$('mus-now').textContent = '';
     for (const k of bars) $('mus-' + k).style.transform = 'scaleX(0)';
     say();
@@ -1779,9 +1783,74 @@ function page() {
     })();
     return me;
   }
+  // A published page has no helper beside it. There the music is a file of the visitor's: the page plays it, and hears it before the
+  // speakers do. The file stays on the device.
+  const FILES = !/^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname);
+  let ctx = null, pick = null, bar = null, list = [];
+  const clock = s => `${s / 60 | 0}:${String(s % 60 | 0).padStart(2, '0')}`;
+  // a song: {node, at, length, go(seconds), hold(bool), end(), done}. An audio element plays a file of any length without loading it whole;
+  // where the page may not use one, or it cannot read the file, the file is decoded in one piece.
+  async function streamed(file) {
+    const el = new Audio(), url = URL.createObjectURL(file), me = {done: null, get at() {return el.currentTime}, get length() {return el.duration || 0},
+      go(t) {el.currentTime = t}, hold(v) {v ? el.pause() : el.play().catch(() => {})}, end() {me.done = null;el.pause();el.removeAttribute('src');me.node?.disconnect();URL.revokeObjectURL(url)}};
+    el.src = url;el.load();
+    try {await new Promise((yes, no) => {el.onloadeddata = yes;el.onerror = no;setTimeout(no, 6000)})} catch {me.end();return null}
+    el.onended = () => me.done?.();me.node = ctx.createMediaElementSource(el);
+    return me;
+  }
+  async function decoded(file) {
+    let sound, src = null, from = 0, since = 0, held = true;
+    try {sound = await ctx.decodeAudioData(await file.arrayBuffer())} catch {return null}
+    const halt = () => {if (src) {src.onended = null;src.stop();src.disconnect();src = null}};
+    const me = {done: null, node: ctx.createGain(), length: sound.duration, get at() {return Math.min(sound.duration, held ? from : from + ctx.currentTime - since)},
+      go(t) {from = t;if (!held) {held = true;me.hold(false)}},
+      hold(v) {if (v === held) return;if (v) {from = me.at;held = true;return halt()}halt();held = false;since = ctx.currentTime;src = ctx.createBufferSource();src.buffer = sound;src.connect(me.node);src.onended = () => {from = 0;held = true;src = null;me.done?.()};src.start(0, from)},
+      end() {me.done = null;halt();me.node.disconnect()}};
+    return me;
+  }
+  // The same as source() above, for a song. The analysis waits as long as the output does (a Bluetooth headset is late).
+  function heardFrom(song) {
+    const wait = ctx.createDelay(1), split = ctx.createChannelSplitter(2), mix = ctx.createAnalyser(), l = ctx.createAnalyser(), r = ctx.createAnalyser(), x = new Float32Array(1024);let held = false;
+    mix.fftSize = SIZE;l.fftSize = r.fftSize = 1024;song.node.connect(ctx.destination);song.node.connect(wait);wait.connect(mix);wait.connect(split);split.connect(l, 0);split.connect(r, 1);
+    const power = n => {n.getFloatTimeDomainData(x);let s = 0;for (const v of x) s += v * v;return s};
+    return {at: () => song.at * RATE, get held() {return held}, hold(v) {held = v;song.hold(v)}, end() {song.end();wait.disconnect()},
+      pan() {const a = power(l), b = power(r);return b ? (b - a) / (a + b + 1e-9) : 0},
+      read(out) {wait.delayTime.value = Math.max(0, Math.min(.8, (ctx.outputLatency || 0) - .03));if (held) return out.fill(0);mix.getFloatTimeDomainData(out)}};
+  }
+  const audio = () => {ctx ||= new AudioContext({sampleRate: RATE});ctx.resume();return ctx};
+  async function song(files) {
+    if (files) list = [...files];
+    const mine = ++asked, f = list.shift();if (!f) return;
+    stop();audio();$('mus').open = true;$('mus-name').textContent = 'starting';
+    const it = await streamed(f) || await decoded(f);
+    if (mine !== asked) return it?.end();
+    if (!it) {$('mus-name').textContent = 'off';say(`${f.name} cannot be played here`);return list.length ? song() : undefined}
+    const me = hear = heardFrom(it);name = f.name.replace(/\.[^.]+$/, '');begin();$('mus-name').textContent = name;me.hold(false);
+    it.done = () => {if (list.length) return song();stop();say('The music ended')};
+    bar.hidden = false;$('mus-on').textContent = 'stop music';const seek = $('mus-seek');
+    while (hear === me) {
+      if (!seek.matches(':active')) seek.value = it.length ? 1000 * it.at / it.length : 0;
+      $('mus-time').textContent = `${clock(it.at)} of ${clock(it.length)}`;$('mus-hold').textContent = me.held ? 'play' : 'pause';
+      seek.onchange = () => it.go(seek.value / 1000 * it.length);
+      if (me.held) heard = performance.now();
+      const t = performance.now() - heard > 4000 ? ctx.state === 'running' ? 'No sound in this part' : 'The browser holds the sound back: press pause, then play' : '';if (t !== $('mus-say').textContent && (t || /^No sound|^The browser/.test($('mus-say').textContent))) say(t);
+      await new Promise(r => setTimeout(r, 250));
+    }
+  }
+  if (FILES) {
+    pick = Object.assign(document.createElement('input'), {type: 'file', id: 'mus-file', accept: 'audio/*', multiple: true, hidden: true});
+    bar = Object.assign(document.createElement('div'), {className: 'row', hidden: true, innerHTML: '<button id="mus-hold" type="button">pause</button><input id="mus-seek" type="range" min="0" max="1000" value="0" aria-label="place in the music"><span id="mus-time"></span>'});
+    $('mus-say').before(pick, bar);
+    pick.onchange = () => {const f = [...pick.files];pick.value = '';if (f.length) song(f)};
+    $('mus-hold').onclick = () => {if (hear?.hold) {audio();hear.hold(!hear.held)}};
+    $('mus-on').title = 'Play music files from this device; the world follows (M)';
+    $('mus-on').textContent = 'play music';
+    $('hint').innerHTML = '<b>play music</b>, or drop a file here: the world follows it · <b>wheel</b> or <b>pinch</b> to zoom · <b>drag</b> to move';
+  }
   const HELPER = 'start Evo with “python3 tools/evo-music.py”';
   let asked = 0;
   async function on() {
+    if (FILES) {audio();return pick.click()}
     const mine = ++asked;let r;stop();$('mus-name').textContent = 'starting';
     try {r = await fetch('/sound', {headers: {'X-Evo': '1'}})} catch {}
     if (mine !== asked) return r?.body?.cancel();
@@ -1849,10 +1918,11 @@ function page() {
   $('mus-on').onclick = toggle;$('mus-save').onclick = save;$('mus-load').onclick = () => $('mus-pick').click();
   $('mus-pick').onchange = e => {const f = e.target.files[0];e.target.value = '';if (f) load(f)};
   addEventListener('dragover', e => e.preventDefault());
-  addEventListener('drop', e => {e.preventDefault();const f = e.dataTransfer.files[0];if (f) load(f)});
+  addEventListener('drop', e => {e.preventDefault();const f = [...e.dataTransfer.files];if (!f.length) return;if (FILES && !/\.json$/i.test(f[0].name)) song(f);else load(f[0])});
   // full screen: the panels hide while the pointer rests
   const full = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
   $('mus-full').onclick = full;
+  $('mus-full').hidden = !document.fullscreenEnabled;
   let rest = 0;const wake = () => {document.body.classList.remove('rest');clearTimeout(rest);if (document.fullscreenElement) rest = setTimeout(() => document.body.classList.add('rest'), 2000)};
   addEventListener('pointermove', wake);addEventListener('keydown', wake);document.addEventListener('fullscreenchange', wake);
   addEventListener('keydown', e => {

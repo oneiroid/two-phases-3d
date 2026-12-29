@@ -66,7 +66,7 @@ select{font:500 10px/1 var(--mono);letter-spacing:.04em;color:var(--ink);backgro
   background:linear-gradient(0deg,rgba(5,7,10,.92) calc(100% - 26px),rgba(5,7,10,0))}
 .grp{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px}
 button{font:500 10px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-dim);background:rgba(5,7,10,.55);border:1px solid var(--line);border-radius:3px;padding:8px 9px;cursor:pointer}
-button:hover:not(:disabled){color:var(--ink);border-color:rgba(200,220,255,.5)}
+button:hover:not(:disabled,[aria-pressed="true"]){color:var(--ink);border-color:rgba(200,220,255,.5)}
 button:disabled{opacity:.4;cursor:default}
 button[aria-pressed="true"]{color:var(--void);background:var(--ink);border-color:var(--ink)}
 button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
@@ -89,6 +89,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 #mus-say:empty{display:none}
 .playing #cens{display:none}
 .rest{cursor:none}
+.playing #hint{display:none}
 .rest .hud,.rest #hint{opacity:0;pointer-events:none}
 .rest #c{cursor:none}
 #hint{position:fixed;left:50%;bottom:calc(86px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);text-align:center;

@@ -17,7 +17,9 @@
 
 const $ = id => document.getElementById(id);
 const canvas = $('c');
-const N = Math.max(64, Math.min(2048, +(new URLSearchParams(location.search).get('n') || 512) | 0));
+// a published page carries its first world in START, {n, address}, because its own address cannot (scripts/build.mjs)
+const START = window.EVO_START || {};
+const N = Math.max(64, Math.min(2048, +(new URLSearchParams(location.search).get('n') || START.n || 512) | 0));
 const DROPS = 8;                                  // most drops at a time in the local pass (see play())
 const RMAX = 10, KMAX = (2 * RMAX + 1) ** 2 - 1;    // most candidates an empty cell can have
 const gl = canvas.getContext('webgl2', {antialias: false, alpha: false, powerPreference: 'high-performance'});
@@ -1179,7 +1181,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 resize();
-const seeded = location.hash.length > 1 && readAddress(location.hash);
+const seeded = location.hash.length > 1 ? readAddress(location.hash) : !!START.address && readAddress(START.address);
 programs();                                            // a shader that does not compile fails here, before the page reports itself ready
 seedWorld(seeded ? {} : {seed: (Math.random() * 2 ** 32) >>> 0});
 setTimeout(hideHint, 16000);

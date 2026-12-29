@@ -1,0 +1,1946 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Evo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Martian+Mono:wght@300;500&display=swap">
+<style>
+/* One full-screen WebGL grid with a thin instrument layer: readout top left, the rule top right, time and the grid along the bottom. */
+:root{
+  color-scheme:dark;
+  --void:#05070a;
+  --ink:#cfd8e3;
+  --ink-dim:#6f7d8f;
+  --line:rgba(125,148,175,.28);
+  --alive:#ffd166;
+  --change:#3fb8a5;
+  --mono:"Martian Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  background:var(--void);
+}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;background:var(--void);color:var(--ink);overflow:hidden;overscroll-behavior:none}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;outline:none;cursor:grab}
+#c:active{cursor:grabbing}
+.hud{position:fixed;font:300 11px/1.6 var(--mono);letter-spacing:.04em;color:var(--ink-dim);font-variant-numeric:tabular-nums}
+/* the two corner panels sit on a dark plate, because the grid behind them can be any colour */
+#tl,#tr{padding:9px 11px 10px;border-radius:5px;background:rgba(5,7,10,.86);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+#tl{top:calc(5px + env(safe-area-inset-top,0px));left:max(5px,env(safe-area-inset-left,0px));width:190px}
+#tl .name{font-weight:500;font-size:10px;letter-spacing:.22em;text-transform:uppercase}
+#tl .phase{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink);font-weight:500;letter-spacing:.06em;margin-top:2px}
+#tl .dot{width:7px;height:7px;border-radius:50%;background:var(--change);box-shadow:0 0 8px currentColor;transition:background .4s}
+#cnt{white-space:nowrap}
+#cens{margin-top:6px}
+.cs{display:grid;grid-template-columns:44px 70px 1fr;align-items:center;gap:6px;font-size:9px;line-height:14px}
+.cs canvas{width:70px;height:12px}
+.cs b{font-weight:300;color:var(--ink);text-align:right}
+#ev{margin-top:6px;font-size:10px;color:var(--ink);opacity:0;transition:opacity 1.5s}
+#ev.on{opacity:1;transition:opacity .2s}
+#tr{top:calc(5px + env(safe-area-inset-top,0px));right:max(5px,env(safe-area-inset-right,0px));width:340px;box-sizing:border-box}
+#tr:not([open]){width:auto}
+#tr>summary,#mus>summary{display:flex;justify-content:space-between;gap:10px;font-size:10px;letter-spacing:.1em;text-transform:uppercase;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+#tr>summary span:first-child,#mus>summary span:first-child{white-space:nowrap}
+#tr>summary span:first-child::after,#mus>summary span:first-child::after,.fold>summary::after{content:" +"}
+#tr[open]>summary span:first-child::after,#mus[open]>summary span:first-child::after,.fold[open]>summary::after{content:" −"}
+#wname{color:var(--ink);letter-spacing:.02em;text-transform:none;font-weight:500;font-size:11px;text-align:right}
+#tr .scroll{max-height:calc(100vh - 130px);overflow:hidden auto;scrollbar-width:thin;margin-right:-6px;padding-right:6px}
+/* a row: name, control, unit, and a "?" that opens what it does below */
+.row{display:flex;align-items:center;gap:7px;margin-top:10px;font-size:11px}
+.lab{width:124px;flex:none;color:var(--ink)}
+.row>span,.row>select{flex:none}
+.row input[type=range]{flex:1;width:auto;min-width:50px}
+.q{margin-left:auto;flex:none;width:24px;min-width:24px;height:24px;padding:0;border-radius:50%;border-color:transparent;font-size:11px;letter-spacing:0}
+.q[aria-expanded="true"]{color:var(--ink);border-color:var(--line)}
+.help,.fold p{margin:5px 0 2px;font-size:11px;line-height:1.6;letter-spacing:.01em;color:var(--ink-dim)}
+.fold p b{color:var(--ink);font-weight:500}
+.fold{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}
+.fold>summary{font-size:11px;color:var(--ink);cursor:pointer;list-style:none}
+.fold h3{margin:16px 0 0;font:500 10px/1.4 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-dim)}
+.fold summary+h3{margin-top:8px}
+input[type=number]{font:500 11px/1 var(--mono);width:48px;flex:none;box-sizing:border-box;color:var(--ink);background:rgba(5,7,10,.55);border:1px solid var(--line);border-radius:3px;padding:6px 5px;font-variant-numeric:tabular-nums;-moz-appearance:textfield;appearance:textfield}
+input::-webkit-inner-spin-button{display:none}
+#tr .wide{width:112px}
+#muv{color:var(--ink);white-space:nowrap}
+#tr .sp{padding:2px 0 10px;border-bottom:1px solid var(--line)}
+#tr .sp .lab{width:48px}
+#tr .sp .lab.w{width:auto;margin-left:4px}
+#tr .sw{width:9px;height:9px;border-radius:2px;flex:none;margin-right:-2px}
+#tr .of{margin-left:auto}
+#tr button.x{margin-left:auto;padding:4px 7px;font-size:12px}
+select{font:500 10px/1 var(--mono);letter-spacing:.04em;color:var(--ink);background:rgba(5,7,10,.55);border:1px solid var(--line);border-radius:3px;padding:6px 5px;cursor:pointer;max-width:100%}
+#add{width:100%;margin-top:10px}
+#bar{left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;justify-content:center;gap:8px 18px;padding:26px max(16px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));
+  background:linear-gradient(0deg,rgba(5,7,10,.92) calc(100% - 26px),rgba(5,7,10,0))}
+.grp{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px}
+button{font:500 10px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-dim);background:rgba(5,7,10,.55);border:1px solid var(--line);border-radius:3px;padding:8px 9px;cursor:pointer}
+button:hover:not(:disabled,[aria-pressed="true"]){color:var(--ink);border-color:rgba(200,220,255,.5)}
+button:disabled{opacity:.4;cursor:default}
+button[aria-pressed="true"]{color:var(--void);background:var(--ink);border-color:var(--ink)}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:88px;height:20px;margin:0;background:transparent;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:2px;border-radius:1px;background:rgba(125,148,175,.4)}
+input[type=range]::-moz-range-track{height:2px;border-radius:1px;background:rgba(125,148,175,.4)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:12px;height:12px;margin-top:-5px;border-radius:50%;background:var(--ink)}
+input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radius:50%;background:var(--ink)}
+/* music, bottom left */
+#mus{left:max(5px,env(safe-area-inset-left,0px));bottom:calc(58px + env(safe-area-inset-bottom,0px));width:340px;box-sizing:border-box;padding:9px 11px 10px;border-radius:5px;background:rgba(5,7,10,.86);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+#mus:not([open]){width:auto}
+#mus-name{color:var(--ink);letter-spacing:.02em;text-transform:none;font-weight:500;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mus .lab{width:52px}
+#mus input:disabled{opacity:.35;cursor:default}
+.mus-bars{display:grid;grid-template-columns:52px 1fr;align-items:center;gap:3px 7px;margin-top:10px;font-size:10px;line-height:14px}
+.mus-bars i{height:4px;border-radius:2px;background:rgba(125,148,175,.2);overflow:hidden}
+.mus-bars b{display:block;height:100%;background:var(--change);transform:scaleX(0);transform-origin:left}
+#mus-beat{width:7px;height:7px;border-radius:50%;background:var(--alive);opacity:.15}
+#mus-say{margin-top:6px;font-size:10px;color:var(--ink)}
+#mus-say:empty{display:none}
+.playing #cens{display:none}
+.rest{cursor:none}
+.playing #hint{display:none}
+.rest .hud,.rest #hint{opacity:0;pointer-events:none}
+.rest #c{cursor:none}
+#hint{position:fixed;left:50%;bottom:calc(86px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);text-align:center;
+  font:300 11px/1.7 var(--mono);letter-spacing:.04em;color:var(--ink-dim);pointer-events:none;transition:opacity 1.2s;padding:6px 10px;border-radius:5px;background:rgba(5,7,10,.88)}
+#hint b{color:var(--ink);font-weight:500}
+#fail{position:fixed;inset:0;display:grid;place-items:center;padding-inline:16px;font:300 12px/1.7 var(--mono);color:var(--ink);text-align:center;background:var(--void)}
+@media (max-width:640px){
+  #tl{width:auto}
+  #tr{top:calc(78px + env(safe-area-inset-top,0px));max-width:calc(100vw - 10px)}
+  #cens{display:none}
+  #mus{bottom:calc(112px + env(safe-area-inset-bottom,0px));max-width:calc(100vw - 10px)}
+  input[type=range]{width:64px}
+  #bar{gap:6px 10px}
+  button{padding:8px 7px}
+  #hint{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
+}
+@media (prefers-reduced-motion:reduce){#hint,#ev{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="Larger than Life cellular automaton with heritable rules on a wrapping grid"></canvas>
+<div id="tl" class="hud">
+  <div class="name">Evo</div>
+  <div class="phase"><span class="dot" id="dot"></span><span id="ph">soup</span></div>
+  <div id="cnt">&nbsp;</div>
+  <div id="cens"><div class="cs" title="alive, mean of the last two generations"><span>alive</span><canvas id="cs-alive" width="140" height="24"></canvas><b id="cv-alive"></b></div><div class="cs" title="cells that flipped, not counting blink"><span>change</span><canvas id="cs-change" width="140" height="24"></canvas><b id="cv-change"></b></div><div class="cs" title="cells that flipped on both of the last two steps (period 2)"><span>blink</span><canvas id="cs-blink" width="140" height="24"></canvas><b id="cv-blink"></b></div><div class="cs" title="deflate size of the alive bitmap over a random one at the same density; 1 is noise"><span>struct</span><canvas id="cs-struct" width="140" height="24"></canvas><b id="cv-struct"></b></div><div class="cs" title="effective number of genomes, exp(entropy)"><span>genomes</span><canvas id="cs-genomes" width="140" height="24"></canvas><b id="cv-genomes"></b></div><div class="cs" title="effective number of kinds (genomes linked within kin notches)"><span>kinds</span><canvas id="cs-kinds" width="140" height="24"></canvas><b id="cv-kinds"></b></div><div class="cs" title="genomes first seen in the last 5 000 generations holding 1% or more"><span>new</span><canvas id="cs-new" width="140" height="24"></canvas><b id="cv-new"></b></div><div class="cs" title="connected groups of live cells"><span>bodies</span><canvas id="cs-bodies" width="140" height="24"></canvas><b id="cv-bodies"></b></div></div>
+  <div id="ev">&nbsp;</div>
+</div>
+<details id="tr" class="hud">
+  <summary><span>world</span><span id="wname">&nbsp;</span></summary>
+  <div class="scroll">
+  <div class="row" data-help="How far a cell looks around itself, in cells. Each kind has a reach of its own and can change it within these limits. A wider reach makes wider stripes."><label class="lab" for="rlo">reach</label><input id="rlo" type="number" min="1" max="10" step="1"><span>to</span><input id="rhi" type="number" min="1" max="10" step="1" aria-label="reach up to"></div>
+  <div class="row" data-help="How often a newborn differs from its parent. At 1 in 15 000, one birth in 15 000 changes one number of its rule a little. More mutation gives more kinds side by side."><label class="lab" for="mu">mutation</label><input id="mu" type="range" min="0" max="25" step="1" value="0"><span id="muv">none</span></div>
+  <details id="adv" class="fold">
+  <summary>advanced</summary>
+  <h3>neighbours</h3>
+  <div class="row" data-help="The shape of the area a cell looks at. A square favours stripes along rows and columns."><label class="lab" for="shape">area</label><select id="shape"><option value="0">square</option><option value="1">disc</option></select></div>
+  <div class="row" data-help="How much a neighbour counts by its distance. Far ones counting more gives crisp stripes, near ones a fine grain."><label class="lab" for="prof">distance</label><select id="prof"><option value="0">all count alike</option><option value="1">near counts more</option><option value="2">far counts more</option></select></div>
+  <div class="row" data-help="A neighbour of the same family counts 1, any other this much. Below 0 strangers lower the count, which keeps a border between kinds. Each kind has a value of its own within these limits."><label class="lab" for="wlo">strangers count</label><input id="wlo" type="number" min="-1" max="1" step="0.5"><span>to</span><input id="whi" type="number" min="-1" max="1" step="0.5" aria-label="strangers count up to"></div>
+  <div class="row" data-help="How many mutation steps apart two cells can be and still count as family."><label class="lab" for="kin">family</label><input id="kin" type="number" min="0" max="15" step="1"><span>steps</span></div>
+  <h3>life and death</h3>
+  <div class="row" data-help="A cell dies when it reaches this age. 0: no limit; many worlds then freeze."><label class="lab" for="L">longest life</label><input id="L" type="number" min="0" max="255" step="1"><span>generations</span></div>
+  <div class="row" data-help="A cell dies unless there is an empty one within this many cells along its row or column. 0: off."><label class="lab" for="D">breathing room</label><input id="D" type="number" min="0" max="20" step="1"><span>cells</span></div>
+  <div class="row" data-help="The chance that a cell acts in a generation; otherwise it stays as it is. Below 100% the grid does not blink in step."><label class="lab" for="P">update chance</label><input id="P" type="number" min="1" max="100" step="any"><span>%</span></div>
+  <div class="row" data-help="The chance in each generation that a living cell is challenged by another family nearby. If a cell of that family could be born there, it takes the place. With much of it one kind soon has the whole grid. 0: off."><label class="lab" for="K">takeover</label><input id="K" type="number" min="0" max="100" step="any"><span>%</span></div>
+  <h3>evolution</h3>
+  <div class="row" data-help="Birth needs a number of neighbours between a lowest and a highest. This fixes the distance between the two, as a share of all neighbours; mutation then only moves them together. 0: the distance evolves too."><label class="lab" for="bw">birth range</label><input id="bw" type="number" min="0" max="100" step="any"><span>%</span></div>
+  <div class="row" data-help="The same for staying alive."><label class="lab" for="sw">survival range</label><input id="sw" type="number" min="0" max="100" step="any"><span>%</span></div>
+  <h3>start</h3>
+  <div class="row" data-help="Patches: each kind starts in areas of its own. Mixed: all kinds everywhere. The number is the share of cells alive at the start."><label class="lab" for="lay">layout</label><select id="lay"><option value="patches">patches</option><option value="mixed">mixed</option></select><input id="dens" type="number" min="0" max="100" step="5" aria-label="share of living cells at the start"><span>%</span></div>
+  <div class="row" data-help="The number all chance comes from. The same seed and settings always give the same world."><label class="lab" for="seed">seed</label><input id="seed" class="wide" type="number" min="0" step="1"></div>
+  <details class="fold"><summary>starting kinds</summary>
+  <p>A cell is <b>born</b> or <b>stays</b> alive when its count of neighbours lies between the two numbers.</p>
+  <div id="sp"></div>
+  <select id="add" aria-label="Add a kind"></select>
+  </details>
+  <details class="fold"><summary>how it works</summary>
+  <p>Every living cell carries a rule. In each generation it counts the living cells within its reach and stays alive if the count fits its rule. An empty cell takes a random living cell that reaches it as its parent; if the count fits the parent's rule, a cell is born there and inherits the rule. The address of this page holds the whole world, so a copied link shows the same one.</p>
+  </details>
+  </details>
+  </div>
+</details>
+<details id="mus" class="hud">
+  <summary><span>music</span><span id="mus-name">off</span></summary>
+  <input id="mus-pick" type="file" accept=".json" hidden>
+  <div class="row" data-help="A beat makes a new kind bloom in one place. This sets how many and how large; at the left there are none."><label class="lab" for="mus-bloom">bloom</label><input id="mus-bloom" type="range" min="0" max="100" step="1" value="50" list="mus-mid"><datalist id="mus-mid"><option value="50"></option></datalist></div>
+  <div class="row"><span id="mus-beat" title="beat"></span><span id="mus-now"></span></div>
+  <div id="mus-say" role="status"></div>
+  <div class="row"><button id="mus-full" type="button" title="Full screen (F)">full screen</button></div>
+  <details class="fold"><summary>advanced</summary>
+  <div class="row" data-help="What a beat does. Following the tone, dark sound gives stripes and bright sound a fine grain. In every case loud music runs the world faster than quiet music."><label class="lab" for="mus-moves">a beat</label><select id="mus-moves"></select></div>
+  <div class="mus-bars"><span>loud</span><i><b id="mus-loud"></b></i><span>bass</span><i><b id="mus-bass"></b></i><span>mid</span><i><b id="mus-mid"></b></i><span>treble</span><i><b id="mus-treble"></b></i></div>
+  <div class="row" data-help="Save keeps everything since the world's start, so that load can play it again without the sound. A saved file can also be dropped on the page."><button id="mus-save" type="button" disabled>save</button><button id="mus-load" type="button">load</button></div>
+  </details>
+</details>
+<div id="bar" class="hud">
+  <div class="grp"><label for="spd">speed</label><input id="spd" type="range" min="0" max="9" step="1" value="6" title="Generations a second. With music on, the music moves the speed around this"><button id="pause" type="button" aria-pressed="false" title="Space">pause</button><button id="one" type="button" title="One generation (.)">step</button></div>
+  <div class="grp">
+    <button id="restart" type="button" title="The same world from its start (B)">restart</button>
+    <button id="reseed" type="button" title="The same settings, another start (N)">new world</button>
+    <button id="mus-on" type="button" aria-pressed="false" title="Follow the sound this computer plays (M)">music</button>
+  </div>
+</div>
+<div id="hint"><b>wheel</b> or <b>pinch</b> to zoom · <b>drag</b> to move · the world is top right</div>
+<div id="fail" hidden>This needs WebGL 2, and it could not start in this browser.</div>
+<script>setTimeout(()=>{if(!window.__evo)document.getElementById('fail').hidden=false},6000);</script>
+<script>window.EVO_START = {"n":256,"address":"#sp=R5,B25..42,S24..46,W-1;R3,B8..14,S6..14,W-1&mu32=279429&r=1..6&w=-1..-1&kin=3&L=160&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=2&start=patches,0.5&seed=2304955781"};</script>
+<script type="module">
+// Evo, phase 2: Larger than Life where every live cell carries its own rule (its genome), inherited at birth and mutated now and then.
+// The update rule is written out exactly in PLAN.md, section "Phase 2 rule, exact"; this file follows that text, and so does the CPU
+// reference in tools/evo-ref.mjs, so the two can be compared cell for cell. In short:
+//   a genome is (r, b0, b1, s0, s1, w). A cell counts the live cells within radius r around it (a square or a disc), without itself; a neighbour with
+//   another genome counts w/2 instead of 1 (all counts are kept doubled, so they stay integers).
+//   A live cell stays by its own genome when the count is in [s0, s1]. An empty cell picks one of the live cells whose neighbourhood reaches it,
+//   at random, and is born by that cell's genome when the count is in [b0, b1]; it inherits the genome, which mutates with chance μ.
+// With one genome and μ = 0 this is the phase 1 rule. State: an RG8 texture (alive, age) and an RGBA16UI texture (the genome, zero when dead),
+// stepped together in one fragment shader with two outputs. Age feeds the display and the census, and (phase 2c) the lifespan L: with L > 0
+// a live cell of age a survives only if also a + 1 < L. Phase 2d: with air D > 0 it also needs a dead cell within D along its row or
+// column. Phase 2e: with P < 256 a cell updates with chance P/256 and otherwise keeps its state. Phase 2f: meta-rules bw, sw can fix
+// the birth and survival window widths; mutation then moves a window as a whole. Phase 2g: with K > 0 a surviving cell can be taken over
+// by a cell of another kind whose birth test holds there. Phase 2h: the meta-rule shape makes every neighbourhood a square (0) or a disc
+// (1: i² + j² <= r² + r). Phase 2i: the meta-rule prof weights a neighbour by its distance (flat, near, ring), the limits being shares of the
+// total weight. Phase 2m: the meta-rule fair (three switches: a radius mutation keeps the limits' shares, a cell's weight as a parent does not
+// grow with its radius, one mutation is one step of kin). The shaders are compiled once per shape, prof and fair. No libraries.
+
+const $ = id => document.getElementById(id);
+const canvas = $('c');
+// a published page carries its first world in START, {n, address}, because its own address cannot (scripts/build.mjs)
+const START = window.EVO_START || {};
+const N = Math.max(64, Math.min(2048, +(new URLSearchParams(location.search).get('n') || START.n || 512) | 0));
+const DROPS = 8;                                  // most drops at a time in the local pass (see play())
+const RMAX = 10, KMAX = (2 * RMAX + 1) ** 2 - 1;    // most candidates an empty cell can have
+const gl = canvas.getContext('webgl2', {antialias: false, alpha: false, powerPreference: 'high-performance'});
+if (!gl) {$('fail').hidden = false;throw new Error('WebGL 2 unavailable')}
+
+const VS = `#version 300 es
+void main(){gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1)*4. - 1., 0., 1.);}`;
+
+// Phase 2h: M(r), the cells inside radius r, is (2r+1)² - 1 for the square; for the disc it is counted here.
+const DISC = Array.from({length: RMAX + 1}, (_, r) => {let c = -1;for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) c += i * i + j * j <= r * r + r;return c});
+
+// Genome texel: X = b0 + 512·r, Y = b1 + 512·(w + 2), Z = s0, W = s1; (0, 0, 0, 0) is a dead cell, so X != 0 means alive.
+// SHAPE is defined by prog(): 0 square, 1 disc. inside(i, row(j), r): whether offset (i, j) is inside radius r (the centre included);
+// row(j) is taken out so that a scan works it out once per row.
+// PROF (phase 2i): 0 flat, 1 near, 2 ring. wt(e, r): weight of a cell at squared distance e; SW: the total weight S(r); CW: what wt gives the
+// centre, for callers that take it out; holds(c, lo, hi, r): whether the count c, twice the weighted sum, lies in lo..hi as a share.
+const GLSL_COMMON = `
+uint pcg(uint v){uint s = v*747796405u + 2891336453u, t = ((s >> ((s >> 28u) + 4u)) ^ s)*277803737u; return (t >> 22u) ^ t;}
+int wx(int x){return x < 0 ? x + N : x >= N ? x - N : x;}   // offsets are at most 20 < N, so one fold wraps the torus (cheaper than %)
+#if SHAPE == 1
+const int DISC[${RMAX + 1}] = int[](${DISC.join(', ')});
+int M(int r){return DISC[r];}
+int row(int j){return j*j;}
+bool inside(int i, int a, int r){return i*i + a <= r*r + r;}
+// the largest |i| inside radius r on row j; r² + r - j² <= 110, where a root below a whole number is at least 0.05 below it
+int reach(int r, int j){return int(sqrt(float(r*r + r - j*j)) + 1e-2);}
+#else
+int M(int r){return (2*r + 1)*(2*r + 1) - 1;}
+int row(int j){return abs(j);}
+bool inside(int i, int a, int r){return max(abs(i), a) <= r;}
+int reach(int r, int j){return r;}
+#endif
+#if PROF == 0
+const int CW = 1;
+int wt(int e, int r){return 1;}
+bool holds(int c, uint lo, uint hi, int r){return c >= 2*int(lo) && c <= 2*int(hi);}
+#else
+const int SW[${RMAX + 1}] = int[](TOTALS);
+const ivec3 Z = PROF == 1 ? ivec3(4, 2, 1) : ivec3(0, 1, 3);
+const int CW = Z.x;
+int wt(int e, int r){int q = r*r + r; return 9*e < q ? Z.x : 9*e < 4*q ? Z.y : Z.z;}
+bool holds(int c, uint lo, uint hi, int r){int s = SW[r], v = 2*c*M(r); return v >= (4*int(lo) - 1)*s && v <= (4*int(hi) + 1)*s;}
+#endif`;
+// the weights again, for the totals (phase 2i)
+const ZONES = [[1, 1, 1], [4, 2, 1], [0, 1, 3]];
+function totals(shape, prof) {
+  return Array.from({length: RMAX + 1}, (_, r) => {
+    const q = r * r + r;let s = 0;
+    for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {const e = i * i + j * j;if (e && (!shape || e <= q)) s += ZONES[prof][9 * e < q ? 0 : 9 * e < 4 * q ? 1 : 2]}
+    return s;
+  });
+}
+
+// The field of the local passes (PLAN.md, "Local settings, exact"), in whole numbers, so that every graphics card picks the same cells.
+// part(p, i): the chance, of 32768, that drop i picks cell p
+const FIELD = `
+uniform int DN;
+uniform ivec4 DR[${DROPS}];     // a drop: x, y in cells; the front's distance and half its width in sixteenths of a cell
+uniform ivec2 DP[${DROPS}];     // its chance on the front, of 32768, and over how many sixteenths of a cell that falls off at the front's sides
+// <chance>
+int part(ivec2 p, int i){
+  int dx = abs(p.x - DR[i].x), dy = abs(p.y - DR[i].y);
+  dx = min(dx, N - dx); dy = min(dy, N - dy);
+  int e = 256*(dx*dx + dy*dy), d = int(sqrt(float(e)));
+  if(d*d > e) d--;                                         // the root may round to either side of a whole number
+  if((d + 1)*(d + 1) <= e) d++;
+  int t = min(DR[i].w - abs(d - DR[i].z), DP[i].y);
+  if(t <= 0) return 0;
+  int v = 256*t/DP[i].y;
+  v = v*(512 - v) >> 8;                                    // 0 at the side of the front, 256 where the fall ends, level there
+  return DP[i].x*v >> 8;
+}
+// </chance>`;
+
+const SIM = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+precision highp usampler2D;
+uniform sampler2D A;      // r alive, g generations in the current state /255
+uniform usampler2D G;     // genome
+uniform int N;
+uniform int RS;           // scan radius for parents: rhi, or less when no genome on the grid reaches that far (same result)
+uniform ivec4 rng;        // rlo, rhi, wlo, whi
+uniform uint mu32;
+uniform int kin;          // phase 2b: neighbours within kin mutation notches count as the counting genome's own kind
+uniform int L;            // phase 2c: lifespan; 0 is none
+uniform int D;            // phase 2d: air; 0 is off
+uniform int P;            // phase 2e: a cell updates with chance P/256 (256: always)
+uniform int K;            // phase 2g: a surviving cell is challenged with chance K/256; 0 is off
+uniform ivec2 wid;        // phase 2f: bw, sw; > 0 fixes the birth / survival window width at floor(bw·M(r)/256)
+// T[k] = pcg(gen ^ pcg(seed ^ pcg(8k))) for k = 0..440, T[441] and T[442] the same with k = 0 and salts 1 and 2, T[443] with k = 1
+// and salt 3 (the update draw), T[444] with k = 2 and salt 3 (the challenge draw),
+// so that rnd(x, y, gen, k, salt) = pcg(x ^ pcg(y ^ T[...])). Filled on the CPU every generation.
+uniform uvec4 T[112];
+layout(location = 0) out vec4 o;
+layout(location = 1) out uvec4 og;
+${GLSL_COMMON}
+uint tab(uint k){return T[int(k >> 2u)][int(k & 3u)];}
+// air (phase 2d): a dead cell within D steps along the row or column of p
+bool air(ivec2 p){
+  if(D == 0) return true;
+  for(int t = 1; t <= D; t++)
+    if(texelFetch(G, ivec2(wx(p.x + t), p.y), 0).x == 0u || texelFetch(G, ivec2(wx(p.x - t), p.y), 0).x == 0u ||
+       texelFetch(G, ivec2(p.x, wx(p.y + t)), 0).x == 0u || texelFetch(G, ivec2(p.x, wx(p.y - t)), 0).x == 0u) return true;
+  return false;
+}
+#if (FAIR & 4) != 0
+// d(g, q) of phase 2m: q's limits read in g's size, less what rounding can add; a limit that a fixed width sets does not count
+int steps(uvec4 g, uvec4 q){
+  int r = int(g.x >> 9u), h = int(q.x >> 9u), m = M(r), st = max(1, m/32), e = 0;
+  ivec4 a = ivec4(g.x & 511u, g.y & 511u, g.z, g.w), b = ivec4(q.x & 511u, q.y & 511u, q.z, q.w);
+  if(h != r){int n = M(h); b = (2*b*m + n)/(2*n); e = (m + n)/(2*n);}
+  ivec4 n = (max(abs(b - a) - e, 0) + (st - 1))/st;
+  return abs(h - r) + abs(int(q.y >> 9u) - int(g.y >> 9u)) + n.x + (wid.x > 0 ? 0 : n.y) + n.z + (wid.y > 0 ? 0 : n.w);
+}
+#endif
+// Twice the weighted count over the cells inside radius g.r around p, the centre included (the caller takes it out):
+// 2 for a live cell of g's kin, w for any other live cell. Kin (phase 2b): d(g, q) <= kin, where d counts mutation notches
+// as g sees them; kin = 0 is the same genome, the phase 2 rule, and keeps its own cheaper loop.
+int count2(ivec2 p, uvec4 g){
+  int r = int(g.x >> 9u), w = int(g.y >> 9u) - 2, c = 0;
+  if(kin == 0){
+    for(int j = -r; j <= r; j++){
+      int y = p.y + j, e = reach(r, j); y += y < 0 ? N : y >= N ? -N : 0;
+      for(int i = -e; i <= e; i++){
+        uvec4 q = texelFetch(G, ivec2(wx(p.x + i), y), 0);
+        if(q.x != 0u) c += wt(i*i + j*j, r)*(q == g ? 2 : w);
+      }
+    }
+    return c;
+  }
+  // ceil(a/st) = floor((a + st - 1)/st), here with a float reciprocal: a + st - 1 <= 452 and st <= 13, so the true quotient's
+  // fraction is a multiple of 1/st, at most 12/13, and 1e-3 covers the rounding without reaching the next integer.
+  int st = max(1, M(r)/32);
+  float ist = 1./float(st);
+  ivec4 lim = ivec4(uvec4(g.x & 511u, g.y & 511u, g.z, g.w));
+  for(int j = -r; j <= r; j++){
+    int y = p.y + j, e = reach(r, j); y += y < 0 ? N : y >= N ? -N : 0;
+    for(int i = -e; i <= e; i++){
+      uvec4 q = texelFetch(G, ivec2(wx(p.x + i), y), 0);
+      if(q.x == 0u) continue;
+      int d = 0;
+      if(q != g){
+#if (FAIR & 4) != 0
+        d = steps(g, q);
+#else
+        vec4 n = floor(vec4(abs(ivec4(uvec4(q.x & 511u, q.y & 511u, q.z, q.w)) - lim) + (st - 1))*ist + 1e-3);
+        d = abs(int(q.x >> 9u) - r) + abs(int(q.y >> 9u) - 2 - w) + int(n.x + n.y + n.z + n.w);
+#endif
+      }
+      c += wt(i*i + j*j, r)*(d <= kin ? 2 : w);
+    }
+  }
+  return c;
+}
+#if (FAIR & 5) != 0
+ivec4 resize(ivec4 x, int a, int b){return (2*x*b + a)/(2*a);}      // phase 2m: limits out of a cells as the same shares of b
+#endif
+uvec4 mutate(uvec4 g, uint h){
+  int r = int(g.x >> 9u), b0 = int(g.x & 511u), b1 = int(g.y & 511u), w = int(g.y >> 9u) - 2, s0 = int(g.z), s1 = int(g.w);
+  int gene = int(h % 6u), d = ((h >> 8u) & 1u) == 1u ? 1 : -1, st = max(1, M(r)/32);
+  if(wid.x > 0 && gene == 2) gene = 1;               // a fixed-width window moves as a whole: b1 acts on b0, s1 on s0
+  if(wid.y > 0 && gene == 4) gene = 3;
+  if(gene == 0) r += d; else if(gene == 1) b0 += d*st; else if(gene == 2) b1 += d*st;
+  else if(gene == 3) s0 += d*st; else if(gene == 4) s1 += d*st; else w += d;
+  r = clamp(r, rng.x, rng.y);
+#if (FAIR & 1) != 0
+  int was = int(g.x >> 9u);
+  if(r != was){ivec4 n = resize(ivec4(b0, b1, s0, s1), M(was), M(r)); b0 = n.x; b1 = n.y; s0 = n.z; s1 = n.w;}
+#endif
+  int m = M(r);
+  b0 = max(clamp(b0, 0, m), 1); b1 = clamp(b1, 0, m); s0 = clamp(s0, 0, m); s1 = clamp(s1, 0, m);
+  w = clamp(w, rng.z, rng.w);
+  if(wid.x > 0){int wb = wid.x*m/256; b0 = min(b0, m - wb); b1 = b0 + wb;}
+  if(wid.y > 0){int ws = wid.y*m/256; s0 = min(s0, m - ws); s1 = s0 + ws;}
+  return uvec4(uint(b0 + 512*r), uint(b1 + 512*(w + 2)), uint(s0), uint(s1));
+}
+// d(g, q) <= kin: whether q is g's own kind, as g sees it (phase 2b)
+bool own(uvec4 g, uvec4 q){
+  if(g == q) return true;
+  if(kin == 0) return false;
+#if (FAIR & 4) != 0
+  return steps(g, q) <= kin;
+#endif
+  int r = int(g.x >> 9u), st = max(1, M(r)/32);
+  ivec4 n = (abs(ivec4(q.x & 511u, q.y & 511u, q.z, q.w) - ivec4(g.x & 511u, g.y & 511u, g.z, g.w)) + (st - 1))/st;
+  return abs(int(q.x >> 9u) - r) + abs(int(q.y >> 9u) - int(g.y >> 9u)) + n.x + n.y + n.z + n.w <= kin;
+}
+// Reservoir pick over the live cells whose own neighbourhood holds p (p itself left out), rows from the bottom, cells left to right.
+// k is the number of candidates (0: none, par stays zero).
+// While every candidate so far has the same genome, which of them holds the pick does not matter, so the draws start
+// at the first candidate that differs; from there on every candidate draws, exactly as the rule says.
+// And while every live cell in the scanned square has one genome (uni), the candidates are exactly the live cells in that
+// genome's own neighbourhood (if its radius is within the scan), so its weighted count is 2k and needs no second pass
+// (with any kin, since a genome is at distance 0 from itself).
+void pick(ivec2 p, uvec2 u, out uvec4 par, out uint k, out bool uni){
+  uvec4 first = uvec4(0u), seen = uvec4(0u);
+  bool mixed = false;
+  par = uvec4(0u); k = 0u; uni = true;
+#if (FAIR & 2) != 0
+  uint t = 0u;            // phase 2m: the candidates' weights so far, 65536/M(r) each
+#endif
+  for(int j = -RS; j <= RS; j++){
+    int y = p.y + j, a = row(j); y += y < 0 ? N : y >= N ? -N : 0;
+    for(int i = -RS; i <= RS; i++){
+      uvec4 q = texelFetch(G, ivec2(wx(p.x + i), y), 0);
+      if(q.x == 0u || (i == 0 && j == 0)) continue;
+      if(seen.x == 0u) seen = q; else if(q != seen) uni = false;
+      if(inside(i, a, int(q.x >> 9u))){
+        k++;
+#if (FAIR & 2) != 0
+        uint v = uint(65536/M(int(q.x >> 9u))); t += v;
+#endif
+        if(k == 1u) par = first = q;
+        else if(mixed || q != first){
+          mixed = true;
+#if (FAIR & 2) != 0
+          if(pcg(u.x ^ pcg(u.y ^ tab(k))) % t < v) par = q;
+#else
+          if(pcg(u.x ^ pcg(u.y ^ tab(k))) % k == 0u) par = q;
+#endif
+        }
+      }
+    }
+  }
+}
+#ifdef TOUCH
+// The local pass (PLAN.md, "Local settings, exact"): this program runs after the plain step, over the same source into the same target, with
+// other settings, and leaves out every cell its field does not pick. All in whole numbers, so that every graphics card picks the same cells.
+uniform int DA;                 // the chance everywhere, of 32768
+uniform uint TF;                // rnd(x, y, gen, 512, 3) = pcg(x ^ pcg(y ^ TF))
+${FIELD}
+int chance(ivec2 p){
+  int keep = 32768 - DA;
+  for(int i = 0; i < DN; i++) keep = keep*(32768 - part(p, i)) >> 15;
+  return 32768 - keep;
+}
+#endif
+uvec4 child(uvec2 u, uvec4 par){                       // a newborn's genome
+  return mu32 != 0u && pcg(u.x ^ pcg(u.y ^ tab(441u))) < mu32 ? mutate(par, pcg(u.x ^ pcg(u.y ^ tab(442u)))) : par;
+}
+void main(){
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  uvec2 u = uvec2(p);
+#ifdef TOUCH
+  if(int(pcg(u.x ^ pcg(u.y ^ TF)) >> 17u) >= chance(p)) discard;
+#endif
+  uvec4 g = texelFetch(G, p, 0), ng = uvec4(0u);
+  int age = int(texelFetch(A, p, 0).g*255. + .5);
+  bool live = g.x != 0u, next = false;
+  if(P < 256 && (pcg(u.x ^ pcg(u.y ^ tab(443u))) & 255u) >= uint(P)){   // skips this generation: keeps its state, ages
+    o = vec4(live ? 1. : 0., float(min(age + 1, 255))/255., 0., 1.);
+    og = g;
+    return;
+  }
+  if(live){
+    if((L == 0 || age + 1 < L) && air(p)){             // a cell at the end of its lifespan or without air dies whatever its count
+      int c = count2(p, g) - 2*CW;                     // without itself
+      next = holds(c, g.z, g.w, int(g.x >> 9u));
+    }
+    if(next){
+      ng = g;
+      if(K > 0 && int(pcg(u.x ^ pcg(u.y ^ tab(444u))) & 255u) < K){      // challenged (phase 2g)
+        uvec4 par; uint k; bool uni;
+        pick(p, u, par, k, uni);
+        if(k > 0u && !own(par, g)){
+          int c = count2(p, par) - CW*(int(par.y >> 9u) - 2);               // without p, which counts w here
+          if(holds(c, par.x & 511u, par.y & 511u, int(par.x >> 9u))){ng = child(u, par); age = 0;}   // taken: its age becomes 1
+        }
+      }
+    }
+  } else {
+    uvec4 par; uint k; bool uni;
+    pick(p, u, par, k, uni);
+    if(k > 0u){
+      int c = PROF == 0 && uni && int(par.x >> 9u) <= RS ? 2*int(k) : count2(p, par);   // the centre is dead and adds nothing
+      next = holds(c, par.x & 511u, par.y & 511u, int(par.x >> 9u));
+      if(next) ng = child(u, par);
+    }
+  }
+  o = vec4(next ? 1. : 0., next == live ? float(min(age + 1, 255))/255. : 0., 0., 1.);
+  og = ng;
+}`;
+
+// Sowing (PLAN.md, "Sowing, exact"): after the step, a cell that a drop picks becomes a newborn cell of the drop's genome, alive with the drop's
+// chance, or dead. It reads no neighbours. Where several drops pick a cell, the last one has it.
+const SOW = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+precision highp usampler2D;
+uniform sampler2D A;
+uniform usampler2D G;
+uniform int N;
+uniform uint SF[${DROPS}];      // rnd(x, y, gen, 513 + i, 3) = pcg(x ^ pcg(y ^ SF[i])): whether drop i picks the cell
+uniform uint FF;                // rnd(x, y, gen, 513, 4), the same way: whether a picked cell is alive
+uniform uvec4 SG[${DROPS}];     // genomes
+uniform int SA[${DROPS}];       // chance of being alive, of 32768; below 0: alive where a cell lived before the step
+layout(location = 0) out vec4 o;
+layout(location = 1) out uvec4 og;
+${GLSL_COMMON}
+${FIELD}
+void main(){
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  uvec2 u = uvec2(p);
+  int k = -1;
+  for(int i = 0; i < DN; i++) if(int(pcg(u.x ^ pcg(u.y ^ SF[i])) >> 17u) < part(p, i)) k = i;
+  if(k < 0) discard;
+  bool was = texelFetch(G, p, 0).x != 0u, live = SA[k] < 0 ? was : int(pcg(u.x ^ pcg(u.y ^ FF)) >> 17u) < SA[k];
+  int age = live || was ? 0 : min(int(texelFetch(A, p, 0).g*255. + .5) + 1, 255);
+  o = vec4(live ? 1. : 0., float(age)/255., 0., 1.);
+  og = live ? SG[k] : uvec4(0u);
+}`;
+
+const TILES = 16;                // areas along each side of the grid whose light is kept calm
+const CELL = `
+// Colour of a genome, a fixed smooth function of it, so related genomes look alike (kept in step with gcol() in the script):
+// hue from the centre of the birth range, then the survival range, radius and w; survival width sets saturation, survival centre lightness.
+vec3 gcol(uvec4 g){
+  float r = float(g.x >> 9u), m = float(M(int(r))), w = float(int(g.y >> 9u) - 2);
+  float bc = .5*(float(g.x & 511u) + float(g.y & 511u))/m, sc = .5*(float(g.z) + float(g.w))/m, sw = (float(g.w) - float(g.z))/m;
+  vec3 c = .5 + .5*cos(6.2832*(4.*bc + 2.*sc + .06*r + .16*w + vec3(0., -.3333, .3333)));
+  c = mix(vec3(dot(c, vec3(.3, .55, .15))), c, .55 + .45*smoothstep(.04, .3, sw));
+  return c*(.7 + .4*smoothstep(.1, .7, sc));
+}
+// A newborn flashes toward white for a few generations; a cell darkens as it ages; a dead cell leaves a short grey trail.
+vec3 cell(ivec2 p){
+  p = (p % N + N) % N;
+  vec2 c = texelFetch(A, p, 0).rg;
+  float age = c.g*255.;
+  if(two) return c.r < .5 ? vec3(0.) : gcol(texelFetch(G, p, 0));
+  if(c.r < .5) return vec3(.15, .16, .18)*exp(-age/9.);
+  return mix(gcol(texelFetch(G, p, 0))*mix(1., .55, smoothstep(10., 160., age)), vec3(1.), .4*(1. - smoothstep(0., 3., age)));
+}
+`;
+// Large flashes are kept away from the eye: colours and pattern are drawn as they are, but the light of an area changes only over some
+// tenths of a second. E holds, for each of TILES x TILES areas, the light it is drawn with (r) and the light its cells have now (g), of 65535.
+// The first follows the second; a cell is drawn with the ratio of the two, blended between the areas around it.
+const LIGHT = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+precision highp usampler2D;
+uniform sampler2D A;
+uniform usampler2D G, E;
+uniform int N;
+uniform bool two;
+uniform float follow;    // how far r goes toward g in this frame; 1: all the way
+out uvec4 o;
+${GLSL_COMMON}
+${CELL}
+void main(){
+  ivec2 t = ivec2(gl_FragCoord.xy), a = t*N/${TILES}, b = (t + 1)*N/${TILES};
+  int st = max(1, N/256);
+  float l = 0., n = 0.;
+  for(int y = a.y; y < b.y; y += st) for(int x = a.x; x < b.x; x += st){l += dot(pow(cell(ivec2(x, y)), vec3(2.2)), vec3(.2126, .7152, .0722));n += 1.;}
+  l = l/max(n, 1.)*65535.;
+  float was = float(texelFetch(E, t, 0).r);
+  o = uvec4(uint(mix(was, l, follow) + .5), uint(l + .5), 0u, 0u);
+}`;
+
+const SHOW = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+precision highp usampler2D;
+uniform sampler2D A;
+uniform usampler2D G;
+uniform int N;
+uniform vec2 res, ctr;
+uniform float zoom;      // device pixels per cell
+uniform bool two;        // flat colours: no birth flash, darkening or trails
+uniform usampler2D E;
+const int TILES = ${TILES};
+out vec4 o;
+${GLSL_COMMON}
+${CELL}
+// how much brighter or darker the area around x (in cells) is drawn than its cells are, see LIGHT
+float gain(vec2 x){
+  vec2 q = x*float(TILES)/float(N) - .5, f = fract(q);
+  ivec2 a = ivec2(floor(q));
+  float g[4];
+  for(int i = 0; i < 4; i++){
+    uvec2 l = texelFetch(E, (a + ivec2(i & 1, i >> 1) + TILES) % TILES, 0).rg;
+    g[i] = clamp(float(l.x)/max(float(l.y), 1.), .3, 2.);
+  }
+  return pow(mix(mix(g[0], g[1], f.x), mix(g[2], g[3], f.x), f.y), 1./2.2);
+}
+void main(){
+  vec2 x = ctr + (gl_FragCoord.xy - .5*res)/zoom;
+  vec3 col;
+  if(x.x < 0. || x.y < 0. || x.x >= float(N) || x.y >= float(N)) col = vec3(.075, .085, .105);
+  else if(zoom < 1.){
+    // more than one cell per pixel: add up the nearest k x k so thin structures do not flicker out
+    int k = clamp(int(ceil(1./zoom)), 2, 8);
+    ivec2 s = ivec2(floor(x - .5*float(k - 1)));
+    col = vec3(0.);
+    for(int j = 0; j < k; j++) for(int i = 0; i < k; i++) col += cell(s + ivec2(i, j));
+    col = min(vec3(1.), col*2./float(k*k));
+  } else {
+    col = cell(ivec2(floor(x)));
+    vec2 f = fract(x)*zoom;
+    if(min(f.x, f.y) < 1.) col = mix(col, col*.12 + .028*smoothstep(8., 16., zoom), smoothstep(3., 7., zoom));   // a gap between cells once they are large enough
+  }
+  if(!two && x.x >= 0. && x.y >= 0. && x.x < float(N) && x.y < float(N)) col = min(vec3(1.), col*gain(x));
+  vec2 v = gl_FragCoord.xy/res - .5;
+  o = vec4(col*(1. - .45*dot(v, v)), 1.);
+}`;
+
+function prog(fs, shape, prof, fair, touch) {
+  fs = fs.replace('#version 300 es', `#version 300 es\n#define SHAPE ${shape}\n#define PROF ${prof}\n#define FAIR ${fair}${touch ? '\n#define TOUCH' : ''}`).replace('TOTALS', totals(shape, prof).join(', '));
+  const p = gl.createProgram();
+  for (const [t, s] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) {
+    const sh = gl.createShader(t);
+    gl.shaderSource(sh, s);gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+    gl.attachShader(p, sh);
+  }
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {};
+  for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) {
+    const name = gl.getActiveUniform(p, i).name;
+    u[name.replace('[0]', '')] = gl.getUniformLocation(p, name);
+  }
+  return {p, u};
+}
+let two = false;                 // flat colours, for the film tools (__evo.flat)
+gl.bindVertexArray(gl.createVertexArray());
+gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+// The step and display programs for the shape and the weights in force, compiled when first used.
+const built = [];
+function programs() {
+  const key = meta.shape + 2 * meta.prof + 6 * meta.fair;
+  if (built[key]) return built[key];
+  const b = {sim: prog(SIM, meta.shape, meta.prof, meta.fair), show: prog(SHOW, meta.shape, meta.prof, 0), light: prog(LIGHT, meta.shape, meta.prof, 0)};
+  for (const q of [b.sim, b.show, b.light]) {gl.useProgram(q.p);gl.uniform1i(q.u.N, N);gl.uniform1i(q.u.A, 0);gl.uniform1i(q.u.G, 1);if (q !== b.sim) gl.uniform1i(q.u.E, 2)}
+  return built[key] = b;
+}
+// the step again, for the cells a field picks; compiled when first used
+const builtTouch = [];
+function touchProgram() {
+  const key = meta.shape + 2 * meta.prof + 6 * meta.fair;
+  if (builtTouch[key]) return builtTouch[key];
+  const q = prog(SIM, meta.shape, meta.prof, meta.fair, true);
+  gl.useProgram(q.p);gl.uniform1i(q.u.N, N);gl.uniform1i(q.u.A, 0);gl.uniform1i(q.u.G, 1);
+  return builtTouch[key] = q;
+}
+function tex(format) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, format, N, N);
+  for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+  return t;
+}
+function target() {
+  const t = tex(gl.RG8), g = tex(gl.RGBA16UI), fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, g, 0);
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+  return {t, g, fbo};
+}
+let src = target(), dst = target();
+function bindState() {
+  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D, src.g);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D, src.t);
+}
+
+// ---- hash, as in PLAN.md: uint32 with wrap-around ----
+function pcg(v) {
+  const s = (Math.imul(v, 747796405) + 2891336453) >>> 0, t = Math.imul((s >>> ((s >>> 28) + 4)) ^ s, 277803737) >>> 0;
+  return ((t >>> 22) ^ t) >>> 0;
+}
+const rnd = (seed, x, y, gen, k, salt) => pcg(x ^ pcg(y ^ pcg(gen ^ pcg(seed ^ pcg((k * 8 + salt) >>> 0)))));
+
+// ---- genomes ----
+// A genome is {r, b0, b1, s0, s1, w}. Text form: R5,B34..45,S33..57,W-1 (outer totalistic, the centre never counts; W omitted means 2,
+// a neighbour of another genome counts in full). Named rules from Golly's Larger than Life list, converted from M1 where needed;
+// the number is the density of the starting soup.
+const PRESETS = [
+  ['Life', 'R1,B3..3,S2..3', .35], ['Bosco', 'R5,B34..45,S33..57', .5], ['Majority', 'R4,B41..80,S40..80', .5],
+  ['Majorly', 'R7,B113..225,S112..224', .5], ['Waffle', 'R7,B75..170,S99..199', .5], ['Globe', 'R8,B74..252,S163..223', .5],
+  ['Bugsmovie', 'R10,B123..170,S122..211', .5],
+];
+const size = (r, shape = meta.shape) => shape ? DISC[r] : (2 * r + 1) ** 2 - 1;       // M(r)
+const lim = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(+v) || 0));
+// a valid genome (fits the packing); with meta, also inside the meta-rules' radius and w ranges
+function fit({r, b0, b1, s0, s1, w = 2}, m) {
+  r = lim(r, m ? m.rlo : 1, m ? m.rhi : RMAX);
+  const k = size(r);
+  const q = {r, b0: lim(b0, 1, k), b1: lim(b1, 0, k), s0: lim(s0, 0, k), s1: lim(s1, 0, k), w: lim(w, m ? m.wlo : -2, m ? m.whi : 2)};
+  if (m?.bw) {const wb = Math.floor(m.bw * k / 256);q.b0 = Math.min(q.b0, k - wb);q.b1 = q.b0 + wb}   // phase 2f: fixed window widths
+  if (m?.sw) {const ws = Math.floor(m.sw * k / 256);q.s0 = Math.min(q.s0, k - ws);q.s1 = q.s0 + ws}
+  return q;
+}
+// The same rule for another shape: each limit keeps its share of the neighbourhood, rounded. Only the panel converts (PLAN.md, phase 2h);
+// limits from an address or a call are cell counts of the world's own shape and are taken as they are.
+const reshape = (q, from, to) => {const f = v => Math.round(v * size(q.r, to) / size(q.r, from));return {...q, b0: f(q.b0), b1: f(q.b1), s0: f(q.s0), s1: f(q.s1)}};
+// Reads R5,B34..45,S33..57,W-1 and Golly's forms (R5,C0,M1,S34..58,B34..45,NM, or with '-' for '..'). M1 counts a live centre, so its survival limits drop by one.
+const parseRule = t => {const q = readRule(t);return q && fit(q)};
+function readRule(t) {
+  t = String(t);
+  const g = k => new RegExp(k + '(\\d+)(?:\\.\\.|-)(\\d+)', 'i').exec(t), r = /R(\d+)/i.exec(t), b = g('B'), s = g('S'), w = /(?:^|,)W(-?\d+)/i.exec(t);
+  if (!r || !b || !s) return null;
+  const m1 = /M1/i.test(t) ? 1 : 0;
+  return {r: +r[1], b0: +b[1], b1: +b[2], s0: s[1] - m1, s1: s[2] - m1, w: w ? +w[1] : 2};
+}
+const ruleText = q => `R${q.r},B${q.b0}..${q.b1},S${q.s0}..${q.s1}`;
+const gText = q => ruleText(q) + `,W${q.w}`;
+const pack = q => [q.b0 + 512 * q.r, q.b1 + 512 * (q.w + 2), q.s0, q.s1];
+const unpack = ([X, Y, Z, W]) => ({r: X >> 9, b0: X & 511, b1: Y & 511, s0: Z, s1: W, w: (Y >> 9) - 2});
+// the same colour as gcol() in the display shader, as [red, green, blue] to 255 and as a CSS colour
+// <colour>
+function gcolor(q) {
+  const m = size(q.r), bc = (q.b0 + q.b1) / 2 / m, sc = (q.s0 + q.s1) / 2 / m, sw = (q.s1 - q.s0) / m, ss = (a, b, x) => {const t = Math.max(0, Math.min(1, (x - a) / (b - a)));return t * t * (3 - 2 * t)};
+  const h = 4 * bc + 2 * sc + .06 * q.r + .16 * q.w;
+  let c = [0, -1 / 3, 1 / 3].map(o => .5 + .5 * Math.cos(2 * Math.PI * (h + o)));
+  const grey = .3 * c[0] + .55 * c[1] + .15 * c[2], k = .55 + .45 * ss(.04, .3, sw), v = .7 + .4 * ss(.1, .7, sc);
+  return c.map(x => Math.round(255 * Math.min(1, (grey + (x - grey) * k) * v)));
+}
+// </colour>
+const gcol = q => `rgb(${gcolor(q).join(',')})`;
+
+// ---- meta-rules and the world's starting settings ----
+const meta = {seed: 1, mu32: 0, rlo: 1, rhi: RMAX, wlo: -2, whi: 2, kin: 0, L: 0, D: 0, P: 256, bw: 0, sw: 0, K: 0, shape: 0, prof: 0, fair: 0};
+const DEFAULT = ['R5,B31..45,S30..57,W0', 'R3,B11..17,S8..18,W0'];   // they coexist: the first holds about 90% of the grid, the second keeps moving pockets
+let species = DEFAULT.map(parseRule), start = {density: .5, layout: 'patches'};
+function setMeta(o = {}) {
+  if (o.seed !== undefined) meta.seed = (+o.seed >>> 0);
+  if (o.mu !== undefined) o.mu32 = Math.round(Math.max(0, Math.min(1, +o.mu)) * 2 ** 32);
+  if (o.mu32 !== undefined) meta.mu32 = Math.max(0, Math.min(2 ** 32 - 1, Math.round(+o.mu32) || 0));
+  if (o.rlo !== undefined) meta.rlo = lim(o.rlo, 1, RMAX);
+  if (o.rhi !== undefined) meta.rhi = lim(o.rhi, 1, RMAX);
+  if (meta.rlo > meta.rhi) o.rhi !== undefined ? meta.rlo = meta.rhi : meta.rhi = meta.rlo;
+  if (o.wlo !== undefined) meta.wlo = lim(o.wlo, -2, 2);
+  if (o.whi !== undefined) meta.whi = lim(o.whi, -2, 2);
+  if (meta.wlo > meta.whi) o.whi !== undefined ? meta.wlo = meta.whi : meta.whi = meta.wlo;
+  if (o.kin !== undefined) meta.kin = lim(o.kin, 0, 15);
+  if (o.L !== undefined) meta.L = lim(o.L, 0, 255);
+  if (o.D !== undefined) meta.D = lim(o.D, 0, 20);
+  if (o.P !== undefined) meta.P = lim(o.P, 1, 256);
+  if (o.bw !== undefined) meta.bw = lim(o.bw, 0, 255);
+  if (o.K !== undefined) meta.K = lim(o.K, 0, 256);
+  if (o.sw !== undefined) meta.sw = lim(o.sw, 0, 255);
+  if (o.shape !== undefined) meta.shape = lim(o.shape, 0, 1);
+  if (o.prof !== undefined) meta.prof = lim(o.prof, 0, 2);
+  if (o.fair !== undefined) meta.fair = lim(o.fair, 0, 7);
+  showWorld();
+}
+
+// ---- world ----
+let gen = 0, paused = false;
+// Largest radius a genome on the grid can have. The parent scan only needs to reach that far, so it runs to min(rhi, rcap):
+// no cell further away can be a candidate, and the order of those that can is unchanged.
+let rcap = 1;
+// Writes a block of cells: alive (0/1 per cell) and genomes (4 per cell, ignored where dead). ages: one per cell for live cells, or
+// true for age 0 (they flash); otherwise 255. Dead cells get 255 (no trail).
+function upload(x0, y0, w, h, alive, genomes, ages) {
+  const a = new Uint8Array(w * h * 2), g = new Uint16Array(w * h * 4);
+  for (let i = 0; i < w * h; i++) {
+    a[2 * i] = alive[i] ? 255 : 0;a[2 * i + 1] = !alive[i] ? 255 : ages === true ? 0 : ages ? ages[i] : 255;
+    if (alive[i]) for (let c = 0; c < 4; c++) g[4 * i + c] = genomes[4 * i + c];
+  }
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, src.t);gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, w, h, gl.RG, gl.UNSIGNED_BYTE, a);
+  gl.bindTexture(gl.TEXTURE_2D, src.g);gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, w, h, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, g);
+  stir();
+}
+const genomeOf = q => Array.isArray(q) || ArrayBuffer.isView(q) ? fit(unpack(q)) : typeof q === 'string' ? parseRule(q) : q ? fit(q) : null;
+// Starts a world, deterministic from the seed: live cells where rnd(x, y, 0, 0, 3) < density·2³². 'patches' gives each species the
+// Voronoi regions of `points` seeded points (default three per species, dealt in turn); 'mixed' picks a species per cell with rnd(x, y, 0, 0, 4).
+// Salts 3 to 6 keep these draws apart from the update's (0 to 2). With a lifespan L, live cells start at age rnd(x, y, 0, 0, 7) mod L,
+// so the soup does not die all at once; without one at 255 (no birth flash). Sets the seed meta-rule; options left out keep their values.
+function seedWorld(o = {}) {
+  if (o.seed !== undefined) meta.seed = +o.seed >>> 0;
+  if (o.species) {const s = o.species.map(genomeOf).filter(Boolean);if (s.length) species = s}
+  species = species.map(q => fit(q, meta));
+  if (o.density !== undefined) start.density = Math.max(0, Math.min(1, +o.density || 0));
+  if (o.layout === 'patches' || o.layout === 'mixed') start.layout = o.layout;
+  const S = species.length, seed = meta.seed, cut = Math.round(start.density * 2 ** 32), P = Math.max(S, o.points | 0 || 3 * S);
+  const packs = species.map(pack), px = [], py = [];
+  for (let m = 0; m < P; m++) {px.push(rnd(seed, m, 0, 0, 0, 5) % N);py.push(rnd(seed, m, 0, 0, 0, 6) % N)}
+  const alive = new Uint8Array(N * N), genomes = new Uint16Array(4 * N * N), ages = new Uint8Array(N * N).fill(255);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x;
+    if (rnd(seed, x, y, 0, 0, 3) >= cut) continue;
+    let s = 0;
+    if (start.layout === 'mixed') s = rnd(seed, x, y, 0, 0, 4) % S;
+    else {
+      let best = Infinity;
+      for (let m = 0; m < P; m++) {
+        const dx = Math.min(Math.abs(x - px[m]), N - Math.abs(x - px[m])), dy = Math.min(Math.abs(y - py[m]), N - Math.abs(y - py[m])), d = dx * dx + dy * dy;
+        if (d < best) {best = d;s = m % S}
+      }
+    }
+    alive[i] = 1;genomes.set(packs[s], 4 * i);
+    if (meta.L) ages[i] = rnd(seed, x, y, 0, 0, 7) % meta.L;
+  }
+  upload(0, 0, N, N, alive, genomes, ages);fromSeed = true;
+  rcap = Math.max(...species.map(q => q.r));
+  gen = 0;hist.length = 0;censusReset(species.map(pack));
+  showWorld();
+}
+// start: a density of random cells (a new seed), or null for an empty grid
+function reset(d = start.density) {
+  if (d === null) {upload(0, 0, N, N, new Uint8Array(N * N), new Uint16Array(4 * N * N));gen = 0;hist.length = 0;rcap = 1;censusReset([]);return}
+  seedWorld({seed: (Math.random() * 2 ** 32) >>> 0, density: d});
+}
+// Writes live cells given as rows of 'O' (live) and anything else (dead), top row first, centred on a cell, all with one genome
+// (rule text, {r, b0, b1, s0, s1, w}, or the four packed channels; default the first species). Used by the test tools.
+function put(wx, wy, rows, genome) {
+  let q = genomeOf(genome) || species[0];
+  if (meta.bw || meta.sw) q = fit(q, meta);          // phase 2f: put fits the widths (with bw = sw = 0 it writes the genome as given)
+  const p = pack(q);
+  const h = rows.length, w = Math.max(...rows.map(r => r.length)), alive = new Uint8Array(w * h), genomes = new Uint16Array(4 * w * h);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const o = j * w + i;                 // texture rows run upward
+    alive[o] = rows[h - 1 - j][i] === 'O' ? 1 : 0;genomes.set(p, 4 * o);
+  }
+  upload(Math.min(N - w, Math.max(0, Math.round(wx - w / 2))), Math.min(N - h, Math.max(0, Math.round(wy - h / 2))), w, h, alive, genomes, true);
+  rcap = Math.max(rcap, q.r);
+}
+// Phase 1: one rule for every cell. Gives every live cell that genome and leaves the cells where they are.
+function setRule(q) {
+  if (!q) return showWorld();
+  q = fit(q, meta);
+  if (species.length === 1 && gText(q) === gText(species[0])) return showWorld();
+  species = [q];
+  count();
+  const genomes = new Uint16Array(4 * N * N), p = pack(q), alive = Uint8Array.from(px, v => v & 1);
+  for (let i = 0; i < N * N; i++) genomes.set(p, 4 * i);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, src.g);gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, genomes.map((v, i) => alive[i >> 2] ? v : 0));
+  rcap = q.r;stir();showWorld();
+}
+const inner = new Uint32Array(448), T = new Uint32Array(448);     // 445 used, rounded up to whole uvec4s
+let innerSeed = -1;
+function table(g) {
+  if (innerSeed !== meta.seed) {
+    innerSeed = meta.seed;
+    for (let k = 0; k <= KMAX; k++) inner[k] = pcg((meta.seed ^ pcg(k * 8)) >>> 0);
+    inner[441] = pcg((meta.seed ^ pcg(1)) >>> 0);inner[442] = pcg((meta.seed ^ pcg(2)) >>> 0);inner[443] = pcg((meta.seed ^ pcg(11)) >>> 0);inner[444] = pcg((meta.seed ^ pcg(19)) >>> 0);
+  }
+  for (let k = 0; k < 445; k++) T[k] = pcg((g ^ inner[k]) >>> 0);
+}
+// the settings in force, for one of the two programs
+function settings(u) {
+  gl.uniform1i(u.RS, Math.min(meta.rhi, rcap));
+  gl.uniform4i(u.rng, meta.rlo, meta.rhi, meta.wlo, meta.whi);
+  gl.uniform1ui(u.mu32, meta.mu32);
+  gl.uniform1i(u.kin, meta.kin);
+  gl.uniform1i(u.L, meta.L);
+  gl.uniform1i(u.D, meta.D);
+  gl.uniform1i(u.P, meta.P);
+  gl.uniform2i(u.wid, meta.bw, meta.sw);
+  gl.uniform1i(u.K, meta.K);
+}
+// touch: other settings for some of the cells (play() below); without it, or while its field is empty, there is one pass and nothing else.
+function step(n, touch) {
+  if (n <= 0) return;
+  const own = {...meta}, there = touch && {...meta, ...touch.set};
+  if (meta.mu32) rcap = Math.max(rcap, meta.rhi);       // mutation can raise a radius up to rhi
+  if (there?.mu32) rcap = Math.max(rcap, there.rhi);
+  const {sim} = programs();let local = null;
+  gl.useProgram(sim.p);
+  gl.viewport(0, 0, N, N);
+  settings(sim.u);
+  for (let i = 0; i < n; i++) {
+    const s = touch && field(touch, gen, N, true);
+    if (s && s.n && settle(s.used)) {gl.useProgram(sim.p);settings(sim.u);local = null}       // a larger radius on the grid from now on
+    table(gen >>> 0);gl.uniform4uiv(sim.u.T, T);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
+    bindState();
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const f = touch && field(touch, gen, N);
+    if (f && (f.all || f.n)) {
+      if (local) gl.useProgram(local.p);
+      else {Object.assign(meta, there);local = touchProgram();gl.useProgram(local.p);settings(local.u);Object.assign(meta, own)}
+      const u = local.u;
+      gl.uniform4uiv(u.T, T);gl.uniform1ui(u.TF, pcg((gen ^ pcg((meta.seed ^ pcg(4099)) >>> 0)) >>> 0));       // 4099 = 8·512 + 3
+      gl.uniform1i(u.DA, f.all);gl.uniform1i(u.DN, f.n);gl.uniform4iv(u.DR, f.ring);gl.uniform2iv(u.DP, f.peak);
+      const parts = f.all ? null : boxes(f, N);
+      if (!parts) gl.drawArrays(gl.TRIANGLES, 0, 3);
+      else {gl.enable(gl.SCISSOR_TEST);for (const b of parts) {gl.scissor(...b);gl.drawArrays(gl.TRIANGLES, 0, 3)}gl.disable(gl.SCISSOR_TEST)}
+      gl.useProgram(sim.p);
+    }
+    if (s && s.n) {sow(s);gl.useProgram(sim.p)}
+    [src, dst] = [dst, src];
+    gen++;
+  }
+}
+// draws the cells the field s sows, over the step just made; compiled when first used
+let sower = null;
+function sow(s) {
+  if (!sower) {sower = prog(SOW, 0, 0, 0);gl.useProgram(sower.p);gl.uniform1i(sower.u.N, N);gl.uniform1i(sower.u.A, 0);gl.uniform1i(sower.u.G, 1)}
+  const u = sower.u, tag = (k, salt) => pcg((gen ^ pcg((meta.seed ^ pcg(8 * k + salt)) >>> 0)) >>> 0), G = new Uint32Array(4 * DROPS), A = new Int32Array(DROPS);
+  s.used.forEach((d, i) => {G.set(pack(fit(unpack(d.sow.genome), meta)), 4 * i);A[i] = d.sow.fill > 0 ? Math.round(32768 * Math.min(1, d.sow.fill)) : -1});
+  gl.useProgram(sower.p);
+  gl.uniform1i(u.DN, s.n);gl.uniform4iv(u.DR, s.ring);gl.uniform2iv(u.DP, s.peak);
+  gl.uniform1uiv(u.SF, Uint32Array.from({length: DROPS}, (_, i) => tag(513 + i, 3)));gl.uniform1ui(u.FF, tag(513, 4));gl.uniform4uiv(u.SG, G);gl.uniform1iv(u.SA, A);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+// <stranger>
+// The genome a drop sows, chosen by what lives around it. wish: {r, turn} for a stranger with neighbourhood radius r, or {kin, r, turn} for the
+// most common genome there, its radius one step nearer to r (limits as the same shares) and its limits moved by `kin` mutation notches. here: [[genome, cells], ...], most common first; colour(genome): its [red, green, blue].
+// Of the candidates the first is the one whose colour is furthest from the residents', the second the furthest from those and the first, and so on;
+// `turn` takes the first, second or third, so that drops that follow each other differ. The same world and wish give the same genome.
+// None is born from fewer neighbours (as a share) than the most common genome there: a stranger that is sweeps the grid within a second.
+const BORN = [.12, .2, .28, .36, .44], LIVES = [[.15, .5], [.24, .48], [.3, .58]];         // birth from, survival from and to, as shares of M(r)
+function stranger({r, kin = 0, turn = 0}, here, colour) {
+  let list = [];
+  if (kin > 0 && here.length) {
+    const h0 = here[0][0], to = Math.max(meta.rlo, Math.min(meta.rhi, h0.r + Math.sign((r || h0.r) - h0.r))), part = size(to) / size(h0.r);
+    const g = {...h0, r: to, b0: h0.b0 * part, b1: h0.b1 * part, s0: h0.s0 * part, s1: h0.s1 * part}, st = Math.max(1, Math.floor(size(to) / 32)), a = kin * st, h = Math.ceil(kin / 2) * st;
+    list = [[a, 0, 0], [-a, 0, 0], [0, h, h], [0, -h, -h], [h, -h, 0], [-h, h, 0]].map(([b, s, t]) => ({...g, b0: g.b0 + b, b1: g.b1 + b, s0: g.s0 + s, s1: g.s1 + t}));
+  } else {
+    const m = size(r = Math.max(meta.rlo, Math.min(meta.rhi, Math.round(r || 4))));
+    list = BORN.flatMap(b => LIVES.map(([s, t]) => ({r, b0: b * m, b1: (b + .18) * m, s0: s * m, s1: t * m, w: Math.max(meta.wlo, Math.min(meta.whi, -1))})));
+  }
+  const from = q => q.b0 / size(q.r), least = here.length ? from(here[0][0]) - .02 : 0, fits = list.map(q => fit(q, meta)), calm = fits.filter(q => from(q) >= least);
+  list = calm.length ? calm : [...fits].sort((a, b) => from(b) - from(a)).slice(0, 3);
+  const all = here.reduce((s, h) => s + h[1], 0), seen = here.filter((h, i) => !i || h[1] > .1 * all).map(h => colour(h[0]));
+  const far = q => {const c = colour(q);return Math.min(1e9, ...seen.map(s => Math.hypot(s[0] - c[0], s[1] - c[1], s[2] - c[2])))};
+  for (let k = turn % 3; ; k--) {
+    const best = list.reduce((a, b) => far(b) > far(a) ? b : a);
+    if (k <= 0) return best;
+    seen.push(colour(best));
+  }
+}
+// </stranger>
+// Gives the drops about to sow the genome they sow (d.sow.genome, four channels), if they have none, and makes room for its radius in the parent
+// scan (true when that grew). It reads a small square of the grid back, in the first generation in which the drop sows: that generation decides,
+// however the generations are cut into frames, so a replay that has to choose again chooses the same.
+function settle(sowing) {
+  const was = rcap;
+  for (const d of sowing) {
+    if (!d.sow.genome) {
+      const R = Math.min(N, Math.max(8, Math.ceil(d.width))), w = Math.min(N, 2 * R + 1), at = v => Math.max(0, Math.min(N - w, (Math.round(v) % N + N) % N - R)), b = new Uint32Array(4 * w * w), n = new Map();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, src.fbo);gl.readBuffer(gl.COLOR_ATTACHMENT1);
+      gl.readPixels(at(d.x), at(d.y), w, w, gl.RGBA_INTEGER, gl.UNSIGNED_INT, b);gl.readBuffer(gl.COLOR_ATTACHMENT0);
+      for (let i = 0; i < b.length; i += 4) if (b[i]) {const k = b.slice(i, i + 4).join();n.set(k, (n.get(k) || 0) + 1)}
+      d.sow.genome = pack(stranger(d.sow, [...n].sort((x, y) => y[1] - x[1]).slice(0, 8).map(([k, c]) => [unpack(k.split(',')), c]), gcolor));
+    }
+    rcap = Math.max(rcap, fit(unpack(d.sow.genome), meta).r);
+  }
+  return rcap > was;
+}
+// <field>
+// The field of a touch in generation g, as the shader takes it. A drop is {x, y, born, strength, width, speed, reach}: a ring that leaves
+// (x, y) in generation `born`, runs `speed` cells a generation, is 2·width cells wide, has the chance `strength` in its middle and fades evenly
+// to nothing at `reach` cells. With speed 0 it is a spot of radius `width` that fades over `life` generations instead.
+// `edge` cells inside its sides the chance has risen to its full height (left out: in the middle). sown: the drops that sow, or the others.
+function field(touch, g, N, sown = false) {
+  const unit = v => Math.max(0, Math.min(1, +v || 0)), wrap = v => ((Math.round(v) % N) + N) % N;
+  const ring = new Int32Array(4 * DROPS), peak = new Int32Array(2 * DROPS), used = [];
+  for (const d of touch.drops || []) {
+    if (!!d.sow !== sown) continue;
+    const age = g - d.born, life = d.speed > 0 ? d.reach / d.speed : d.life;
+    if (!(age >= 0 && age < life)) continue;
+    const c = Math.round(32768 * unit(d.strength) * (1 - age / life)), n = used.length;
+    if (!c || n === DROPS) continue;
+    const w = Math.max(1, Math.round(16 * d.width));
+    ring.set([wrap(d.x), wrap(d.y), Math.round(16 * (d.speed || 0) * age), w], 4 * n);
+    peak.set([c, Math.max(1, Math.min(w, Math.round(16 * (d.edge ?? d.width))))], 2 * n);
+    used.push(d);
+  }
+  return {n: used.length, all: sown ? 0 : Math.round(32768 * unit(touch.all)), ring, peak, used};
+}
+// The rectangles [x, y, w, h] that hold every cell a drop of the field can pick, cut where they cross the grid's edge; null: the whole grid is
+// no more work. A cell in two of them is worked out twice, from the same state, with the same result.
+function boxes(f, N) {
+  const out = [];let area = 0;
+  const cut = (c, h) => 2 * h + 1 >= N ? [[0, N]] : c - h < 0 ? [[c - h + N, h - c], [0, c + h + 1]] : c + h >= N ? [[c - h, N - c + h], [0, c + h + 1 - N]] : [[c - h, 2 * h + 1]];
+  for (let i = 0; i < f.n; i++) {
+    const h = Math.ceil((f.ring[4 * i + 2] + f.ring[4 * i + 3]) / 16) + 1;
+    for (const [x, w] of cut(f.ring[4 * i], h)) for (const [y, v] of cut(f.ring[4 * i + 1], h)) {out.push([x, y, w, v]);area += w * v}
+  }
+  return area < N * N ? out : null;
+}
+// </field>
+const gbuf = new Uint32Array(4 * N * N);
+function readGenomes() {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, src.fbo);
+  gl.readBuffer(gl.COLOR_ATTACHMENT1);
+  gl.readPixels(0, 0, N, N, gl.RGBA_INTEGER, gl.UNSIGNED_INT, gbuf);
+  gl.readBuffer(gl.COLOR_ATTACHMENT0);
+  return gbuf;
+}
+function state() {
+  count();readGenomes();
+  return {N, gen, meta: {...meta}, alive: Array.from(px, v => v & 1), age: Array.from(px, v => v >> 8 & 255), genome: Array.from(gbuf)};
+}
+
+// ---- camera: centre in cells, zoom in device pixels per cell. The grid is drawn once: past its edges there is only the backdrop. ----
+let cx = N / 2, cy = N / 2, zoom = 1, dpr = 1, W = 1, H = 1;
+const home = () => Math.max(Math.max(W, H) / N, 3 * dpr);
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr), first = W === 1;
+  if (w === W && h === H) return;
+  const k = first ? 1 : Math.max(w, h) / Math.max(W, H);
+  W = canvas.width = w;H = canvas.height = h;
+  zoom = first ? home() : zclamp(zoom * k);hold();
+}
+// Zooming out stops where the grid covers SMALLEST of the screen's area (or, on a very long screen, spans its shorter side).
+const SMALLEST = .3, zmin = () => Math.min(Math.sqrt(SMALLEST * W * H), W, H) / N, zclamp = z => Math.min(Math.max(48 * dpr, zmin()), Math.max(zmin(), z));
+function zoomAt(px, py, k) {
+  const ox = px * dpr - W / 2, oy = H / 2 - py * dpr, z = zclamp(zoom * k);
+  cx += ox / zoom - ox / z;cy += oy / zoom - oy / z;zoom = z;hold();
+}
+// Along each axis: a grid longer than the screen always fills it, a shorter one stays wholly on it.
+const within = (c, px) => {const h = px / 2 / zoom;return Math.max(Math.min(h, N - h), Math.min(Math.max(h, N - h), c))};
+function hold() {cx = within(cx, W);cy = within(cy, H)}
+const pan = (dx, dy) => {cx -= dx * dpr / zoom;cy += dy * dpr / zoom;hold()};
+// The light of the areas (LIGHT above), two small textures in turn.
+const CALM = .35;                // seconds in which the drawn light goes two thirds of the way
+const lamps = [0, 1].map(() => {
+  const t = gl.createTexture(), fbo = gl.createFramebuffer();
+  gl.bindTexture(gl.TEXTURE_2D, t);gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16UI, TILES, TILES);
+  for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  return {t, fbo};
+});
+let lampGen = -1e9, soften = CALM;
+// dt: seconds since the last frame. After a jump (a new world, many generations at once) the light starts from what there is.
+function draw(dt = 1 / 60) {
+  const {show, light} = programs(), jump = gen < lampGen || gen - lampGen > 96;
+  bindState();
+  const use = k => {gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D, lamps[k].t);gl.activeTexture(gl.TEXTURE0)};
+  use(0);gl.bindFramebuffer(gl.FRAMEBUFFER, lamps[1].fbo);gl.viewport(0, 0, TILES, TILES);gl.useProgram(light.p);
+  gl.uniform1i(light.u.two, two);gl.uniform1f(light.u.follow, jump || !soften ? 1 : 1 - Math.exp(-dt / soften));
+  gl.drawArrays(gl.TRIANGLES, 0, 3);lamps.reverse();lampGen = gen;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, W, H);
+  gl.useProgram(show.p);
+  use(0);
+  gl.uniform2f(show.u.res, W, H);gl.uniform2f(show.u.ctr, cx, cy);gl.uniform1f(show.u.zoom, zoom);gl.uniform1i(show.u.two, two);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// ---- census and readout ----
+const hist = [];                 // {gen, pop, act}, one per census
+// Read back as RG when the driver offers it: converting to RGBA costs far more than the read itself.
+gl.bindFramebuffer(gl.FRAMEBUFFER, src.fbo);
+const readRG = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_FORMAT) === gl.RG && gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE) === gl.UNSIGNED_BYTE;
+const px = readRG ? new Uint16Array(N * N) : new Uint32Array(N * N), bytes = new Uint8Array(px.buffer);
+let pop = 0, act = 0, calm = 0, settledAt = -1, lastSay = 0;
+let stirs = 0, fromSeed = false;    // how often, and whether the grid is what its seed made of it
+function stir() {calm = 0;settledAt = -1;stirs++;fromSeed = false}                     // the grid was disturbed: any earlier verdict is void
+function count() {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, src.fbo);
+  gl.readPixels(0, 0, N, N, readRG ? gl.RG : gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+  let p = 0, a = 0;
+  for (let i = 0; i < px.length; i++) {const v = px[i];p += v & 1;a += (v & 0xff00) === 0}   // byte 0 alive (255 or 0), byte 1 age: 0 means it changed last generation
+  pop = p;act = a;
+  const prev = hist[hist.length - 1];
+  if (prev?.gen === gen) return;                              // no time has passed (paused): nothing to add to the history
+  calm = prev && Math.abs(prev.pop - pop) <= 2 && Math.abs(prev.act - act) <= 4 ? calm + 1 : 0;
+  hist.push({gen, pop, act});if (hist.length > 170) hist.shift();
+}
+function phase() {
+  if (!pop) return ['empty', '#6f7d8f'];
+  if (calm >= 8) return act ? ['settled', '#3fb8a5'] : ['still', '#6f7d8f'];
+  const then = hist[Math.max(0, hist.length - 9)], d = then ? (pop - then.pop) / Math.max(pop, then.pop) : 0;
+  if (d > .06) return ['growing', '#ffd166'];
+  if (d < -.06) return ['dying back', '#ff5a45'];
+  return [act > .2 * pop ? 'burning' : 'smouldering', '#ff9a4d'];
+}
+function say(t) {const e = $('ev');e.textContent = t;e.classList.add('on');lastSay = performance.now()}
+const fmt = n => n < 1e4 ? '' + n : (n / 1000).toFixed(1) + 'k';
+function hud() {
+  const [name, colr] = phase();
+  $('ph').textContent = name;$('dot').style.background = colr;$('dot').style.color = colr;
+  const a = 100 * pop / (N * N);
+  $('cnt').textContent = `gen ${fmt(gen)} · alive ${a < 10 ? a.toFixed(1) : Math.round(a)}%`;
+  if (calm === 8 && settledAt < 0 && !paused && pop) {settledAt = gen;say(`${name} by generation ${fmt(gen)}`)}
+  if (performance.now() - lastSay > 4000) $('ev').classList.remove('on');
+}
+
+// ---- census (PLAN.md, "Phase 3 census") ----
+// Reads two consecutive states, t − 1 and t. Their ages give three: age 0 at t − 1 means the cell flipped from t − 2, so the state at
+// t − 2 is the one at t − 1 with those cells flipped back (change2 compares it with t). If the page has
+// no snapshot of t − 1, census() takes one and steps one generation on the spot.
+const snapPx = new px.constructor(N * N);
+let snapGen = null;
+function snap() {count();snapPx.set(px);snapGen = gen}
+const firstSeen = new Map(), leadHist = [];        // genome key -> generation first seen; leading kind per census
+function censusReset(start) {chist.length = 0;if (typeof sparks === 'function' && $('cens')) sparks();firstSeen.clear();for (const p of start) firstSeen.set(gkey(p), -Infinity);leadHist.length = 0;snapGen = null}
+const gkey = p => ((p[0] * 4096 + p[1]) * 512 + p[2]) * 512 + p[3];
+const keyPack = k => [Math.floor(k / 2 ** 30), Math.floor(k / 2 ** 18) % 4096, Math.floor(k / 512) % 512, k % 512];
+const kdist = (g, h) => {
+  const st = Math.max(1, Math.floor(size(g.r) / 32)), c = a => Math.floor((Math.abs(a) + st - 1) / st);
+  if (meta.fair & 4) {                                      // phase 2m, as steps() in the shader
+    const m = size(g.r), n = size(h.r), same = g.r === h.r, e = same ? 0 : Math.floor((m + n) / (2 * n));
+    const k = q => c(Math.max(0, Math.abs((same ? h[q] : Math.floor((2 * h[q] * m + n) / (2 * n))) - g[q]) - e));
+    return Math.abs(g.r - h.r) + Math.abs(g.w - h.w) + k('b0') + (meta.bw ? 0 : k('b1')) + k('s0') + (meta.sw ? 0 : k('s1'));
+  }
+  return Math.abs(g.r - h.r) + Math.abs(g.w - h.w) + c(g.b0 - h.b0) + c(g.b1 - h.b1) + c(g.s0 - h.s0) + c(g.s1 - h.s1);
+};
+const deflated = b => new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer().then(a => a.byteLength);
+const KCAP = 1500;   // kinds are formed over the most common KCAP genomes; rarer ones count as kinds of their own
+// The readout: one sparkline per measure over the last CH censuses (one every few seconds while running).
+const CH = 160, chist = [], pc = v => (v * 100 < 10 ? (v * 100).toFixed(1) : Math.round(v * 100)) + '%';
+const SPARK = [['alive', c => c.aliveMean, pc], ['change', c => c.change, pc], ['blink', c => c.blink, pc], ['struct', c => c.structure, v => v.toFixed(2)],
+  ['genomes', c => c.genomesEff, v => v.toFixed(1)], ['kinds', c => c.kindsEff, v => v.toFixed(1)], ['new', c => c.novelty, v => '' + v], ['bodies', c => c.bodies, fmt]];
+function sparks() {
+  for (const [k, f, t] of SPARK) {
+    const cv = $('cs-' + k), g = cv.getContext('2d'), v = chist.map(f), last = v[v.length - 1];
+    $('cv-' + k).textContent = v.length ? t(last) : '';
+    g.clearRect(0, 0, 140, 24);
+    if (v.length < 2) continue;
+    let lo = Math.min(...v), hi = Math.max(...v);if (hi - lo < 1e-9) {lo -= 1;hi += 1}
+    g.beginPath();v.forEach((y, i) => {const X = 1 + i * 138 / (v.length - 1), Y = 22 - (y - lo) / (hi - lo) * 20;i ? g.lineTo(X, Y) : g.moveTo(X, Y)});
+    g.strokeStyle = k === 'blink' ? '#ff5a45' : k === 'alive' ? '#ffd166' : '#3fb8a5';g.lineWidth = 2;g.stroke();
+  }
+}
+let cbusy = false, clast = 0;
+function pageCensus() {
+  cbusy = true;clast = performance.now();
+  census().finally(() => {cbusy = false});
+}
+// o.of: genomes (text or packed) whose shares to report (the runner's starting species); o.window: generations for novelty (default 5000)
+async function census(o = {}) {
+  count();                                           // waits for any queued steps, so ms is the census alone
+  const t0 = performance.now();
+  if (snapGen !== gen - 1) {snap();step(1)}
+  count();readGenomes();
+  const NN = N * N, W = Math.ceil(N / 8), bits = new Uint8Array(W * N), cnt = new Map();
+  let alive = 0, prev = 0, flip = 0, blink = 0, change2 = 0;
+  for (let i = 0; i < NN; i++) {
+    const a = px[i] & 1, b = snapPx[i] & 1, f = (snapPx[i] & 0xff00) === 0;
+    alive += a;prev += b;
+    if (a !== b) {flip++;if (f) blink++}
+    if (a !== (f ? 1 - b : b)) change2++;
+    if (!a) continue;
+    bits[(i / N | 0) * W + ((i % N) >> 3)] |= 1 << (i & 7);
+    const k = gkey([gbuf[4 * i], gbuf[4 * i + 1], gbuf[4 * i + 2], gbuf[4 * i + 3]]);
+    cnt.set(k, (cnt.get(k) || 0) + 1);
+  }
+  // structure: deflate of the alive bitmap against a hashed random bitmap at the same density
+  const cut = Math.round(alive / NN * 2 ** 32), rb = new Uint8Array(W * N);
+  for (let i = 0; i < NN; i++) if (pcg((i ^ 0x5bd1e995) >>> 0) < cut) rb[(i / N | 0) * W + ((i % N) >> 3)] |= 1 << (i & 7);
+  const sizes = Promise.all([deflated(bits), deflated(rb)]);
+  // diversity: genomes, and kinds. A kind is founded by its most common genome and holds the genomes within max(kin, 1) of the founder
+  // (founder's view); genomes are taken most common first, each joins the first kind whose founder is close enough. Single-link
+  // chained whole mutant lines into one kind.
+  const gs = [...cnt].sort((a, b) => b[1] - a[1]), K = Math.min(gs.length, KCAP), kmax = Math.max(meta.kin, 1);
+  const un = gs.slice(0, K).map(([k]) => unpack(keyPack(k)));
+  const founders = [], kc = new Map();
+  for (let i = 0; i < gs.length; i++) {
+    let r = i;
+    if (i < K) {for (const f of founders) if (kdist(un[f], un[i]) <= kmax) {r = f;break}if (r === i) founders.push(i)}
+    kc.set(r, (kc.get(r) || 0) + gs[i][1]);
+  }
+  const eff = m => {let h = 0;for (const c of m) {const p = c / alive;h -= p * Math.log(p)}return alive ? Math.exp(h) : 0};
+  const kinds = [...kc].sort((a, b) => b[1] - a[1]), lead = kinds.length ? gText(unpack(keyPack(gs[kinds[0][0]][0]))) : '-';
+  // turnover
+  const win = o.window ?? 5000;
+  for (const [k] of gs) if (!firstSeen.has(k)) firstSeen.set(k, gen);
+  let novelty = 0;
+  for (const [k, c] of gs) if (c >= .01 * NN && firstSeen.get(k) >= gen - win) novelty++;
+  if (!leadHist.length || leadHist[leadHist.length - 1].gen !== gen) leadHist.push({gen, lead});
+  if (leadHist.length > 400) leadHist.shift();
+  let leadChanges = 0;for (let i = 1; i < leadHist.length; i++) if (leadHist[i].lead !== leadHist[i - 1].lead && leadHist[i].gen >= gen - win) leadChanges++;
+  // bodies: 4-neighbour components of live cells on the torus
+  const bp = new Int32Array(NN).fill(-1), bf = i => {while (bp[i] !== i) i = bp[i] = bp[bp[i]];return i};
+  for (let i = 0; i < NN; i++) if (px[i] & 1) bp[i] = i;
+  const join = (a, b) => {a = bf(a);b = bf(b);if (a !== b) bp[Math.max(a, b)] = Math.min(a, b)};
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x;if (bp[i] < 0) continue;
+    const r = y * N + (x + 1) % N, u = ((y + 1) % N) * N + x;
+    if (bp[r] >= 0) join(i, r);if (bp[u] >= 0) join(i, u);
+  }
+  const bs = new Map();for (let i = 0; i < NN; i++) if (bp[i] >= 0) {const r = bf(i);bs.set(r, (bs.get(r) || 0) + 1)}
+  const [db, dr] = await sizes, sh = c => +(c / NN).toFixed(4);
+  const c = {gen, alive: sh(alive), aliveMean: sh((alive + prev) / 2), change: sh(flip - blink), blink: sh(blink), change2: sh(change2),
+    structure: +(dr ? db / dr : 1).toFixed(3), genomes: gs.length, genomesEff: +eff(gs.map(g => g[1])).toFixed(2), kinds: kinds.length, kindsEff: +eff(kinds.map(k => k[1])).toFixed(2),
+    top: gs.slice(0, 5).map(([k, c]) => [gText(unpack(keyPack(k))), sh(c)]), lead, leadChanges, novelty,
+    bodies: bs.size, bodyMean: bs.size ? +(alive / bs.size).toFixed(1) : 0, bodyMax: bs.size ? Math.max(...bs.values()) : 0,
+    of: (o.of || []).map(q => sh(cnt.get(gkey(Array.isArray(q) ? q : pack(genomeOf(q)))) || 0)), ms: Math.round(performance.now() - t0)};
+  chist.push(c);if (chist.length > CH) chist.shift();sparks();                // every census feeds the readout, the runner's too
+  return c;
+}
+
+// ---- the world panel and the address ----
+// μ slider: 0, then 1e-7 to 1e-1 in quarter decades
+const MU_STEPS = 25, muAt = i => i ? 10 ** (-7 + (i - 1) / 4) : 0;
+const muNow = () => meta.mu32 / 2 ** 32;
+// "1 in 15 000", two digits
+function muText(m) {
+  if (!m) return 'none';
+  const v = 1 / m, u = 10 ** Math.max(0, Math.floor(Math.log10(v) + 1e-9) - 1), n = Math.round(v / u) * u;
+  return '1 in ' + (n >= 1e6 ? +(n / 1e6).toFixed(1) + ' million' : String(n).replace(/\B(?=(\d{3})+$)/g, '\u202f'));
+}
+// The panel shows shares of 256 in per cent, and w, which counts halves, as what a stranger counts.
+const pct = v => +(v / 2.56).toFixed(v < 13 ? 1 : 0), SHOWN = {P: pct, K: pct, bw: pct, sw: pct, wlo: v => v / 2, whi: v => v / 2}, READ = {wlo: v => 2 * v, whi: v => 2 * v};
+for (const k of ['P', 'K', 'bw', 'sw']) READ[k] = v => Math.round(2.56 * v);
+// presets are rules for the square; at radius 1 the disc is the same cells
+const nameOf = q => meta.shape && q.r > 1 ? undefined : (PRESETS.find(p => p[1] === ruleText(q)) || [])[0];
+const FIELDS = ['r', 'w', 'b0', 'b1', 's0', 's1'];
+function speciesRows() {
+  const box = $('sp');box.textContent = '';
+  species.forEach((q, n) => {
+    const d = document.createElement('div');d.className = 'sp';
+    const fixed = k => k === 'b1' && meta.bw || k === 's1' && meta.sw;   // set by the window width
+    const half = k => k === 'w' ? 2 : 1, inp = (k, lab, min, max) => `<input id="sp${n}-${k}" type="number" step="${1 / half(k)}" min="${min / half(k)}" max="${max / half(k)}" value="${q[k] / half(k)}" aria-label="kind ${n + 1} ${lab}"${fixed(k) ? ' disabled' : ''}>`;
+    const m = size(q.r);
+    d.innerHTML = `<div class="row"><span class="sw" style="background:${gcol(q)}"></span><label class="lab" for="sp${n}-r">reach</label>${inp('r', 'reach', meta.rlo, meta.rhi)}`
+      + `<label class="lab w" for="sp${n}-w">strangers</label>${inp('w', 'strangers count', meta.wlo, meta.whi)}`
+      + (species.length > 1 ? `<button type="button" class="x" id="sp${n}-x" aria-label="Remove kind ${n + 1}" title="Remove">×</button>` : '') + '</div>'
+      + `<div class="row"><label class="lab" for="sp${n}-b0">born</label>${inp('b0', 'born from', 1, m)}<span>to</span>${inp('b1', 'born up to', 0, m)}</div>`
+      + `<div class="row"><label class="lab" for="sp${n}-s0">stays</label>${inp('s0', 'stays from', 0, m)}<span>to</span>${inp('s1', 'stays up to', 0, m)}<span class="of">of ${m}</span></div>`;
+    box.append(d);
+    for (const k of FIELDS) $(`sp${n}-${k}`).onchange = e => {species[n] = fit({...species[n], [k]: Math.round(half(k) * e.target.value)}, meta);seedWorld()};
+    if (species.length > 1) $(`sp${n}-x`).onclick = () => {species.splice(n, 1);seedWorld()};
+  });
+  $('add').disabled = species.length >= 6;
+}
+function address() {
+  return `sp=${species.map(gText).join(';')}&mu32=${meta.mu32}&r=${meta.rlo}..${meta.rhi}&w=${meta.wlo}..${meta.whi}&kin=${meta.kin}&L=${meta.L}&D=${meta.D}&P=${meta.P}&bw=${meta.bw}&sw=${meta.sw}&K=${meta.K}&shape=${meta.shape}&prof=${meta.prof}${meta.fair ? `&fair=${meta.fair}` : ''}&start=${start.layout},${start.density}&seed=${meta.seed}`;
+}
+function readAddress(h) {
+  h = decodeURIComponent(h.replace(/^#/, ''));
+  if (!h.includes('=')) {const q = parseRule(h);if (q) species = [q];return}     // a phase 1 address: one rule
+  const a = Object.fromEntries(h.split('&').map(kv => {const i = kv.indexOf('=');return [kv.slice(0, i), kv.slice(i + 1)]}));
+  const pair = (t, lo, hi) => {const m = /(-?\d+)\.\.(-?\d+)/.exec(t || '');return m ? {[lo]: +m[1], [hi]: +m[2]} : {}};
+  setMeta({...pair(a.r, 'rlo', 'rhi'), ...pair(a.w, 'wlo', 'whi'), ...(a.mu32 ? {mu32: +a.mu32} : {}), kin: +a.kin || 0, L: +a.L || 0, D: +a.D || 0, P: +a.P || 256, bw: +a.bw || 0, sw: +a.sw || 0, K: +a.K || 0, shape: +a.shape || 0, prof: +a.prof || 0, fair: +a.fair || 0, ...(a.seed ? {seed: +a.seed} : {})});
+  const sp = (a.sp || '').split(';').map(parseRule).filter(Boolean);
+  if (sp.length) species = sp;
+  const [lay, d] = (a.start || '').split(',');
+  if (lay) start.layout = lay === 'mixed' ? 'mixed' : 'patches';
+  if (d !== undefined && isFinite(+d)) start.density = Math.max(0, Math.min(1, +d));
+  return !!a.seed;
+}
+let shown = '';
+function showWorld() {
+  const one = species.length === 1, nm = one && nameOf(species[0]);
+  $('wname').textContent = (one ? (species[0].w === 2 ? ruleText(species[0]) : gText(species[0])) + (nm ? ' · ' + nm : '') : `${species.length} kinds at the start`);
+  const key = address() + '|' + JSON.stringify(meta);
+  if (key !== shown) {
+    shown = key;
+    const f = document.activeElement?.id;
+    speciesRows();
+    if (f?.startsWith('sp') && $(f)) $(f).focus();          // rebuilt rows keep keyboard focus
+    const m = muNow();
+    $('mu').value = m ? Math.max(1, Math.min(MU_STEPS, Math.round(4 * (Math.log10(m) + 7)) + 1)) : 0;
+    $('muv').textContent = muText(m);
+    for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P', 'bw', 'sw', 'K', 'shape', 'prof', 'seed']) $(k).value = SHOWN[k] ? SHOWN[k](meta[k]) : meta[k];
+    $('lay').value = start.layout;$('dens').value = +(100 * start.density).toFixed(1);
+    try {history.replaceState(null, '', '#' + address())} catch {}
+  }
+}
+
+// ---- controls ----
+function setPaused(v) {paused = v;$('pause').setAttribute('aria-pressed', v);$('pause').textContent = v ? 'play' : 'pause'}
+$('pause').onclick = () => setPaused(!paused);
+const one = () => {setPaused(true);step(1)};
+$('one').onclick = one;
+const SPEEDS = [1, 2, 4, 8, 15, 30, 60, 120, 240, 480];       // generations per second
+let rate = SPEEDS[+$('spd').value];
+$('spd').oninput = e => {rate = SPEEDS[+e.target.value]};
+const restart = () => {seedWorld();say('restarted from seed ' + meta.seed)};
+$('restart').onclick = restart;
+const reseed = () => {seedWorld({seed: (Math.random() * 2 ** 32) >>> 0});say('seed ' + meta.seed)};
+$('reseed').onclick = reseed;
+const clear = () => {reset(null);say('cleared')};
+$('add').add(new Option('add a kind…', ''));
+PRESETS.forEach((p, i) => $('add').add(new Option(p[0], i)));
+$('add').onchange = e => {
+  const p = PRESETS[+e.target.value];e.target.value = '';
+  if (!p || species.length >= 6) return;
+  species.push(fit({...reshape(readRule(p[1]), 0, meta.shape), w: species[0]?.w ?? 2}, meta));seedWorld();say('added ' + p[0]);
+};
+$('mu').oninput = e => {$('muv').textContent = muText(muAt(+e.target.value))};
+$('mu').onchange = e => {setMeta({mu: muAt(+e.target.value)});seedWorld()};
+for (const k of ['rlo', 'rhi', 'wlo', 'whi', 'kin', 'L', 'D', 'P', 'bw', 'sw', 'K', 'prof']) $(k).onchange = e => {const v = +e.target.value;setMeta({[k]: READ[k] ? READ[k](v) : v});e.target.value = SHOWN[k] ? SHOWN[k](meta[k]) : meta[k];seedWorld()};   // shows the clamped value even when nothing changed
+// Switching the shape keeps every limit's share of the neighbourhood. Switching back with the species untouched restores the numbers
+// from before, so a look at the other shape does not round them twice.
+let before = null;
+$('shape').onchange = e => {
+  const from = meta.shape, to = +e.target.value, was = species.map(gText).join(';');
+  if (from === to) return;
+  const next = before?.now === was && before.shape === to ? before.species : species.map(q => reshape(q, from, to));
+  setMeta({shape: to});
+  before = {species, shape: from};
+  seedWorld({species: next});
+  before.now = species.map(gText).join(';');
+};
+$('seed').onchange = e => seedWorld({seed: +e.target.value});
+$('lay').onchange = e => seedWorld({layout: e.target.value});
+$('dens').onchange = e => seedWorld({density: Math.max(0, Math.min(1, e.target.value / 100))});
+$('tr').open = innerWidth > 640;
+// on a narrow screen there is room for one panel at a time
+for (const [a, b] of [['tr', 'mus'], ['mus', 'tr']]) $(a).addEventListener('toggle', () => {if ($(a).open && innerWidth <= 640) $(b).open = false});
+// data-help: what a control does, behind a "?" at the end of its row
+for (const [i, row] of [...document.querySelectorAll('[data-help]')].entries()) {
+  const b = document.createElement('button'), p = document.createElement('p'), of = row.querySelector('label')?.textContent || row.querySelector('button').textContent;
+  p.className = 'help';p.id = 'help' + i;p.textContent = row.dataset.help;p.hidden = true;
+  b.type = 'button';b.className = 'q';b.textContent = '?';b.setAttribute('aria-label', `About “${of}”`);b.setAttribute('aria-controls', p.id);b.setAttribute('aria-expanded', false);
+  b.onclick = () => {p.hidden = !p.hidden;b.setAttribute('aria-expanded', !p.hidden)};
+  row.append(b);row.after(p);
+}
+
+// One pointer pans; two pan by their midpoint and zoom by their spread.
+const pts = new Map();
+let hintGone = false;
+const hideHint = () => {if (!hintGone) {hintGone = true;$('hint').style.opacity = 0}};
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('pointerdown', e => {canvas.setPointerCapture(e.pointerId);hideHint();pts.set(e.pointerId, {x: e.clientX, y: e.clientY})});
+canvas.addEventListener('pointermove', e => {
+  const p = pts.get(e.pointerId);
+  if (!p) return;
+  if (pts.size === 1) {pan(e.clientX - p.x, e.clientY - p.y);p.x = e.clientX;p.y = e.clientY;return}
+  const [u, v] = pts.values(), mid = () => [(u.x + v.x) / 2, (u.y + v.y) / 2, Math.hypot(u.x - v.x, u.y - v.y)];
+  const [x0, y0, d0] = mid();
+  p.x = e.clientX;p.y = e.clientY;
+  const [x1, y1, d1] = mid();
+  pan(x1 - x0, y1 - y0);zoomAt(x1, y1, d1 / Math.max(1, d0));
+});
+const up = e => pts.delete(e.pointerId);
+canvas.addEventListener('pointerup', up);canvas.addEventListener('pointercancel', up);
+canvas.addEventListener('wheel', e => {e.preventDefault();zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0015)))}, {passive: false});
+addEventListener('keydown', e => {
+  if (/^(INPUT|SELECT)$/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === ' ') {if (e.target.tagName === 'BUTTON' || e.target.tagName === 'SUMMARY') return;setPaused(!paused);e.preventDefault()}
+  else if (k === 'p') setPaused(!paused); else if (k === '.') one();
+  else if (k === 'n') reseed(); else if (k === 'b') restart(); else if (k === 'c') clear();
+  else if (k === 'r') {cx = cy = N / 2;zoom = home();hold()}
+});
+
+// ---- music (evo/music.js) ----
+// While drive is set the loop calls it with the frame's ms instead of stepping, and it steps through play(n, settings): settings other than
+// the world's own, lent for those n generations only, so the panel and the address keep showing the world's own.
+// touch = {set, drops, all} lends further settings to some cells only: a cell uses touch.set on top with the chance its place has in that
+// generation, 1 - (1 - all)·(1 - each drop's), see field(). Drops count in generations, so a performance needs no clock.
+let drive = null;
+function play(n, set, touch) {const own = {...meta};Object.assign(meta, set);step(n, touch);Object.assign(meta, own)}
+// Draws one generation with these settings and drops it, so that their shader is ready before it is needed; touched: the same for the local pass
+function prepare(set, touched) {play(1, set, touched && {set: touched, all: 1});[src, dst] = [dst, src];gen--;bindState();sow(field({}, 0, N, true))}
+
+// ---- loop ----
+let last = performance.now(), slow = 0, tick = 0, cap = 32, owed = 0;
+function loop(now) {
+  resize();
+  const dt = Math.min(100, now - last);last = now;
+  // keep the frame rate: drop generations when frames run long, give them back when there is room
+  if (dt > 26) {if (++slow > 4 && cap > 1) {cap = Math.max(1, cap >> 1);slow = 0}} else if (dt < 19 && cap < 32 && tick % 30 === 0) cap++;
+  if (!paused && drive) drive(dt);
+  else if (!paused) {
+    owed = Math.min(owed + dt * rate / 1000, cap);
+    let n = Math.floor(owed);owed -= n;
+    if (n && !cbusy && now - clast > 3000) {step(n - 1);snap();step(1);pageCensus()} else step(n);
+  }
+  if (tick++ % 12 === 0) {count();hud()}
+  draw(dt / 1000);
+  requestAnimationFrame(loop);
+}
+resize();
+const seeded = location.hash.length > 1 ? readAddress(location.hash) : !!START.address && readAddress(START.address);
+programs();                                            // a shader that does not compile fails here, before the page reports itself ready
+seedWorld(seeded ? {} : {seed: (Math.random() * 2 ** 32) >>> 0});
+setTimeout(hideHint, 16000);
+window.__evo = {N, flat: v => {two = !!v}, calm: v => {soften = v}, step, count, reset, put, setMeta, seedWorld, state, census,
+  setRule: t => setRule(parseRule(t)), rule: () => ({...species[0]}), species: () => species.map(gText), meta: () => ({...meta}),
+  grid: () => {count();return Array.from(px, v => v & 1)},        // alive cells, row by row from the bottom
+  stats: () => ({gen, pop, alive: pop / (N * N), act, phase: phase()[0]}), pause: setPaused,
+  cam: (x, y, z) => {cx = x;cy = y;zoom = zclamp(z * dpr);hold()}, camera: () => ({cx, cy, zoom, zmin: zmin(), W, H, dpr}),
+  music: {drive: f => {drive = f}, play, prepare, open: h => {readAddress(h);seedWorld()}, now: () => ({gen, rate, cap, stirs, seeded: fromSeed, address: '#' + address(), view: {x: cx, y: cy, w: Math.min(N, W / zoom), h: Math.min(N, H / zoom)}})}};
+requestAnimationFrame(loop);
+</script>
+<script type="module">
+// Evo plays along with whatever this computer plays: tools/evo-music.py, which also serves the page, passes on the sound of the current
+// output device. It is analysed here and goes nowhere else.
+// Nothing is drawn over the world. The music moves its settings: generations per second, P and prof, none of which needs a restart,
+// and sows cells.
+// What each of them does to a running world was measured first (tools/evo-music-probe.mjs, PLAN.md "Music"):
+//   prof near instead of ring, for a tenth of a second   the stripes break into foam within a frame and knit together again in about 100 generations
+//   P down                                               motion falls by three quarters in 50 ms, stripes come out clean
+//   K                                                    nothing to see at once, but raised in loud parts one kind soon has the whole grid, and lowered
+//                                                        it fills with dense grain: never touched
+//   L                                                    lowering it kills all older cells in one step, the whole grid jumps: never touched
+//   settings lent to some cells only                     settled stripes heal at once, nothing to see; a low P there does hold a bloom
+//   sown cells of another genome                         seen at once, in their own colour; taken back by the residents within some 25 generations
+//   mu32                                                 nothing to see for half a second, and what it brings stays: never touched
+//   kin                                                  the world does not come back within the 0.65 s watched: never touched
+// An answer takes generations, not milliseconds, so a beat also brings a burst of them.
+// The analysis and the mapping are plain functions of the samples and the time, so tools/evo-music-*.mjs run the same code in Node.
+
+// ---- analysis ----
+const SIZE = 2048, BANDS = 24;
+const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+const ease = (dt, tau) => 1 - Math.exp(-dt / tau);
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let b = n >> 1;for (; j & b; b >>= 1) j ^= b;j ^= b;
+    if (i < j) {let t = re[i];re[i] = re[j];re[j] = t;t = im[i];im[i] = im[j];im[j] = t}
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const h = len >> 1, a = -2 * Math.PI / len;
+    for (let k = 0; k < h; k++) {
+      const c = Math.cos(a * k), s = Math.sin(a * k);
+      for (let i = k; i < n; i += len) {
+        const x = re[i + h] * c - im[i + h] * s, y = re[i + h] * s + im[i + h] * c;
+        re[i + h] = re[i] - x;im[i + h] = im[i] - y;re[i] += x;im[i] += y;
+      }
+    }
+  }
+}
+// Places a value within its own recent past: 0.5 is the usual, 0 and 1 are two usual deviations away. It learns fast at first.
+function relative(tau, least, first = .4) {
+  let mean = 0, dev = 0, seen = 0;
+  return (x, dt, learn = true) => {
+    if (learn) {
+      if (!seen) mean = x;
+      seen += dt;
+      const k = ease(dt, Math.min(tau, first + seen));
+      dev += (Math.abs(x - mean) - dev) * k;mean += (x - mean) * k;
+    }
+    return clamp(.5 + (x - mean) / (4 * Math.max(dev, least)));
+  };
+}
+const QUIET = -68, HEARD = -62;                         // dB below full scale: silence begins under the first and ends over the second
+// feed(samples, dt): the last SIZE samples and the seconds since the last call. All results are 0 to 1:
+//   on (0 in silence), loud, bass, mid, treble, bright (dark to bright), section (loudness over seconds against the last minute),
+//   beat (0, or the strength of an onset found in this call), pitch (of that onset: 0 only the lowest band rose, 1 only the highest),
+//   waits (1 while the bass is away for 3.5 s to a minute, after more than 6 s with it: it may come back at any moment),
+//   swell (0, or the strength of a slow rise, a bowed note or a pad, in music with few beats; pitch then is its own),
+//   opens (1 in the call in which a big part begins: the bass and the kick come in, or come back after 3.5 s without them, whatever the loudness;
+//   or everything had stopped for 1.8 s; or, in music without bass, it is loud again after 3.5 quiet seconds, or 8 dB louder than ever before).
+export function analyser(rateHz) {
+  const re = new Float64Array(SIZE), im = new Float64Array(SIZE), win = new Float64Array(SIZE), hann = new Float64Array(SIZE), hz = rateHz / SIZE;
+  // Two windows, two spectra out of one transform (one in the real part, one in the imaginary): win rises slowly and falls in the last
+  // 256 samples, so a new sound counts almost at once, but it smears; hann keeps the bands apart and is for the levels.
+  for (let i = 0; i < SIZE; i++) hann[i] = .5 - .5 * Math.cos(2 * Math.PI * (i + .5) / SIZE);
+  for (let i = 0; i < SIZE; i++) win[i] = i < SIZE - 256 ? Math.sin(Math.PI / 2 * i / (SIZE - 256)) ** 2 : Math.cos(Math.PI / 2 * (i - SIZE + 256) / 256) ** 2;
+  const edge = Array.from({length: BANDS + 1}, (_, i) => Math.round(35 * (13000 / 35) ** (i / BANDS) / hz));
+  for (let i = 1; i <= BANDS; i++) edge[i] = Math.max(edge[i], edge[i - 1] + 1);
+  const range = (lo, hi) => [Math.max(1, Math.round(lo / hz)), Math.min(SIZE / 2, Math.round(hi / hz))];
+  const lowest = [1, Math.max(2, Math.round(60 / hz))], three = [range(30, 160), range(160, 2000), range(2000, 12000)];
+  const rel = {loud: relative(15, 2), bass: relative(12, 2.5), mid: relative(12, 2.5), treble: relative(12, 2.5), bright: relative(12, .25), section: relative(45, 2.5, 6)};
+  const now = {on: 0, level: -100, loud: 0, bass: 0, mid: 0, treble: 0, bright: .5, section: .5, beat: 0, pitch: .5, opens: 0, swell: 0, waits: 0};
+  let soft = new Float64Array(BANDS), past = [], tick = 0, swells = .01, quiet = 0, ready = true, busy = 1;
+  // for swells: soft: smoothed bands, past: those of the last 0.4 s, busy: beats a second over the last seconds (at first it expects drums)
+  let was = new Float64Array(BANDS), was2 = was, usual = 0, spread = 0, since = 9, slow = null, sounding = 0, top = 1e-9, peak = -100, calm = 0, calmSum = 0, paused = 0, age = 0;
+  let deep = -100, away = 0, held = 0, bassy = false;                 // the lowest band: its loudest of the last minutes, seconds since it was last there, how long it had been there, whether this music has a bass at all
+  const smooth = (k, v, dt, up, down) => {now[k] += (v - now[k]) * ease(dt, v > now[k] ? up : down)};
+  return (x, dt) => {
+    let ms = 0;for (let i = SIZE / 2; i < SIZE; i++) ms += x[i] * x[i];
+    now.level = 10 * Math.log10(ms / (SIZE / 2) + 1e-12);
+    now.beat = now.opens = now.swell = 0;since += dt;now.waits = +(held > 6 && away > 3.5 && away < 60);quiet += dt;busy -= busy * ease(dt, 6);
+    if (now.level > HEARD || age) {
+      age += dt;calm += dt;away += dt;
+      if (now.level > peak - 4) {
+        const under = now.level - 10 * Math.log10(calmSum / Math.max(calm, dt) + 1e-12);      // how much quieter it was on average since it was last loud
+        if (age > 3 && (under > 10 && (bassy ? calm > 1.8 && away > 1.5 : calm > 6) || now.level > peak + 8)) {now.opens = 1;away = 0;held = dt}
+        if (calm > .5) paused = calm;
+        calm = calmSum = 0;
+      } else calmSum += dt * 10 ** (now.level / 10);
+      paused = Math.max(0, paused - 3 * dt * (calm < .2));peak = Math.max(peak - .15 * dt, now.level);
+    }
+    const sound = now.level > (sounding ? QUIET : HEARD);
+    now.on += ((sound ? 1 : 0) - now.on) * ease(dt, sound ? .05 : .35);
+    if (!sound) {
+      sounding = 0;past = [];was2 = was;was = new Float64Array(BANDS);usual -= usual * ease(dt, .6);spread -= spread * ease(dt, .6);
+      for (const k of ['loud', 'bass', 'mid', 'treble']) smooth(k, 0, dt, .1, .2);
+      return now;
+    }
+    sounding += dt;
+    for (let i = 0; i < SIZE; i++) {re[i] = x[i] * win[i];im[i] = x[i] * hann[i]}
+    fft(re, im);
+    const quick = (a, b) => {let s = 0;for (let i = a; i < b; i++) s += (re[i] + re[SIZE - i]) ** 2 + (im[i] - im[SIZE - i]) ** 2;return s / 4};
+    const pow = (a, b) => {let s = 0;for (let i = a; i < b; i++) s += (im[i] + im[SIZE - i]) ** 2 + (re[SIZE - i] - re[i]) ** 2;return s / 4};
+    const db = p => 10 * Math.log10(p + 1e-9);
+    const all = pow(1, SIZE / 2);
+    // The kick and the bass: up to about 70 Hz, under a voice. There: not far under the whole and under its own loudest
+    const low = db(quick(...lowest));
+    if (low > db(quick(1, SIZE / 2)) - 10 && low > deep - 10) {
+      if (age > 3 && (held ? held > 6 && (away > 3.5 || away > 1.5 && Math.max(paused, calm) > 1.5) : age - away < .1)) now.opens = 1;
+      held = away > 1.5 ? dt : held + Math.min(away, .5);away = 0;bassy ||= held > 6;deep = Math.max(deep, low);
+    }
+    deep -= .15 * dt;
+    smooth('loud', rel.loud(now.level, dt), dt, .03, .12);
+    ['bass', 'mid', 'treble'].forEach((k, i) => {
+      const p = pow(...three[i]), there = clamp((db(p) - db(all) + 40) / 12);      // a band 40 dB under the whole is not heard
+      smooth(k, there * rel[k](db(Math.max(p, all * 1e-4)), dt), dt, .03, .12);
+    });
+    slow = slow === null ? now.level : slow + (now.level - slow) * ease(dt, Math.min(3, .3 + sounding));
+    now.section += (rel.section(slow, dt, sounding > 1.5) - now.section) * ease(dt, 1);
+    // onsets: how much the bands rose since the call before last, in a log scale against the loudest band of the recent past
+    const lev = new Float64Array(BANDS), P = new Float64Array(BANDS);let most = 0, cen = 0, sum = 0;
+    for (let b = 0; b < BANDS; b++) {const p = quick(edge[b], edge[b + 1]);lev[b] = p;most = Math.max(most, p);const a = Math.sqrt(pow(edge[b], edge[b + 1]));P[b] = a * a;cen += a * b;sum += a}
+    smooth('bright', rel.bright(cen / (sum + 1e-9), dt), dt, .08, .2);
+    top = Math.max(most, top * Math.exp(-dt / 4));
+    for (let b = 0; b < BANDS; b++) lev[b] = Math.log(1 + 300 * lev[b] / top);
+    let rise = 0, high = 0;for (let b = 0; b < BANDS; b++) {const v = Math.max(0, lev[b] - Math.max(was[b], was2[b]));rise += v;high += b * v}
+    if (rise > 0) high /= rise * (BANDS - 1);
+    rise /= BANDS;
+    // Swells: sound that rises too slowly for an onset (bowed notes, pads). How much the smoothed bands rose in 0.4 s, against what is usual here;
+    // only in music with less than a beat in two seconds, and 1.5 s after the last.
+    let grown = 0, where = 0;const before = past[0];
+    for (let b = 0; b < BANDS; b++) {soft[b] += (Math.sqrt(P[b] / top) - soft[b]) * ease(dt, .12);if (before) {const v = Math.max(0, soft[b] - before[b]);grown += v;where += b * v}}
+    if (grown > 0) where /= grown * (BANDS - 1);
+    grown /= BANDS;tick += dt;
+    if (tick >= .05) {tick = 0;past.push(Float64Array.from(soft));if (past.length > 8) past.shift()}
+    if (past.length === 8 && sounding > 1) {
+      if (grown < swells) ready = true;
+      if (ready && busy < .5 && quiet > 1.5 && grown > .004 && grown > 2 * swells) {now.swell = clamp(.3 + .1 * (grown / swells - 2));now.pitch = where;ready = false;quiet = 0}
+      swells += (grown - swells) * ease(dt, 4);
+    }
+    const over = rise - usual - 4 * spread;
+    if (over > .05 && since > .11) {now.beat = clamp(over / .8, .15);now.pitch = high;since = quiet = 0;busy += 1 / 6}
+    // what is usual is learnt from capped rises, or the beats of a sparse track would lift their own threshold
+    const k = ease(dt, Math.min(1.2, .1 + sounding)), r = Math.min(rise, usual + 2 * spread + .04);spread += (Math.abs(r - usual) - spread) * k;usual += (r - usual) * k;
+    was2 = was;was = lev;
+    return now;
+  };
+}
+
+// ---- mapping ----
+// Four ways to move: 'blooms' (a beat sows a disc of another kind, which the residents then take back), 'beats' (a beat breaks the whole
+// pattern), 'tone' (dark sound ring, middle flat, bright near), 'gentle' (pace only).
+// All of them: loudness sets the pace and P. Lifespan stays the world's own: lowering L kills every
+// cell older than the new one in the same step, all over the grid.
+export const MOVES = [['blooms', 'sows a bloom'], ['beats', 'breaks the whole pattern'], ['tone', 'follows the tone'], ['gentle', 'does nothing']];
+// Everything that shapes the blooms. A pair is for low and for high sounds (kick, hi-hat), with what lies between in between.
+// The tools change any of it without an edit: 'blooms:kin=0,area=.04/.02' (tuned() below).
+export const BLOOM = {
+  area: [.03, .012],          // of the view, for the strongest beat
+  least: 10, most: 28,        // radius in cells: a smaller one is gone within a few frames
+  amount: .5,                 // the slider in the panel: 0 none, 0.5 the values here, 1 those in `top`; the area grows evenly from 0 to twice
+  cap: .2,                    // share of the view that all blooms of any one second may cover; small ones get 0.6 of it, an opening 0.75. While the bass is
+                              // away beats get 0.4 of that, so that there is room when it comes back. The one limit against
+                              // flashes: whatever the music and the settings, less than the quarter of the picture that counts as a flash
+  kin: 6,                     // sows the most common genome there, moved by this many mutation notches; 0: strangers
+  r: [6, 2],                  // neighbourhood radius: strangers have it, kin move one step toward it (wide: broad stripes, small: fine grain)
+  fill: 0,                    // share of the sown cells that live; 0: those that lived before, so that the pattern stays and changes colour
+  soft: .33, softer: .8,      // share of the radius over which the edge is ragged; softer: for a slow rise in music without drums
+  hold: .5, slow: 22,         // it lasts so many seconds; inside it each cell acts only so many times a second whatever the pace, or it would be
+                              // healed before it is seen; slow 0: not slowed
+  weak: .5,                   // a beat of strength 0 has this share of the area of the strongest
+  pitch: [.3, .65],           // the analyser's pitch that counts as low and as high
+  main: .6,                   // beats over this share of the strongest of the last seconds are strong ones
+  hits: .55,                  // share of the area for the others; 0: none
+  faint: .25,                 // others under this share of the strongest sow nothing
+  gap: [.18, .12],            // least time in seconds between two strong ones (and from one to a small one), and after a small one to the next small one
+  many: 6,                    // blooms at a time; a strong beat takes the place of the oldest
+  opening: 5, rest: 8,        // so many at once, across the view, when a big part begins, and not again for so many seconds
+  pan: [.08, .35],            // a sound this far to one side begins to be placed there, and is placed there
+  pace: [160, 400],           // generations a second in the quietest and in the loudest music
+  dip: .45,                   // share of the world's own P in the quietest music
+  top: {area: 2, gap: .5, most: 40, hits: .9, faint: .05, many: 8},       // at amount 1: area and gap as factors, the others in place of those above
+};
+const SLOTS = 8;                                       // the most drops of a kind the shaders take
+// BLOOM (or a changed one) at an amount from 0 to 1
+export function strength(R, amount) {
+  const a = clamp(amount), u = Math.max(0, 2 * a - 1), mix = k => R[k] + (R.top[k] - R[k]) * u, grow = a < .5 ? 2 * a : 1 + (R.top.area - 1) * u;
+  return {...R, on: a > 0, area: R.area.map(v => v * grow), gap: R.gap.map(v => v * (1 + (R.top.gap - 1) * u)), least: R.least * Math.sqrt(Math.min(1, 2 * a)), most: mix('most'), hits: mix('hits'), faint: mix('faint'), many: Math.min(SLOTS, Math.round(mix('many')))};
+}
+// 'blooms:area=.04/.02,kin=0' -> {mode, over}. a/b is a pair, a single number for a pair means both.
+export function tuned(text) {
+  const [mode, list = ''] = String(text).split(/:(.*)/s), over = {};
+  if (!MOVES.some(m => m[0] === mode)) throw new Error(`no such way to move: ${mode}`);
+  for (const kv of list.split(',').filter(Boolean)) {
+    const [k, v] = kv.split('='), n = String(v).split('/').map(Number), pair = Array.isArray(BLOOM[k]);
+    if (!(k in BLOOM) || k === 'top' || !v || n.some(isNaN) || n.length > (pair ? 2 : 1)) throw new Error(`cannot read ${kv}`);
+    over[k] = pair ? [n[0], n[n.length - 1]] : n[0];
+  }
+  return {mode, over};
+}
+// A new world boils for its first few thousand generations (the base world changes 41% of its cells a generation at 3 000 and 4% at 5 000), and
+// nothing the music does can be seen in that. So a world younger than this is first grown at the full pace, some seconds. 0: off.
+export const YOUNG = 6000;
+const FAST = 480, REST = 60;
+// P inside a bloom goes in these steps, so that a recording does not get a new set of drops with every frame
+const SLOW = [4, 6, 8, 11, 16, 22, 32, 45, 64, 90, 128];
+// Generations to make this frame out of what is owed: always an even number. Parts of a world can flip every generation; with an odd
+// number a frame, the screen would show that as flicker, up to 30 flashes a second in large patches. now: a bloom waits, so at least two.
+export const due = (owed, cap = 32, now = false) => 2 * Math.floor(Math.max(now ? 2 : 0, Math.min(owed, Math.max(2, cap))) / 2);
+const step8 = v => 8 * Math.round(v / 8);
+// over: changes to BLOOM
+export function mapper(over = {}) {
+  const base = {...BLOOM, ...over}, two = (v, t) => Array.isArray(v) ? v[0] + (v[1] - v[0]) * t : v, r3 = v => Math.round(v * 1000) / 1000;
+  let burst = 0, held = 0, broken = 0, since = 9, tone = 2, strong = 0, usual = 0, was = 1e9;  // usual: the pace of the last second or so; was: that of the last frame
+  let wait = 0, waitStrong = 0, waitOpen = 0, clock = 0, count = 0, blooms = [], sown = [];     // a bloom: {born, life in generations, drops}; sown: [when, share of the view]
+  // Where a drop lands: evenly spread over the view, each far from the one before (the R2 sequence), begun at a place given by the seed.
+  // A sound on one side pulls it there.
+  const place = (seed, pan, view) => {
+    const u = q => {const v = Math.imul(seed ^ q, 0x9e3779b1) >>> 0;return (v ^ v >>> 15) % 65536 / 65536}, side = clamp((Math.abs(pan) - base.pan[0]) / (base.pan[1] - base.pan[0]));
+    count++;
+    const x = (u(1) + count * .7548776662) % 1, y = (u(2) + count * .5698402910) % 1;
+    return [view.x + view.w * .84 * ((1 - side) * (x - .5) + side * (clamp(.5 + pan) - .5 + .15 * (x - .5))), view.y + view.h * .84 * (y - .5)].map(Math.round);
+  };
+  // f: what the analyser returned; own: the world's own meta-rules; rate: its own generations a second; where: the generation this frame
+  // starts from, the part of the grid in view (its middle and size, in cells) and how far to the right the sound is (-1 to 1).
+  // Gives {rate, set}, while there are blooms touch = {set, drops, all} for play(), and now: true when a new one waits to be sown.
+  // amount: the strength of the blooms now.
+  return (f, own, rate, mode, dt, {gen = 0, view = {x: 128, y: 128, w: 256, h: 256}, pan = 0, amount = base.amount} = {}) => {
+    const R = strength(base, amount), V = view.w * view.h, hold = Math.max(2, Math.round(R.hold * (usual ||= rate)));
+    since += dt;held -= dt;if (held <= 0) burst *= Math.exp(-dt / .12);broken -= dt;wait -= dt;waitStrong -= dt;waitOpen -= dt;clock += dt;
+    strong *= Math.exp(-dt / 5);
+    blooms = mode === 'blooms' ? blooms.filter(b => gen - b.born < b.life) : [];
+    while (sown.length && clock - sown[0][0] >= 1) sown.shift();
+    let now = false;
+    // sows a disc: area as a share of the view, t from 0 (low) to 1 (high), limit: the share it may still take. False when there is no room for it
+    const bloom = (area, t, limit, pan, soft = R.soft) => {
+      const cells = a => Math.sqrt(Math.max(0, a) * V / Math.PI), least = Math.min(R.least, cells(.05)), w = r3(Math.min(clamp(cells(area), least, R.most), cells(limit)));
+      if (w < .7 * least || w < 2) return false;
+      while (blooms.length >= R.many) blooms.shift();
+      const [x, y] = place(own.seed, pan, view), at = {x, y, born: gen, strength: 1, speed: 0};
+      const drops = [{...at, width: w, edge: r3(soft * w), life: 1, sow: {r: Math.round(two(R.r, t)), kin: R.kin, fill: R.fill, turn: count}}];
+      if (R.slow) drops.push({...at, width: w + 4, edge: 6, life: hold});
+      blooms.push({born: gen, life: R.slow ? hold : 1, drops});sown.push([clock, Math.PI * w * w / V]);
+      return now = true;
+    };
+    const room = share => share * (f.waits && !f.opens ? .4 : 1) * R.cap - sown.reduce((s, q) => s + q[1], 0);
+    if (mode === 'blooms' && R.on && R.opening && f.opens && waitOpen <= 0) {
+      const each = room(.75) / R.opening;                // the rest is for the next beat
+      for (let i = 0; i < R.opening; i++) bloom(R.area[0], i / Math.max(1, R.opening - 1), each, 0);
+      if (now) {waitOpen = R.rest;wait = waitStrong = R.gap[0]}
+    }
+    // music without drums: a slow rise sows a small one with a wide, thin edge
+    if (mode === 'blooms' && R.on && f.swell && wait <= 0 && blooms.length < R.many && bloom(R.area[1] * (.5 + .5 * f.swell), clamp((f.pitch - R.pitch[0]) / (R.pitch[1] - R.pitch[0])), room(.6), pan, R.softer)) wait = waitStrong = R.gap[0];
+    if (f.beat) {
+      strong = Math.max(strong, f.beat);
+      const s = f.beat / strong, main = s > (mode === 'blooms' ? R.main : .6);
+      if (mode === 'blooms') {
+        const t = clamp((f.pitch - R.pitch[0]) / (R.pitch[1] - R.pitch[0])), size = (R.weak + (1 - R.weak) * f.beat) * (main ? 1 : R.hits);
+        if (R.on && size > 0 && (main ? waitStrong <= 0 : wait <= 0 && s >= R.faint && blooms.length < R.many) && bloom(two(R.area, t) * size, t, room(main ? 1 : .6), pan)) {
+          wait = R.gap[main ? 0 : 1];if (main) waitStrong = R.gap[0];
+        }
+      } else {
+        // a strong beat gets the full pace for a moment, the small ones between (hats, notes) a nudge
+        if (main) held = .06;
+        burst = Math.max(burst, main ? 1 : .6 * s);
+        // at most once in 0.46 s whatever the music does: it changes the light of the whole picture, and three flashes a second are the limit
+        if (mode === 'beats' && since > .46 && main) {broken = .075 + .05 * f.beat;since = 0}
+      }
+    }
+    const on = f.on, lo = Math.min(rate, REST), hi = Math.max(rate, FAST), pace = clamp(.15 * f.section + .95 * f.loud - .05);
+    const lively = mode === 'blooms' ? R.pace[0] * (R.pace[1] / R.pace[0]) ** pace * clamp(rate / 60, 1 / 8, 1.2) : lo * (hi / lo) ** (mode === 'gentle' ? pace : Math.max(pace * .6, burst));
+    const out = {rate: rate * (lively / rate) ** on, set: {}, now}, set = out.set;
+    if (mode === 'blooms') out.rate = Math.min(out.rate, 1.45 * was);      // out of a silence too it gathers pace over a few frames
+    was = out.rate;usual += (was - usual) * ease(dt, .8);
+    // blooms run on to their end, into a silence too
+    if (blooms.length) out.touch = {set: R.slow ? {P: Math.min(own.P, SLOW.reduce((a, b) => Math.abs(Math.log(b * usual / 256 / R.slow)) < Math.abs(Math.log(a * usual / 256 / R.slow)) ? b : a))} : {}, drops: blooms.flatMap(b => b.drops.filter(d => gen - d.born < d.life)), all: 0};
+    if (on < .02) return out;
+    const mix = (a, b, t) => a + (b - a) * t;
+    set.P = clamp(step8(own.P * mix(1, mix(R.dip, 1, Math.max(f.loud, mode === 'beats' || mode === 'tone' ? burst : 0)), on)), 1, own.P);
+    if (mode === 'beats' && broken > 0) set.prof = own.prof === 1 ? 2 : 1;
+    if (mode === 'tone') {                              // with a margin, so it does not flicker between two
+      const b = f.bright, up = [.72, 9, .5], down = [.4, .62, -9];     // by prof: 0 flat, 1 near, 2 ring
+      if (since > .34) {const next = b > up[tone] ? (tone === 2 ? 0 : 1) : b < down[tone] ? (tone === 1 ? 0 : 2) : tone;if (next !== tone) {tone = next;since = 0}}
+      if (on > .5) set.prof = tone;
+    }
+    for (const k in set) if (set[k] === own[k]) delete set[k];
+    return out;
+  };
+}
+
+// ---- performances: every generation since the world's seed, with the settings it was made with ----
+// {evo: 1, page, frames: [ms, generations, index into sets, ...], sets, cells}. sets[0] is {}: the world's own settings.
+// ms 0 marks generations made while no music played; a replay runs through them without waiting.
+// With blooms also touches (touches[0] is null: none) and touched: [frame, index into touches, ...], one pair where it changes. Drops
+// count from the seed, as `born` does. Performances from before have neither.
+export function recorder() {
+  const frames = [], sets = [{}], touches = [null], touched = [], index = new Map([['{}', 0]]), index2 = new Map([['null', 0]]);let gen = 0, ms = 0, now = 0;
+  const at = (list, map, v) => {const key = JSON.stringify(v);let i = map.get(key);if (i === undefined) {i = list.length;list.push(JSON.parse(key));map.set(key, i)}return i};
+  return {frames, sets, touches, touched, get gen() {return gen}, get ms() {return ms},
+    add(t, n, set, touch = null) {
+      const k = at(touches, index2, touch);
+      if (k !== now) {touched.push(frames.length / 3, k);now = k}
+      frames.push(Math.round(t * 10) / 10, n, at(sets, index, set));gen += n;ms += t;
+    }};
+}
+// the touch of every frame of a performance, asked for in order
+export function touchesOf(p) {
+  let k = 0, now = null;
+  return frame => {while (p.touched && k < p.touched.length && p.touched[k] <= frame) {now = p.touches[p.touched[k + 1]];k += 2}return now || undefined};
+}
+// a fingerprint of all cells: alive, age and genome
+export function cellsOf(s) {
+  let h = 0;
+  for (let i = 0; i < s.alive.length; i++) if (s.alive[i]) for (const v of [i, s.age[i], s.genome[4 * i], s.genome[4 * i + 1], s.genome[4 * i + 2], s.genome[4 * i + 3]]) h = (Math.imul(h, 0x01000193) ^ v) >>> 0;
+  return h;
+}
+
+// ---- the page ----
+if (typeof document !== 'undefined') page();
+function page() {
+  const $ = id => document.getElementById(id), evo = window.__evo, world = evo.music;
+  const say = (t = '') => {$('mus-say').textContent = t};
+  for (const [v, t] of MOVES) $('mus-moves').add(new Option(t, v));
+  const about = () => {$('mus-bloom').disabled = $('mus-moves').value !== 'blooms'};
+  $('mus-moves').value = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'gentle' : 'blooms';about();$('mus-moves').onchange = about;
+  // how much blooms: remembered on this computer
+  const KEY = 'evo-bloom', amount = $('mus-bloom');
+  try {const v = localStorage.getItem(KEY);if (v !== null && +v >= 0 && +v <= 100) amount.value = v} catch {}
+  amount.oninput = () => {try {localStorage.setItem(KEY, amount.value)} catch {}};
+
+  let kind = '', name = '', address = '', hear = null, started = 0, heard = 0;
+  let feed = null, map = null, rec = null, stirs = -1, sound = false,   // sound: the record is whole, from the seed on
+    owed = 0, playing = null, last = {}, over = {}, young = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : YOUNG;
+  const buf = new Float32Array(SIZE);
+
+  // the record starts at the world's seed; generations made while no music played go in as one stretch
+  function sync() {
+    const w = world.now();
+    if (!rec || w.stirs !== stirs || w.gen < rec.gen) {rec = recorder();stirs = w.stirs;address = w.address;sound = w.seeded}
+    if (w.address !== address) sound = false;                  // a setting of its own was changed without a restart
+    if (w.gen > rec.gen) rec.add(0, w.gen - rec.gen, {});
+  }
+  function begin() {
+    for (const prof of [0, 1, 2]) world.prepare({prof});
+    world.prepare({}, {P: 40});
+    feed = analyser(RATE);map = mapper(over);owed = 0;kind = 'sound';playing = null;last = {};
+    $('mus-on').setAttribute('aria-pressed', true);document.body.classList.add('playing');$('mus').open = true;
+    evo.pause(false);sync();world.drive(drive);
+  }
+  function drive(ms) {
+    sync();
+    const dt = ms / 1000;hear.read(buf, dt);
+    const w = world.now(), growing = w.gen < young, f = feed(buf, dt), m = map(f, evo.meta(), w.rate, $('mus-moves').value, dt, {gen: w.gen, view: w.view, pan: f.beat || f.swell ? hear.pan() : 0, amount: growing ? 0 : amount.value / 100});
+    owed = Math.min(owed + dt * m.rate, Math.max(2, w.cap));
+    if (growing) {m.set = {};delete m.touch;m.now = false;owed = w.cap}
+    const n = due(owed, w.cap, m.now);owed = growing ? 0 : owed - n;
+    world.play(n, m.set, m.touch);rec.add(ms, n, m.set, m.touch);          // the record after the play: that is where a bloom gets its genome
+    if (f.on > .05) heard = performance.now();
+    last = {f: {...f}, rate: m.rate, set: m.set, touch: m.touch, n, ms, growing};
+    meters(f, m, growing && Math.round(100 * w.gen / young));
+    $('mus-save').disabled = false;
+  }
+  const bars = ['loud', 'bass', 'mid', 'treble'];
+  let lit = 0;
+  function meters(f, m, grown) {
+    for (const k of bars) $('mus-' + k).style.transform = `scaleX(${f[k].toFixed(3)})`;
+    lit = f.beat ? 1 : lit * .85;$('mus-beat').style.opacity = .15 + .85 * lit;
+    const k = new Set(m.touch?.drops.map(d => d.born)).size;
+    $('mus-now').textContent = grown !== false ? `growing the world: ${grown}%` : `${Math.round(m.rate)} gen/s · ${['flat', 'near', 'ring'][m.set.prof ?? evo.meta().prof]}${k ? ` · ${k} bloom${k > 1 ? 's' : ''}` : ''}`;
+  }
+  function stop() {
+    world.drive(null);document.body.classList.remove('playing');playing = null;hear?.end();hear = null;kind = '';if (bar) {bar.hidden = true;$('mus-on').textContent = 'play music'}
+    $('mus-on').setAttribute('aria-pressed', false);$('mus-name').textContent = 'off';$('mus-now').textContent = '';
+    for (const k of bars) $('mus-' + k).style.transform = 'scaleX(0)';
+    say();
+  }
+
+  // What the computer plays, from tools/evo-music.py: the monitor of the current output, stereo floats at 48 kHz.
+  // It comes in blocks of 21 ms. read() hands out the last SIZE samples behind a clock that runs evenly through them, a block and a half
+  // back, and as far back as the output itself is late (a Bluetooth headset), as far as the output says so.
+  const RATE = 48000, RING = 1 << 17;
+  function source(body) {
+    const ring = new Float32Array(RING), side = new Float32Array(RING), reader = body.getReader();let got = 0, pos = 0, came = performance.now(), rest = new Uint8Array(0), late = 0;
+    const me = {ended: null, late: ms => {late = Math.max(0, Math.min(1, (ms - 40) / 1000)) * RATE}, end() {me.ended = null;reader.cancel().catch(() => {})}, at: () => pos,
+      // where the last 20 ms lie: -1 all left, 1 all right
+      pan() {let l = 0, r = 0;for (let k = Math.max(0, Math.round(pos) - 1024); k < Math.round(pos); k++) {const m = ring[k & RING - 1], s = side[k & RING - 1];l += (m - s) ** 2;r += (m + s) ** 2}return (r - l) / (r + l + 1e-9)},
+      read(out, dt) {
+        if (performance.now() - came > 300) return out.fill(0);
+        pos += dt * RATE;
+        const err = got - 1536 - late - pos;pos = Math.max(0, Math.min(got, pos + (Math.abs(err) > 6000 ? err : err * .05)));
+        for (let i = 0, k = Math.round(pos) - SIZE; i < SIZE; i++, k++) out[i] = k < 0 ? 0 : ring[k & RING - 1];
+      }};
+    (async () => {
+      try {
+        for (;;) {
+          const {done, value} = await reader.read();if (done) break;
+          const b = new Uint8Array(rest.length + value.length);b.set(rest);b.set(value, rest.length);
+          const n = b.length >> 3, f = new Float32Array(b.buffer, 0, 2 * n);rest = b.slice(8 * n);came = performance.now();
+          for (let i = 0; i < n; i++) {const k = got + i & RING - 1;ring[k] = (f[2 * i] + f[2 * i + 1]) / 2;side[k] = (f[2 * i + 1] - f[2 * i]) / 2}
+          got += n;
+        }
+      } catch {}
+      me.ended?.();
+    })();
+    return me;
+  }
+  // A published page has no helper beside it. There the music is a file of the visitor's: the page plays it, and hears it before the
+  // speakers do. The file stays on the device.
+  const FILES = !/^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname);
+  let ctx = null, pick = null, bar = null, list = [];
+  const clock = s => `${s / 60 | 0}:${String(s % 60 | 0).padStart(2, '0')}`;
+  // a song: {node, at, length, go(seconds), hold(bool), end(), done}. An audio element plays a file of any length without loading it whole;
+  // where the page may not use one, or it cannot read the file, the file is decoded in one piece.
+  async function streamed(file) {
+    const el = new Audio(), url = URL.createObjectURL(file), me = {done: null, get at() {return el.currentTime}, get length() {return el.duration || 0},
+      go(t) {el.currentTime = t}, hold(v) {v ? el.pause() : el.play().catch(() => {})}, end() {me.done = null;el.pause();el.removeAttribute('src');me.node?.disconnect();URL.revokeObjectURL(url)}};
+    el.src = url;el.load();
+    try {await new Promise((yes, no) => {el.onloadeddata = yes;el.onerror = no;setTimeout(no, 6000)})} catch {me.end();return null}
+    el.onended = () => me.done?.();me.node = ctx.createMediaElementSource(el);
+    return me;
+  }
+  async function decoded(file) {
+    let sound, src = null, from = 0, since = 0, held = true;
+    try {sound = await ctx.decodeAudioData(await file.arrayBuffer())} catch {return null}
+    const halt = () => {if (src) {src.onended = null;src.stop();src.disconnect();src = null}};
+    const me = {done: null, node: ctx.createGain(), length: sound.duration, get at() {return Math.min(sound.duration, held ? from : from + ctx.currentTime - since)},
+      go(t) {from = t;if (!held) {held = true;me.hold(false)}},
+      hold(v) {if (v === held) return;if (v) {from = me.at;held = true;return halt()}halt();held = false;since = ctx.currentTime;src = ctx.createBufferSource();src.buffer = sound;src.connect(me.node);src.onended = () => {from = 0;held = true;src = null;me.done?.()};src.start(0, from)},
+      end() {me.done = null;halt();me.node.disconnect()}};
+    return me;
+  }
+  // The same as source() above, for a song. The analysis waits as long as the output does (a Bluetooth headset is late).
+  function heardFrom(song) {
+    const wait = ctx.createDelay(1), split = ctx.createChannelSplitter(2), mix = ctx.createAnalyser(), l = ctx.createAnalyser(), r = ctx.createAnalyser(), x = new Float32Array(1024);let held = false;
+    mix.fftSize = SIZE;l.fftSize = r.fftSize = 1024;song.node.connect(ctx.destination);song.node.connect(wait);wait.connect(mix);wait.connect(split);split.connect(l, 0);split.connect(r, 1);
+    const power = n => {n.getFloatTimeDomainData(x);let s = 0;for (const v of x) s += v * v;return s};
+    return {at: () => song.at * RATE, get held() {return held}, hold(v) {held = v;song.hold(v)}, end() {song.end();wait.disconnect()},
+      pan() {const a = power(l), b = power(r);return b ? (b - a) / (a + b + 1e-9) : 0},
+      read(out) {wait.delayTime.value = Math.max(0, Math.min(.8, (ctx.outputLatency || 0) - .03));if (held) return out.fill(0);mix.getFloatTimeDomainData(out)}};
+  }
+  const audio = () => {ctx ||= new AudioContext({sampleRate: RATE});ctx.resume();return ctx};
+  async function song(files) {
+    if (files) list = [...files];
+    const mine = ++asked, f = list.shift();if (!f) return;
+    stop();audio();$('mus').open = true;$('mus-name').textContent = 'starting';
+    const it = await streamed(f) || await decoded(f);
+    if (mine !== asked) return it?.end();
+    if (!it) {$('mus-name').textContent = 'off';say(`${f.name} cannot be played here`);return list.length ? song() : undefined}
+    const me = hear = heardFrom(it);name = f.name.replace(/\.[^.]+$/, '');begin();$('mus-name').textContent = name;me.hold(false);
+    it.done = () => {if (list.length) return song();stop();say('The music ended')};
+    bar.hidden = false;$('mus-on').textContent = 'stop music';const seek = $('mus-seek');
+    while (hear === me) {
+      if (!seek.matches(':active')) seek.value = it.length ? 1000 * it.at / it.length : 0;
+      $('mus-time').textContent = `${clock(it.at)} of ${clock(it.length)}`;$('mus-hold').textContent = me.held ? 'play' : 'pause';
+      seek.onchange = () => it.go(seek.value / 1000 * it.length);
+      if (me.held) heard = performance.now();
+      const t = performance.now() - heard > 4000 ? ctx.state === 'running' ? 'No sound in this part' : 'The browser holds the sound back: press pause, then play' : '';if (t !== $('mus-say').textContent && (t || /^No sound|^The browser/.test($('mus-say').textContent))) say(t);
+      await new Promise(r => setTimeout(r, 250));
+    }
+  }
+  if (FILES) {
+    pick = Object.assign(document.createElement('input'), {type: 'file', id: 'mus-file', accept: 'audio/*', multiple: true, hidden: true});
+    bar = Object.assign(document.createElement('div'), {className: 'row', hidden: true, innerHTML: '<button id="mus-hold" type="button">pause</button><input id="mus-seek" type="range" min="0" max="1000" value="0" aria-label="place in the music"><span id="mus-time"></span>'});
+    $('mus-say').before(pick, bar);
+    pick.onchange = () => {const f = [...pick.files];pick.value = '';if (f.length) song(f)};
+    $('mus-hold').onclick = () => {if (hear?.hold) {audio();hear.hold(!hear.held)}};
+    $('mus-on').title = 'Play music files from this device; the world follows (M)';
+    $('mus-on').textContent = 'play music';
+    $('hint').innerHTML = '<b>play music</b>, or drop a file here: the world follows it · <b>wheel</b> or <b>pinch</b> to zoom · <b>drag</b> to move';
+  }
+  const HELPER = 'start Evo with “python3 tools/evo-music.py”';
+  let asked = 0;
+  async function on() {
+    if (FILES) {audio();return pick.click()}
+    const mine = ++asked;let r;stop();$('mus-name').textContent = 'starting';
+    try {r = await fetch('/sound', {headers: {'X-Evo': '1'}})} catch {}
+    if (mine !== asked) return r?.body?.cancel();
+    const id = r?.headers.get('Evo-Id');
+    if (!r?.ok || !id) {const why = r?.status === 503 ? (await r.json()).error : `To hear this computer, ${HELPER}`;$('mus').open = true;$('mus-name').textContent = 'off';return say(why)}
+    const it = hear = source(r.body);name = '';begin();
+    it.ended = () => {stop();say(`The sound stopped: ${HELPER}`)};
+    started = +r.headers.get('Evo-Start');
+    // which output it is, and whether anything is heard
+    let told = '';heard = performance.now();
+    while (hear === it) {
+      let w = {};try {w = await (await fetch('/sound/from?id=' + id, {headers: {'X-Evo': '1'}})).json()} catch {}
+      if (hear !== it) return;
+      name = w.output || '';it.late(w.late || 0);
+      $('mus-name').textContent = name || 'no output';
+      const t = performance.now() - heard < 3000 ? '' : !w.output ? 'This computer has no sound output now' : !w.monitor ? 'The output cannot be heard' : `No sound from ${name}`;
+      if (t !== told) say(told = t);
+      await new Promise(r => setTimeout(r, 1000));
+    }
+  }
+  const off = () => {asked++;stop()}, toggle = () => kind || playing || $('mus-name').textContent === 'starting' ? off() : on();
+
+  // saving and playing a performance
+  function performance_() {
+    sync();
+    return {evo: 1, page: `?n=${evo.N}${address}`, generations: rec.gen, seconds: Math.round(rec.ms / 1000), cells: cellsOf(evo.state()), sets: rec.sets, frames: rec.frames, ...rec.touched.length ? {touches: rec.touches, touched: rec.touched} : {}};
+  }
+  function save() {
+    if (!sound) return say('This world did not start from its seed: restart it (B) to record');
+    const p = performance_(), a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(p)], {type: 'application/json'}));a.download = `evo-${p.generations}.json`;a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);say(`Saved ${p.generations} generations`);
+  }
+  async function load(f) {
+    let p;try {p = JSON.parse(await f.text())} catch {}
+    if (p?.evo !== 1 || !Array.isArray(p.frames) || !Array.isArray(p.sets)) return say(`${f.name} is not a performance`);
+    replay(p);
+  }
+  function replay(p, fast = false) {
+    const n = +/n=(\d+)/.exec(p.page)?.[1];
+    if (n !== evo.N) return say(`Recorded on a grid of ${n}: open this page with ?n=${n}, then load it again`);
+    off();world.open(p.page.slice(p.page.indexOf('#')));rec = null;
+    for (const s of p.sets) if (s.prof !== undefined) world.prepare(s);
+    if (p.touches?.[1]) world.prepare({}, p.touches[1].set);
+    playing = {p, touch: touchesOf(p), i: 0, left: 0, due: 0, done: 0, fast};
+    $('mus-name').textContent = 'replay';$('mus-on').setAttribute('aria-pressed', true);$('mus').open = true;document.body.classList.add('playing');
+    evo.pause(false);world.drive(again);
+  }
+  function again(ms) {
+    const {p} = playing, q = playing, F = p.frames;let room = Math.max(4, world.now().cap);
+    q.due += ms;
+    while (q.i < F.length && (q.fast || F[q.i] === 0 || q.due >= F[q.i])) {
+      const n = F[q.i + 1], k = Math.min(n - q.left, room);
+      world.play(k, p.sets[F[q.i + 2]], q.touch(q.i / 3));q.left += k;room -= k;q.done += k;
+      if (q.left < n) break;
+      if (F[q.i]) q.due = Math.min(q.due - F[q.i], 100);else q.due = 0;
+      q.left = 0;q.i += 3;
+      if (!room) break;
+    }
+    const quiet = q.i < F.length && F[q.i] === 0;
+    $('mus-now').textContent = quiet ? `up to the music: ${Math.round(100 * q.left / F[q.i + 1])}%` : `${Math.round(100 * q.done / p.generations)}%`;
+    if (q.i >= F.length) {stop();const same = cellsOf(evo.state()) === p.cells;evo.pause(true);say(same ? 'End of the performance: the same cells as recorded' : 'End of the performance: the cells differ from the recording')}
+  }
+
+  $('mus-on').onclick = toggle;$('mus-save').onclick = save;$('mus-load').onclick = () => $('mus-pick').click();
+  $('mus-pick').onchange = e => {const f = e.target.files[0];e.target.value = '';if (f) load(f)};
+  addEventListener('dragover', e => e.preventDefault());
+  addEventListener('drop', e => {e.preventDefault();const f = [...e.dataTransfer.files];if (!f.length) return;if (FILES && !/\.json$/i.test(f[0].name)) song(f);else load(f[0])});
+  // full screen: the panels hide while the pointer rests
+  const full = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+  $('mus-full').onclick = full;
+  $('mus-full').hidden = !document.fullscreenEnabled;
+  let rest = 0;const wake = () => {document.body.classList.remove('rest');clearTimeout(rest);if (document.fullscreenElement) rest = setTimeout(() => document.body.classList.add('rest'), 2000)};
+  addEventListener('pointermove', wake);addEventListener('keydown', wake);document.addEventListener('fullscreenchange', wake);
+  addEventListener('keydown', e => {
+    if (/^(INPUT|SELECT)$/.test(e.target.tagName) && e.target.type !== 'range' || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+    if (e.key.toLowerCase() === 'f') full();else if (e.key.toLowerCase() === 'm') toggle();
+  });
+  // for the tests, and for trying values by hand: __music.tune({area: [.05, .02]}), __music.young(0). amount moves the slider
+  const tune = o => {if (o.amount !== undefined) {amount.value = 100 * o.amount;amount.oninput()}over = {...over, ...o};map &&= mapper(over);return {...BLOOM, ...over}};
+  window.__music = {on, off, tune, young: v => {young = v}, replay, save, performance: performance_, last: () => last, kind: () => kind, name: () => name, busy: () => !!playing,
+    clock: () => ({start: started, at: hear ? hear.at() / RATE : 0})};
+}
+</script>
+</body>
+</html>

@@ -11,6 +11,8 @@
 
 The page hears what the current output device plays, whichever program it comes from, and follows when the output changes. The panel names the device and says so when no sound comes from it. It never listens to a microphone: anything that is not an output is passed on as silence. The volume does not matter, and what you hear does not change. It needs PipeWire (`pw-record`, `pw-dump`).
 
+**Without the server.** `dist/evo-music.html` is the same thing in one file, which opens from disk or can be published: **play music** asks for music files (or drop them on the page) and plays them one after another, with a pause button and a slider for the place in the song. The files stay on the device. A page that does not come from `tools/evo-music.py` cannot hear the rest of the computer.
+
 Keep Evo in front: a page behind another tab or fully covered draws about once a second. Play a YouTube video in another window or a tab behind. **F** is full screen; the panels hide while the pointer rests.
 
 **speed** is the pace in silence. With blooms, music runs the world at 160 (quiet) to 400 (loud) generations a second, about 300 on the test song. With music on, a slower setting slows all of it down. Under **advanced**, **a beat** chooses how the world answers:

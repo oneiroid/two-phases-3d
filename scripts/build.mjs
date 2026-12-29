@@ -37,6 +37,8 @@ writeFileSync(join(root, 'dist/artifact.html'), frag);
 console.log('built dist/two-phases-3d.html (%d bytes), dist/artifact.html (%d bytes)', html.length, frag.length);
 
 // The stand-alone pieces, each with the same two outputs: dist/<name>.html and dist/<name>-artifact.html. They have no imports to strip.
+// The published Evo starts in the ring world (evo/PLAN.md), the one that plays along with music; its frame has no address to say so.
+const RING = {n: 256, address: '#sp=R5,B25..42,S24..46,W-1;R3,B8..14,S6..14,W-1&mu32=279429&r=1..6&w=-1..-1&kin=3&L=160&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=2&start=patches,0.5&seed=2304955781'};
 for (const name of ['petri', 'life', 'evo']) {
   html = rd(`${name}/index.html`);
   swap(`<link rel="stylesheet" href="${name}.css">`, `<style>\n${rd(`${name}/${name}.css`)}</style>`);
@@ -44,6 +46,10 @@ for (const name of ['petri', 'life', 'evo']) {
   for (const [tag, file] of html.matchAll(/<script type="module" src="([\w-]+\.js)"><\/script>/g)) swap(tag, `<script type="module">\n${rd(`${name}/${file}`)}</script>`);
   if (/<script[^>]* src="[\w-]+\.js"/.test(html)) throw new Error(`${name}: a script was not inlined`);
   writeFileSync(join(root, `dist/${name}.html`), html);
+  if (name === 'evo') {                                   // the same page with that first world, also as a file to open from disk
+    html = html.replace('<script type="module">', () => `<script>window.EVO_START = ${JSON.stringify(RING)};</script>\n<script type="module">`);
+    writeFileSync(join(root, 'dist/evo-music.html'), html);
+  }
   const part = html
     .replace(/^<!doctype html>\s*/i, '')
     .replace(/<html[^>]*>\s*/i, '').replace(/<\/html>\s*$/i, '')
