@@ -56,7 +56,7 @@ Headless batch runs scored on those five. Random sampling first, to see where an
 
 ## Next steps
 
-Where it stands (2026-12-29). The best world so far is the **ring world**: disc, `L` 160, `K` 32, ring weights. It lives by episodes (one kind sweeps, others break it up) and still shows new patterns at 100 000 generations on four seeds.
+Where it stands (2026-12-29). The best world so far is the **ring world**: disc, `L` 160, `K` 32, ring weights. It lives by episodes (one kind sweeps, others break it up) and still shows new patterns at 100 000 generations on four seeds; after that it tends to fill with grain, and with half the mutation it does so much less ("Half the mutation, looked at for longer").
 
 ```
 /evo/index.html?n=256#sp=R5,B25..42,S24..46,W-1;R3,B8..14,S6..14,W-1&mu32=279429&r=1..6&w=-1..-1&kin=3&L=160&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=2&start=patches,0.5&seed=2304955781
@@ -64,7 +64,7 @@ Where it stands (2026-12-29). The best world so far is the **ring world**: disc,
 
 The tools that read `live/sweep4` start it as `4:10:shape=1:L=160:prof=2:K=32`. It plays along with music (`evo/MUSIC.md`), which the user finds the most promising part.
 
-1. **The climate** (phase 2n) with half or a quarter of the mutation: cleaner to look at, not richer by the numbers. The user's eye decides, side by side with the world as it is. A price for greed, tried first, made things worse.
+1. **Half the mutation as the default** of the ring world (`mu32=139715`): better on both measures over 250 000 generations, on four seeds. Waits for the user's eye on the side-by-side films.
 2. **Music on real tracks.** Everything so far is measured on made sound. The user's impressions decide; a Bluetooth headset has not been tried either.
 3. **The weights as a gene** (experiment C): built and piloted on `claude/evo-weight-gene-2f3656`, deferred by the user. The full test has not run; in the pilot ring took over in 15 of 16 starts.
 4. **Hardly varied so far:** air that looks in all directions instead of along rows and columns (never), the founding kinds and the grid size (one seed each).
@@ -123,8 +123,20 @@ Agreed beforehand, because A and C both add a gene: in the genome texel the weig
   - At the usual mutation, 100 000 generations, four seeds (`evo/notes/price-usual-mutation.jpg`, a picture every 10 000; rows for each seed: no price, life, life squared), the world as it is wins on all four: clean stripes and clear borders, where the price gives long stretches of mixed mosaic. Novelty late, seeds 7, 15, 2304955781, 5: 0.090, 0.081, 0.073, 0.076 without; 0.047, 0.039, 0.050, 0.066 with life; 0.058, 0.036, 0.051, 0.053 squared. Likely why: shorter lives mean more births, and every birth is a chance to mutate.
   - The price with a quarter of the mutation: 0.147 and 0.079 on seeds 5 and 7, but seed 7 died out at 94 000. The lowest birth count had climbed until nothing could be born.
 
-- **Slower mutation alone (2026-12-29).** Four seeds (5, 7, 15, 2304955781), 100 000 generations. Clean stripes for long stretches, new kinds come as waves with sharp borders. Half (`mu32=139715`): novelty late 0.066, 0.076, 0.120, 0.044; the last seed ends as grain (96% alive). A quarter (`69857`): 0.121, 0.073, 0.079, 0.046; seed 15 ends as grain (93%), the last seed keeps one stripe pattern from start to end.
-- **A climate (2026-12-29): open, built as phase 2n.** In one part of the grid a birth counts its neighbours for a quarter more, in the opposite part for a quarter less, and the two wander (`clim=64&year=50000`). The runs below used a scratch copy with a true sine in place of the text's `arch`.
+- **Half the mutation, looked at for longer (2026-12-29): the best change since the ring weights.** 250 000 generations, seeds 5, 15, 2304955781, 7 (`evo/notes/half-mutation-250000.jpg`: for each seed a row for the world as it is, for half the mutation, for half with the climate below; a picture every 25 000).
+
+  | | time over 85% alive | novelty late |
+  |---|---|---|
+  | as it is, `mu32=279429` | 20, 28, 44, 0% | 0.045, 0.037, 0.040, 0.053 |
+  | half, `mu32=139715` | 1, 4, 25, 0% | 0.063, 0.076, 0.072, 0.070 |
+  | half and the climate | 0, 0, 2, 6% | 0.065, 0.055, 0.060, 0.060 |
+  | the climate alone (seeds 5, 15) | 10, 35% | 0.034, 0.044 |
+
+  - As it is, the world tires in the second half: the upper survival limit of the median cell climbs from about half of all neighbours to 0.72 to 0.86 on three seeds, and dense grain stays. **100 000 generations were too few to see it**; at that length both mutation rates looked alike.
+  - With half the mutation the limit climbs less (0.53 to 0.80 at the end), and the world came out of grain by itself each time it fell in (seed 2304955781, twice). More new patterns late on all four seeds.
+  - The climate alone does not help. With half the mutation it may keep grain away on the seed that has most of it (25 to 2%), at the price of a little novelty; one seed, so not known.
+- **Slower mutation alone (2026-12-29).** Four seeds (5, 7, 15, 2304955781), 100 000 generations. Clean stripes for long stretches, new kinds come as waves with sharp borders. Half (`mu32=139715`): novelty late 0.066, 0.076, 0.120, 0.044; the last seed is grain at 100 000 (96% alive), and out of it again by 125 000. A quarter (`69857`): 0.121, 0.073, 0.079, 0.046; seed 15 ends as grain (93%), the last seed keeps one stripe pattern from start to end.
+- **A climate (2026-12-29): not needed, built as phase 2n, off.** In one part of the grid a birth counts its neighbours for a quarter more, in the opposite part for a quarter less, and the two wander (`clim=64&year=50000`). The runs below used a scratch copy with a true sine in place of the text's `arch`.
   - With slower mutation, the same four seeds (`evo/notes/climate-slower-mutation.jpg`; `m2` half the mutation without a climate, `x4` the world as it is, `h` climate and half, `s` climate and a quarter): moving borders almost all the time, and a kind draws dots where the climate is poor and stripes where it is rich. Novelty late: 0.102, 0.060, 0.071, 0.073 with half, 0.064, 0.081, 0.062, 0.072 with a quarter. The world as it is: 0.076, 0.090, 0.081, 0.073. So **it brings no more new patterns than the world as it is.**
   - Grain: none of the 8 runs ended in it, against 2 of 8 with slower mutation alone; too few to be sure. With half the mutation it is no cleaner than the world as it is (time over 85% alive: 0, 15, 0, 0% of the run against 5, 0, 0, 15%); with a quarter it is never there.
   - At the usual mutation it gives mosaic on one seed of two (0.037 and 0.070). A climate that stands still (40 000 generations) lets life adapt only weakly: the birth limits of the kinds in the rich and the poor part hardly differ.
