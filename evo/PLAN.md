@@ -64,11 +64,12 @@ Where it stands (2026-12-29). The best world so far is the **ring world**: disc,
 
 The tools that read `live/sweep4` start it as `4:10:shape=1:L=160:prof=2:K=32`. It plays along with music (`evo/MUSIC.md`), which the user finds the most promising part.
 
-1. **Half the mutation with the climate as the default** of the ring world (`mu32=139715&clim=64&year=50000`): hardly any grain, more new patterns late, alive at 500 000 generations on both seeds tried. Half the mutation alone can die out. Waits for the user's eye on the side-by-side films. The deeper question: nothing in the rule holds the birth and survival limits back from climbing.
+1. **Half the mutation with the climate as the default** of the ring world (`mu32=139715&clim=64&year=50000`): hardly any grain, more new patterns late, alive at 500 000 generations on both seeds tried. Half the mutation alone can die out. **The user's eye (2026-12-29), side by side with the world as it is:** with the climate slightly more alive early, "hugely more alive" late; half the mutation alone less alive early, more alive and much more interesting late; of the two, the one with the climate is better. Not made the default yet. The deeper question: nothing in the rule holds the birth and survival limits back from climbing.
 2. **Music on real tracks.** Everything so far is measured on made sound. The user's impressions decide; a Bluetooth headset has not been tried either.
 3. **The weights as a gene** (experiment C): built and piloted on `claude/evo-weight-gene-2f3656`, deferred by the user. The full test has not run; in the pilot ring took over in 15 of 16 starts.
 4. **Hardly varied so far:** air that looks in all directions instead of along rows and columns (never), the founding kinds and the grid size (one seed each).
 5. **World 2:45 without takeover:** a film, for its rimmed islands.
+6. **A nudge when a world wears out** (the user's idea, for later): dying out, going dull or filling with grain is acceptable if the world is more interesting before that, because the page can notice it and restart, reseed or stir the world by itself. So a world need not last 500 000 generations to be worth having, and settings dropped only because they end badly may deserve a second look for how they look before the end (mutation in seasons had the highest novelty late, but one seed died out at 166 000).
 
 Done: the round neighbourhood (phase 2h), the base world filmed on two seeds (https://claude.ai/artifact/My9RzMiMGXkpXquZpwV5jy, private to the user), distance weights for the whole world (phase 2i). The evidence for all three is in the progress log.
 
