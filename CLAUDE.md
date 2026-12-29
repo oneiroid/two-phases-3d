@@ -104,6 +104,8 @@ A fourth piece: kinds of life with heritable rules compete on one grid, and musi
 
 In the tools it is `4:10:shape=1:L=160:prof=2:K=32` (`seed=5` and any meta-rule can be added); that reads `live/sweep4/runs.jsonl`, so keep `live/sweep1` to `sweep4`.
 
+The ring world tires: past some 100 000 generations dense grain settles in. Half the mutation prevents most of it but can die out (birth limits climb past half of all neighbours); with `clim=64&year=50000` as well it did neither ("Half the mutation, looked at for longer" in the plan). For a candidate default look at 250 000 generations or more.
+
 ### The rule
 
 - A live cell carries a genome `(r, b0, b1, s0, s1, w)`, written `R5,B31..45,S30..57,W0`. A rule is outer totalistic: the centre never counts (Golly's `M0`). Meta-rules, the same for the whole world: `mu32`, `rlo`/`rhi`, `wlo`/`whi`, `kin` (what counts as family), `L` (longest life), `D` (air), `P` (update chance), `bw`/`sw` (fixed window widths), `K` (takeover), `shape` (disc), `prof` (distance weights), `fair` (not in use, address only), `clim`/`year` (a climate that wanders: births easier in one part, harder in another; off by default).
@@ -125,7 +127,6 @@ In the tools it is `4:10:shape=1:L=160:prof=2:K=32` (`seed=5` and any meta-rule 
 
 - `python3 tools/evo-music.py` serves the page on 127.0.0.1 and streams the monitor of the current output to it (never a microphone). The local page has no file to choose, by the user's wish. A page served from anywhere else cannot hear the computer: there **play music** asks for files and the page plays them (`FILES` in `evo/music.js`). `npm run build` writes that version as `dist/evo-music.html` (opens from disk) and `dist/evo-artifact.html` (to publish), both starting in the ring world (`EVO_START`). Check: `tools/evo-music-file.mjs`.
 - The music moves the generations per second, `P` and `prof`, and a beat sows a bloom (a disc of a related genome, `BLOOM`). It uses `__evo.music`: `drive(f)`, `play(n, set, touch)` (settings and cells lent for those generations only), `prepare(set)`. `analyser()`, `mapper()` and `recorder()` are plain functions, the same in Node.
-- The ring world tires: past some 100 000 generations dense grain settles in. Half the mutation prevents most of it but can die out (birth limits climb past half of all neighbours); with `clim=64&year=50000` as well it did neither ("Half the mutation, looked at for longer" in the plan). For a candidate default look at 250 000 generations or more.
 - Never let the music touch `L` (every older cell dies in one step), `K` (raised one kind sweeps, lowered it fills with grain), `kin` or `mu32`.
 - Keep the four things that hold large flashes under three a second: the calm light, an even number of generations a frame (`due()`), at most one break of the pattern in 0.46 s, blooms of any one second over at most `cap` (20%) of the view.
 - After a change: `evo-music-synth.mjs live/music/sound` once, then `evo-music-beats.mjs` and `evo-music-field.mjs` (known answers, no GPU), `evo-music-touch.mjs` (local passes, replay), `evo-music-ui.mjs` (also on `dist/evo.html`), `evo-music-file.mjs`. `EVO_SET='mu32=139715&clim=64&year=50000'` changes the world the music tools play. For what is seen: `evo-music-change`, `-sheet`, `-follow`, `-live` (real time), `-alive` (minutes of loud music), `-film`.
