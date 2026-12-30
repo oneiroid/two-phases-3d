@@ -40,7 +40,8 @@ summary::-webkit-details-marker{display:none}
 /* a row: name, control, unit, and a "?" that opens what it does below */
 .row{display:flex;align-items:center;gap:7px;margin-top:10px;font-size:11px}
 .lab{width:124px;flex:none;color:var(--ink)}
-.row>span,.row>select{flex:none}
+.row>span{flex:none}
+.row>select{flex:0 1 auto;min-width:0}
 .row input[type=range]{flex:1;width:auto;min-width:50px}
 .q{margin-left:auto;flex:none;width:24px;min-width:24px;height:24px;padding:0;border-radius:50%;border-color:transparent;font-size:11px;letter-spacing:0}
 .q[aria-expanded="true"]{color:var(--ink);border-color:var(--line)}
@@ -53,11 +54,13 @@ summary::-webkit-details-marker{display:none}
 input[type=number]{font:500 11px/1 var(--mono);width:48px;flex:none;box-sizing:border-box;color:var(--ink);background:rgba(5,7,10,.55);border:1px solid var(--line);border-radius:3px;padding:6px 5px;font-variant-numeric:tabular-nums;-moz-appearance:textfield;appearance:textfield}
 input::-webkit-inner-spin-button{display:none}
 #tr .wide{width:112px}
-#muv{color:var(--ink);white-space:nowrap}
+#muv,#climv{color:var(--ink);white-space:nowrap}
 #tr .sp{padding:2px 0 10px;border-bottom:1px solid var(--line)}
 #tr .sp .lab{width:48px}
 #tr .sp .lab.w{width:auto;margin-left:4px}
-#tr .sw{width:9px;height:9px;border-radius:2px;flex:none;margin-right:-2px}
+#tr .sw{-webkit-appearance:none;appearance:none;width:24px;height:24px;border:1px solid var(--line);border-radius:3px;padding:0;background:none;cursor:pointer;flex:none}
+#tr .sw::-webkit-color-swatch-wrapper{padding:2px}
+#tr .sw::-webkit-color-swatch,#tr .sw::-moz-color-swatch{border:0;border-radius:2px}
 #tr .of{margin-left:auto}
 #tr button.x{margin-left:auto;padding:4px 7px;font-size:12px}
 select{font:500 10px/1 var(--mono);letter-spacing:.04em;color:var(--ink);background:rgba(5,7,10,.55);border:1px solid var(--line);border-radius:3px;padding:6px 5px;cursor:pointer;max-width:100%}

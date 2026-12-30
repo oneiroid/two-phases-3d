@@ -21,9 +21,12 @@ export function offsets(r, shape = 0) {
   for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if (inside(i, j, r, shape)) o.push([i, j]);
   return o;
 }
+// Phase 2o: the weights of the round ring, a row per radius (the table in the plan).
+const ROUND = ['0c5', '02bdb', '041b9f88', '003469bcfdfd7', '000443558fddef0cb7', '000234654978cefdeff80cda', '0000146543655bfabefeedeffd00cdc', '000002344365449447bdecdeeed6cceed000bba', '0000012355555555556bf78aefffffffffd0fffffa000fec8', '00000001345554555555a6557dffbbdeffffefeeeff00feeeeb0000dda7'];
 // Phase 2i: weight of offset (i, j) in a count with radius r (zones: thirds of the disc's radius), and the total S(r).
 export function weight(i, j, r, prof = 0) {
   if (prof === 0) return 1;
+  if (prof === 3) {const t = Math.max(Math.abs(i), Math.abs(j)), u = Math.min(Math.abs(i), Math.abs(j));return parseInt(ROUND[r - 1]?.[t * (t + 1) / 2 + u] || '0', 16)}      // phase 2o
   const d2 = i * i + j * j, R2 = r * (r + 1), zone = d2 < R2 / 9 ? 'inner' : d2 < 4 * R2 / 9 ? 'middle' : 'outer';
   return prof === 1 ? {inner: 4, middle: 2, outer: 1}[zone] : {inner: 0, middle: 1, outer: 3}[zone];
 }

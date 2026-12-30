@@ -96,7 +96,7 @@ A third piece, on the branch `claude/life-rules`: the Game of Life and its famil
 
 A fourth piece: kinds of life with heritable rules compete on one grid, and music can play it. Raw WebGL 2, no shared code with the others. `evo/PLAN.md` is the reference: the exact rule and its amendments, the measures, what was tried and what came of it (progress log, "Own experiments"), next steps. `evo/MUSIC.md` tells how to use the music. Results go into the plan, not here.
 
-**The world to start from** ("ring world", the one the user could not stop watching; the page's own default is an old, duller pair):
+**The worlds to start from** are the presets in `WORLDS` in `evo/evo.js` ("Runs of three minutes" in the plan has how they were found); the page opens in the first. The ring world, the one the user could not stop watching, is among them; the published version opens in it:
 
 ```
 /evo/index.html?n=256#sp=R5,B25..42,S24..46,W-1;R3,B8..14,S6..14,W-1&mu32=279429&r=1..6&w=-1..-1&kin=3&L=160&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=2&start=patches,0.5&seed=2304955781
@@ -108,17 +108,17 @@ The ring world tires: past some 100 000 generations dense grain settles in. Half
 
 ### The rule
 
-- A live cell carries a genome `(r, b0, b1, s0, s1, w)`, written `R5,B31..45,S30..57,W0`. A rule is outer totalistic: the centre never counts (Golly's `M0`). Meta-rules, the same for the whole world: `mu32`, `rlo`/`rhi`, `wlo`/`whi`, `kin` (what counts as family), `L` (longest life), `D` (air), `P` (update chance), `bw`/`sw` (fixed window widths), `K` (takeover), `shape` (disc), `prof` (distance weights), `fair` (not in use, address only), `clim`/`year` (a climate that wanders: births easier in one part, harder in another; off by default).
+- A live cell carries a genome `(r, b0, b1, s0, s1, w)`, written `R5,B31..45,S30..57,W0`. A rule is outer totalistic: the centre never counts (Golly's `M0`). Meta-rules, the same for the whole world: `mu32`, `rlo`/`rhi`, `wlo`/`whi`, `kin` (what counts as family), `L` (longest life), `D` (air), `P` (update chance), `bw`/`sw` (fixed window widths), `K` (takeover), `shape` (disc), `prof` (distance weights: 0 flat, 1 near, 2 ring, 3 round, the ring made even in every direction; 2 locks into diagonal stripes), `fair` (not in use, address only), `clim`/`year` (a climate that wanders: births easier in one part, harder in another; off by default).
 - The text in `evo/PLAN.md` ("Phase 2 rule, exact" and the amendments) is followed literally, and the rule lives in three places that must agree bit for bit: the step shader in `evo/evo.js`, `tools/evo-ref.mjs` (written from the text, never from the shader) and `tools/evo-fast.c` (CPU stepper, AVX2, build line at its top). Write the text first.
 - After a change to the rule: `check2:` in both shapes with `tools/evo-shot.mjs` (one genome with mu32 0; two species in patches at w -2, 0 and 2; several mutating species with radii up to 10; a grid that is not a power of two), `npm run evo-ref`, and `node tools/evo-fast-test.mjs <binary>`. Also: the r-pentomino gives 116 cells at generation 1103 (`rule:R1,B3..3,S2..3`), Bosco's oscillator has period 166.
-- Limits are cell counts of the world's own shape (`M(r)`) and are only clamped when they come from an address, `seedWorld`, `put` or `setRule`. Only the panel converts them when the shape is switched (`reshape()`).
+- Limits are cell counts of the world's own shape (`M(r)`) and are only clamped when they come from an address, `seedWorld`, `put` or `setRule`. Only the panel converts them, when a kind's reach is changed (`sized()`).
 - State: an RG8 texture (alive, age) and an RGBA16UI genome texture (`X = b0 + 512r`, `Y = b1 + 512(w + 2)`, `Z = s0`, `W = s1`, zero when dead), written together. Alive in RG8 and `X != 0` must always agree; every writer keeps them in step.
 - The step has several shortcuts (folded wrap, tabled hash, late draws in the parent pick, `2k` for births in a one-genome area) that all give the literal rule's cells. Shaders are compiled per `shape`, `prof`, `fair` and with or without a climate, so what is off costs nothing. Time a change on one fixed state: a changing grid measures the grid.
 
 ### The page
 
 - `window.__evo`: `state()`, `setMeta(partial)` (no restart), `seedWorld({seed, species, density, layout, points})`, `put(x, y, rows, genome)`, `species()`, `meta()`, `census()`, `setRule(text)`, `step(n)`, `calm(seconds)`, `flat(on)` (plain colours, for the film tools). Every change in the panel restarts from the seed, and the address replays the run; a meta-rule left out means 0 (`P` 256).
-- The panel speaks in per cent where a meta-rule is a share of 256 and in halves for w (`SHOWN`, `READ`); only what a person changes is written back. `reach` and `mutation` are in view, the rest is under `advanced`. `data-help` on a row makes its "?".
+- The panel speaks in per cent where a meta-rule is a share of 256 and in halves for w (`SHOWN`, `READ`); only what a person changes is written back. What to start from, texture, reach, mutation and climate are in view, the rest is under `advanced`. Meta-rules that made no difference have no control (`shape`, `w`, `kin`, `D`, `P`, `sw`, `year`, layout and density) but still work from an address. A kind's colour comes from its rule unless one is chosen (`q.c`, `col=` in the address; `shade()` in the shader and the script must agree). `data-help` on a row makes its "?".
 - Zoom out stops where the grid covers 30% of the screen; every change of the view goes through `zclamp` and `hold()`.
 - Calm light: each of 16 x 16 areas changes its brightness over 0.35 s (`LIGHT`, `CALM`, `draw()`); only the drawing changes. Check: `tools/evo-light.mjs`.
 - `npm run evo-ui` drives the panel, address and keys; also run it on `dist/evo.html` after a build.
@@ -134,9 +134,10 @@ The ring world tires: past some 100 000 generations dense grain settles in. Half
 ### Experiments
 
 - On the GPU one job at a time: `flock /tmp/evo-gpu.lock <command>`, with `NODE_PATH=$(npm root -g)`; `GPU=1` for `evo-shot.mjs`, `GPU=0` for software in most others.
+- **Start here:** `python3 tools/evo-try.py <name> <world>[:k=v,...] ...` compares up to 16 worlds in under three minutes on the CPU, judged on their best stretch, not their end; a self-refreshing page and a sheet of pictures in `live/try/<name>/`. Differences under 0.15 on two seeds mean nothing. The user wants runs of three minutes at most.
 - `tools/evo-search.mjs <out> <gens> <every> known|sample|breed …` runs worlds, stores genomes and pictures, and scores them (`lively()` in `tools/evo-measure.mjs`). `EVO_PAGE='live/x/index.html?a=1&'` runs a scratch copy of the page, the way to try a rule before it is written into the three places; with the change off it must give the same `raw/` bytes.
 - `tools/evo-timelapse.mjs` makes films with a gallery page, `tools/evo-novelty.py` measures whether new textures still appear late, `tools/evo-cpufilm.mjs` films without a GPU, `tools/evo-sweep.mjs` was the first sweep's runner.
-- Judge by pictures and films. The scores are filters: neither `lively()` nor novelty orders good worlds, and both have rated grain or speckle high. Look at 100 000 generations and several seeds before believing a difference: at 40 000, or on two seeds, takeover 8 and 16 each looked better than 32 and were not.
+- Judge by pictures and films. The scores are filters: neither `lively()` nor novelty orders good worlds, and both have rated grain or speckle high. A world may wear out late if it was interesting before (the user's view); how long it lasts still takes 100 000 generations and several seeds to tell.
 - What goes wrong again and again: a kind that survives in any crowd takes over and the grid becomes dense grain (85% alive and more). Check the share alive and the leaders' upper survival limit.
 
 ## Known gaps

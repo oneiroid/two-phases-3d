@@ -60,7 +60,7 @@ if (process.argv[1]?.endsWith('evo-music-field.mjs')) {
   ok('nothing asked, nothing picked; a lending ring is gone at its reach; all 1 picks every cell', !none.n && !none.all && !late.n && chance(9, 9, 256, full) === 32768);
   // 3. the genome of a bloom: evo.js' own code with the base world's meta-rules, among residents of many kinds
   const base = {rlo: 1, rhi: 6, wlo: -1, whi: -1, bw: 47, sw: 0, shape: 1}, code = part_ => text.split(`// <${part_}>\n`)[1].split(`// </${part_}>`)[0], fn = (from, to) => text.slice(text.indexOf(from), text.indexOf(to));
-  const env = new Function('meta', 'RMAX', fn('const DISC = ', '\n\n// Genome texel') + ';' + fn('const size = ', '// The same rule for another shape') + code('colour') + code('stranger') + ';return {stranger, gcolor, fit, size}')(base, 10);
+  const env = new Function('meta', 'RMAX', fn('const DISC = ', '\n\n// Genome texel') + ';' + fn('const size = ', '// Reads R5,B34') + code('colour') + code('stranger') + ';return {stranger, gcolor, fit, size}')(base, 10);
   const share = q => q.b0 / env.size(q.r), apart = (a, b) => Math.hypot(...env.gcolor(a).map((v, i) => v - env.gcolor(b)[i])), seenBy = {kin: [], strangers: []};let greedy = 0, off = 0, same = 0;
   for (let i = 0; i < 300; i++) {
     const r = 2 + (rnd() * 5 | 0), m = env.size(r), g = env.fit({r, b0: (.1 + .3 * rnd()) * m, b1: 0, s0: (.1 + .25 * rnd()) * m, s1: (.45 + .25 * rnd()) * m, w: -1}, base);

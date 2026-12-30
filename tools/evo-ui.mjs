@@ -18,11 +18,48 @@ const print = () => E(() => {const s = window.__evo.state();let h = 0;for (let i
 // what is folded away opens like for a person
 const unfold = () => E(() => {for (const d of document.querySelectorAll('#tr, #tr details')) d.open = true});
 const hold = () => E(() => {window.__evo.pause(true);window.__evo.seedWorld()});   // the page may have run a few frames before the pause
-await page.goto(base);await page.waitForFunction(() => window.__evo);await hold();
+const OLD = '#sp=R5,B31..45,S30..57,W0;R3,B11..17,S8..18,W0&r=1..10&w=-2..2&seed=';      // the old pair on the square, every meta-rule off
+// the worlds to start from: the page opens in the first, and each opens as a world of its own and is recognised from its address
+{
+  await page.goto(base);await page.waitForFunction(() => window.__evo);await hold();
+  const names = await page.$$eval('#preset option', o => o.map(x => x.textContent)), first = await hash(), seen = new Set();
+  ok('the page opens in the first world of the list', (await page.$eval('#preset', e => e.value)) === '0' && names.length >= 5, names.join(', '));
+  await E(() => {document.getElementById('tr').open = true});
+  for (let i = names.length; i--;) {await page.selectOption('#preset', '' + i);seen.add(await hash());if ((await page.$eval('#preset', e => e.value)) !== '' + i) ok('recognised: ' + names[i], false)}
+  ok('every one is another world, and the first comes back as it was', seen.size === names.length && first.replace(/&seed=.*/, '') === (await hash()).replace(/&seed=.*/, ''));
+  ok('all of them are round', (await E(() => window.__evo.meta().shape)) === 1 && [...seen].every(h => h.includes('&shape=1&')));
+  await set('#rhi', 4);ok('a change makes it a world of your own', (await page.$eval('#preset', e => e.selectedOptions[0].textContent)) === 'a world of your own');
+  await page.selectOption('#preset', '0');ok('and choosing it again brings it back', (await hash()).replace(/&seed=.*/, '') === first.replace(/&seed=.*/, '') && names.length === (await page.$$('#preset option')).length);
+}
+// the kinds: every one has a colour of its own that can be changed, and a new one fits the world and looks unlike the others
+{
+  await E(() => {for (const d of document.querySelectorAll('#tr, #kinds')) d.open = true});
+  const cols = () => page.$$eval('#sp .sw', s => s.map(e => e.value)), rules = () => E(() => window.__evo.species()), apart = c => Math.min(...c.flatMap((a, i) => c.slice(i + 1).map(b => Math.hypot(...[1, 3, 5].map(k => parseInt(a.slice(k, k + 2), 16) - parseInt(b.slice(k, k + 2), 16))))));
+  while ((await rules()).length < 6) await page.click('#add');
+  const r = await rules(), c = await cols(), m = await E(() => window.__evo.meta());
+  ok('six kinds, all different, colours apart', new Set(r).size === 6 && apart(c) > 60 && (await page.$eval('#add', e => e.disabled)), `${apart(c).toFixed(0)}  ${c.join(' ')}  ${r.join(' ')}`);
+  ok('each within the reach of the world', r.every(t => {const q = +/R(\d+)/.exec(t)[1];return q >= m.rlo && q <= m.rhi}));
+  await page.click('#sp1-x');ok('removing one leaves the others their colours', (await cols()).join() === c.filter((_, i) => i !== 1).join() && (await rules()).join() === r.filter((_, i) => i !== 1).join());
+  await E(() => window.__evo.step(4));const was = await print();
+  const paint = async (i, v) => {await page.$eval(`#sp${i}-c`, (e, v) => {e.value = v;e.dispatchEvent(new Event('input', {bubbles: true}));e.dispatchEvent(new Event('change', {bubbles: true}))}, v)};
+  await paint(0, '#ff8000');ok('a new colour: kept in the address, the world goes on', (await cols())[0] === '#ff8000' && /&col=ff8000,/.test(await hash()) && (await print()) === was, await hash());
+  // on the screen: a grid of nothing but that kind is drawn in that colour
+  const shot = async () => {await E(() => {const e = window.__evo;e.flat(true);e.calm(0);e.reset(null);e.put(64, 64, Array(60).fill('O'.repeat(60)), e.species()[0]);e.cam(64, 64, 12);document.querySelectorAll('.hud,#hint').forEach(x => {x.style.visibility = 'hidden'});return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))});
+    const b64 = (await page.screenshot({clip: {x: 636, y: 396, width: 12, height: 12}})).toString('base64');await E(() => document.querySelectorAll('.hud,#hint').forEach(x => {x.style.visibility = ''}));
+    return page.evaluate(async t => {const i = await createImageBitmap(await (await fetch('data:image/png;base64,' + t)).blob()), c = new OffscreenCanvas(12, 12).getContext('2d');c.drawImage(i, 0, 0);const d = c.getImageData(0, 0, 12, 12).data;let b = [0, 0, 0];for (let k = 0; k < d.length; k += 4) if (d[k] + d[k + 1] + d[k + 2] > b[0] + b[1] + b[2]) b = [d[k], d[k + 1], d[k + 2]];return b}, b64)};
+  const drawn = await shot();ok('and drawn on the grid', Math.hypot(drawn[0] - 255, drawn[1] - 128, drawn[2]) < 12, drawn.join());
+  const link = await E(() => location.href);await page.goto('about:blank');await page.goto(link);await page.waitForFunction(() => window.__evo);await hold();
+  ok('the address brings the colours back', (await cols())[0] === '#ff8000');
+  await E(() => {for (const d of document.querySelectorAll('#tr, #kinds')) d.open = true});
+  const shares = async () => {const q = /R(\d+),B(\d+)\.\.(\d+),S(\d+)\.\.(\d+)/.exec((await rules())[0]).slice(1).map(Number), of = +/\d+/.exec(await page.$eval('#sp .of', e => e.textContent))[0];return [q[0], q[1] / of, q[3] / of, q[4] / of]}, a = await shares();
+  await set('#sp0-r', a[0] === 4 ? 5 : 4);const b = await shares();
+  ok('another reach keeps the limits\' shares', a[0] !== b[0] && a.slice(1).every((v, i) => Math.abs(v - b[i + 1]) < .03), `${a.map(v => v.toFixed(2))} -> ${b.map(v => v.toFixed(2))}`);
+}
+await page.goto('about:blank');await page.goto(base + OLD + 5);await page.waitForFunction(() => window.__evo);await hold();
 // the panel: few controls at first, the rest behind "advanced", an explanation behind every "?"
 {
   const seen = () => page.$$eval('#tr .lab, #tr .q', e => e.filter(x => x.checkVisibility()).map(x => x.textContent).join(' '));
-  ok('at first only reach and mutation show', (await seen()) === 'reach ? mutation ?', await seen());
+  ok('at first a few settings show', (await seen()) === 'start from ? texture ? reach ? mutation ? climate ?', await seen());
   await page.click('#adv > summary');
   ok('advanced opens the rest', /takeover \?/.test(await seen()) && !/born/.test(await seen()), await seen());
   const q = await page.$$('.q'), rows = await page.$$eval('.row > label.lab', l => l.filter(x => !x.closest('#sp') && !x.closest('.row').querySelector('.q')).map(x => x.textContent));
@@ -30,7 +67,7 @@ await page.goto(base);await page.waitForFunction(() => window.__evo);await hold(
   const b = await page.$('button[aria-label="About “takeover”"]'), text = () => page.$eval('#' + id, p => p.checkVisibility() && p.textContent), id = await b.getAttribute('aria-controls');
   ok('closed to begin with', !(await text()) && (await b.getAttribute('aria-expanded')) === 'false');
   await b.click();ok('"?" opens it under its row', /challenged/.test(await text()) && (await b.getAttribute('aria-expanded')) === 'true');
-  await page.selectOption('#prof', '1');ok('and it stays open while a setting changes', !!(await text()));await page.selectOption('#prof', '0');
+  await page.selectOption('#prof', '1');ok('and it stays open while a setting changes', !!(await text()));await E(() => {window.__evo.setMeta({prof: 0});window.__evo.seedWorld()});
   await b.click();ok('and closes it', !(await text()));
   await E(() => {for (const d of document.querySelectorAll('#mus, #mus details')) d.open = true});
   const wide = await E(() => [...document.querySelectorAll('#tr, #mus, #tr .row, #mus .row, #tr .scroll')].filter(e => e.checkVisibility() && e.scrollWidth > e.clientWidth + 1).map(e => e.id || e.textContent.slice(0, 30)));
@@ -38,7 +75,7 @@ await page.goto(base);await page.waitForFunction(() => window.__evo);await hold(
 }
 await unfold();
 ok('the default world has two species and μ 0', (await E(() => window.__evo.species().length)) === 2 && (await E(() => window.__evo.meta().mu32)) === 0 && (await t()) === '2 kinds at the start' && (await page.$eval('#muv', e => e.textContent)) === 'none', await t());
-ok('each species shows its colour', (await page.$$eval('#sp .sw', s => s.map(e => getComputedStyle(e).backgroundColor))).filter((c, i, a) => a.indexOf(c) === i).length === 2);
+ok('each species shows its colour', (await page.$$eval('#sp .sw', s => s.map(e => e.value))).filter((c, i, a) => a.indexOf(c) === i).length === 2);
 ok('the address carries species, meta-rules, start and seed', /^#sp=R.+;R.+&mu32=0&r=1\.\.10&w=-2\.\.2&kin=0&L=0&D=0&P=256&bw=0&sw=0&K=0&shape=0&prof=0&start=patches,0\.5&seed=\d+$/.test(await hash()), await hash());
 
 // a link replays the same run
@@ -47,27 +84,17 @@ const run = await print(), link = await E(() => location.href);
 await page.goto('about:blank');await page.goto(link);await page.waitForFunction(() => window.__evo);await unfold();await hold();await E(() => window.__evo.step(12));
 ok('the address replays the run', (await print()) === run, run);
 
-// phase 2h: the shape. The panel converts the limits, an address and the calls never do
+// phase 2h: the shape has no control any more; an address and the calls set it, and never convert limits
 {
   const sp = () => E(() => window.__evo.species().join(' ')), sh = () => E(() => window.__evo.meta().shape), open = async h => {await page.goto('about:blank');await page.goto(base + h);await page.waitForFunction(() => window.__evo);await unfold();await hold()};
-  await open('#sp=R5,B32..45,S30..57,W0;R3,B11..17,S8..18,W0&seed=5');
-  const sq = await print(), was = await sp();
-  await page.selectOption('#shape', '1');
-  ok('shape input: meta, address and neighbourhood size', (await sh()) === 1 && (await hash()).includes('&shape=1&') && (await page.$eval('#sp .of', e => e.textContent)) === 'of 96', await t());
-  ok('the panel keeps the limits\' shares', (await sp()) === 'R5,B26..36,S24..46,W0 R3,B8..13,S6..14,W0' && (await page.$eval('#sp0-b0', e => e.value)) === '26', await sp());
-  ok('and restarts from the same seed', (await E(() => window.__evo.meta().seed)) === 5 && (await E(() => window.__evo.stats().gen)) === 0);
-  await page.selectOption('#shape', '0');
-  ok('switching back restores the limits and the world', (await sp()) === was && (await print()) === sq, await sp());
-  await page.selectOption('#shape', '1');await set('#sp0-b0', 27);await page.selectOption('#shape', '0');
-  ok('after an edit it converts again', (await sp()) === 'R5,B34..45,S30..58,W0 R3,B11..17,S8..19,W0', await sp());
+  const was = 'R5,B32..45,S30..57,W0 R3,B11..17,S8..18,W0';
   await open('#sp=R5,B32..45,S30..57,W0;R3,B11..17,S8..18,W0&shape=1&seed=5');
-  ok('limits in an address are taken as they are', (await sh()) === 1 && (await sp()) === was && (await page.$eval('#shape', e => e.value)) === '1', await sp());
+  ok('limits in an address are taken as they are', (await sh()) === 1 && (await sp()) === was && (await page.$eval('#sp .of', e => e.textContent)) === 'of 96', await sp());
   await E(() => window.__evo.seedWorld({species: ['R5,B31..45,S30..57,W0']}));
   ok('and in seedWorld', (await sp()) === 'R5,B31..45,S30..57,W0', await sp());
   await E(() => {window.__evo.setMeta({shape: 0});window.__evo.setMeta({shape: 1});window.__evo.reset(null);window.__evo.put(9, 9, ['O'], 'R7,B75..170,S99..176,W1')});
   ok('setMeta and put change no limits', (await sp()) === 'R5,B31..45,S30..57,W0' && (await E(() => window.__evo.state().genome.filter(Boolean).join())) === [75 + 512 * 7, 170 + 512 * 3, 99, 176].join(), await sp());
-  await page.selectOption('#add', '3');
-  ok('a preset added to a disc world is converted', (await sp()) === 'R5,B31..45,S30..57,W0 R7,B89..176,S88..176,W0', await sp());
+  await E(() => window.__evo.seedWorld());
   const link = await E(() => location.href);await E(() => window.__evo.step(6));const run = await print();
   await page.goto('about:blank');await page.goto(link);await page.waitForFunction(() => window.__evo);await unfold();await hold();await E(() => window.__evo.step(6));
   ok('the address replays a disc world', (await print()) === run, run);
@@ -79,22 +106,23 @@ await page.goto('about:blank');await page.goto(base + '#R5,C0,M1,S34..58,B34..45
 // phase 2i: the weights change no limit, and the address carries them
 {
   const sp = () => E(() => window.__evo.species().join(' ')), was = await sp();
-  await page.selectOption('#prof', '2');
-  ok('weight input: meta, address, limits untouched', (await E(() => window.__evo.meta().prof)) === 2 && (await hash()).includes('&prof=2&') && (await sp()) === was, await t());
-  await page.selectOption('#prof', '0');
+  await page.selectOption('#prof', '3');
+  ok('texture input: meta, address, limits untouched', (await E(() => window.__evo.meta().prof)) === 3 && (await hash()).includes('&prof=3&') && (await sp()) === was, await t());
+  await E(() => {window.__evo.setMeta({prof: 2});window.__evo.seedWorld()});ok('old weights show while a world has them', (await page.$eval('#prof', e => e.selectedOptions[0].textContent)) === 'bold, old weights');
+  await E(() => {window.__evo.setMeta({prof: 0});window.__evo.seedWorld()});
 }
 ok('a Golly M1 string in the address loads Bosco as one species, on the square', (await E(() => window.__evo.meta().shape)) === 0 && (await t()) === 'R5,B34..45,S33..57 · Bosco', await t());
 await set('#sp0-r', 3);
-ok('radius input changes the species', (await E(() => window.__evo.species()[0])) === 'R3,B34..45,S33..48,W2', await E(() => window.__evo.species()[0]));
+ok('radius input changes the species', (await E(() => window.__evo.species()[0])) === 'R3,B14..18,S13..23,W2', await E(() => window.__evo.species()[0]));
 ok('limits are clamped to the neighbourhood', (await page.$eval('#sp .of', e => e.textContent)) === 'of 48');
 await set('#sp0-b0', 0);
 ok('birth from nothing is refused', (await page.$eval('#sp0-b0', e => e.value)) === '1');
-ok('the address follows', (await hash()).startsWith('#sp=R3,B1..45,S33..48,W2&'), await hash());
+ok('the address follows', (await hash()).startsWith('#sp=R3,B1..18,S13..23,W2&'), await hash());
 await set('#sp0-w', -.5);
-ok('what a stranger counts for one kind, in halves', (await E(() => window.__evo.species()[0])) === 'R3,B1..45,S33..48,W-1');
+ok('what a stranger counts for one kind, in halves', (await E(() => window.__evo.species()[0])) === 'R3,B1..18,S13..23,W-1');
 
-await page.selectOption('#add', '0');
-ok('a preset adds a species', (await E(() => window.__evo.species())).join(' ') === 'R3,B1..45,S33..48,W-1 R1,B3..3,S2..3,W-1' && (await t()) === '2 kinds at the start', (await E(() => window.__evo.species())).join(' '));
+await page.click('#add');
+ok('a kind is added', (await E(() => window.__evo.species().length)) === 2 && (await t()) === '2 kinds at the start', (await E(() => window.__evo.species())).join(' '));
 await page.click('#sp1-x');
 ok('× removes a species', (await E(() => window.__evo.species().length)) === 1 && !(await page.$('#sp0-x')));
 
@@ -104,46 +132,31 @@ for (const [m, s] of [[279429, '1 in 15\u202f000'], [2 ** 32 * .1, '1 in 10'], [
 await page.focus('#mu');await page.keyboard.press('Home');
 ok('μ slider goes to 0', (await E(() => window.__evo.meta().mu32)) === 0 && (await page.$eval('#muv', e => e.textContent)) === 'none');
 
-await E(() => window.__evo.setMeta({wlo: -2, whi: 2}));await set('#wlo', -.5);ok('strangers count: halves in the panel, whole numbers in the address', (await E(() => window.__evo.meta().wlo)) === -1 && (await hash()).includes('&w=-1..2&') && (await page.$eval('#wlo', e => e.value)) === '-0.5' && (await page.$eval('#whi', e => e.value)) === '1');
-await set('#wlo', 0);
-ok('w range clamps the species', (await E(() => window.__evo.meta().wlo)) === 0 && (await E(() => window.__evo.species()[0])).endsWith(',W0'), await E(() => window.__evo.species()[0]));
 await set('#rhi', 2);
 ok('radius range clamps the species', (await E(() => window.__evo.meta().rhi)) === 2 && (await E(() => window.__evo.species()[0])).startsWith('R2,'), await E(() => window.__evo.species()[0]));
 await set('#rlo', 5);
 ok('radius range stays ordered', (await E(() => [window.__evo.meta().rlo, window.__evo.meta().rhi].join())) === '5,5');
 
-await set('#kin', 3);
-ok('kin input: meta and address', (await E(() => window.__evo.meta().kin)) === 3 && (await hash()).includes('&kin=3&'));
-await set('#kin', 40);
-ok('kin is clamped to 15', (await E(() => window.__evo.meta().kin)) === 15 && (await page.$eval('#kin', e => e.value)) === '15');
 await set('#L', 64);
 ok('lifespan input: meta and address', (await E(() => window.__evo.meta().L)) === 64 && (await hash()).includes('&L=64&'));
 ok('seeded ages are below the lifespan', await E(() => {const s = window.__evo.state();return s.alive.some(Boolean) && s.alive.every((a, i) => !a || s.age[i] < 64)}));
-await set('#D', 2);
-ok('air input: meta and address', (await E(() => window.__evo.meta().D)) === 2 && (await hash()).includes('&D=2&'));
-await set('#D', 20);
-ok('air takes 20', (await E(() => window.__evo.meta().D)) === 20 && (await page.$eval('#D', e => e.value)) === '20');
-await set('#D', 30);
-ok('air is clamped to 20', (await E(() => window.__evo.meta().D)) === 20 && (await page.$eval('#D', e => e.value)) === '20');
-await set('#P', 88);
-ok('update input: per cent to 256ths, meta and address', (await E(() => window.__evo.meta().P)) === 225 && (await hash()).includes('&P=225&') && (await page.$eval('#P', e => e.value)) === '88');
-await set('#P', 0);
-ok('update is clamped to at least 1', (await E(() => window.__evo.meta().P)) === 1 && (await page.$eval('#P', e => e.value)) === '0.4');
 await set('#K', 25);
 ok('takeover: meta and address', (await E(() => window.__evo.meta().K)) === 64 && (await hash()).includes('&K=64&') && (await page.$eval('#K', e => e.value)) === '25', await hash());
-await set('#clim', 25);await set('#year', 50000);
-ok('climate: meta and address', (await E(() => window.__evo.meta().clim + '/' + window.__evo.meta().year)) === '64/50000' && (await hash()).includes('&clim=64&year=50000&') && (await page.$eval('#clim', e => e.value)) === '25', await hash());
-await set('#clim', 0);await set('#year', 0);
-ok('no climate: left out of the address', !/clim|year/.test(await hash()), await hash());
+const slide = v => page.$eval('#clim', (e, v) => {e.value = v;e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))}, v);
+await slide(25);
+ok('climate: strength in per cent, and a year of its own', (await E(() => window.__evo.meta().clim + '/' + window.__evo.meta().year)) === '64/50000' && (await hash()).includes('&clim=64&year=50000&') && (await page.$eval('#climv', e => e.textContent)) === '25%', await hash());
+await slide(0);
+ok('no climate', !/clim/.test(await hash()) && (await page.$eval('#climv', e => e.textContent)) === 'none', await hash());
+await E(() => window.__evo.setMeta({year: 0}));
 await set('#K', 0);
-await set('#bw', 12);await set('#sw', 21.5);
+await set('#bw', 12);await E(() => {window.__evo.setMeta({sw: 55});window.__evo.seedWorld()});
 ok('window widths: meta, address, fitted species, b1 and s1 locked', (await E(() => [window.__evo.meta().bw, window.__evo.meta().sw].join())) === '31,55' && (await hash()).includes('&bw=31&sw=55&')
-  && (await E(() => window.__evo.state())).alive.length > 0 && (await page.$eval('#sp0-b1', e => e.disabled)) && (await page.$eval('#sp0-s1', e => e.disabled)) && (await page.$eval('#bw', e => e.value)) === '12', await E(() => window.__evo.species().join(' ')));
-await set('#bw', 0);await set('#sw', 0);
-ok('free widths unlock b1 and s1', !(await page.$eval('#sp0-b1', e => e.disabled)) && (await page.$eval('#bw', e => e.value)) === '0');
+  && (await page.$eval('#sp0-b1', e => e.disabled)) && (await page.$eval('#sp0-s1', e => e.disabled)) && (await page.$eval('#bw', e => e.value)) === '12', await E(() => window.__evo.species().join(' ')));
+await E(() => window.__evo.setMeta({sw: 0}));await set('#bw', 0);
+ok('free widths unlock b1 and s1', !(await page.$eval('#sp0-b1', e => e.disabled)) && !(await page.$eval('#sp0-s1', e => e.disabled)) && (await page.$eval('#bw', e => e.value)) === '0');
 await set('#L', 300);
 ok('lifespan is clamped to 255', (await E(() => window.__evo.meta().L)) === 255 && (await page.$eval('#L', e => e.value)) === '255');
-await page.selectOption('#lay', 'mixed');await set('#dens', 25);
+await E(() => window.__evo.setMeta({kin: 15, D: 20}));await E(() => window.__evo.seedWorld({layout: 'mixed', density: .25}));
 ok('start layout and density', (await hash()).includes('&start=mixed,0.25&'), await hash());
 await set('#seed', 42);
 ok('seed input restarts from that seed', (await E(() => window.__evo.meta().seed)) === 42 && (await E(() => window.__evo.stats().gen)) === 0);
@@ -154,7 +167,7 @@ await page.click('#reseed');
 ok('reseed picks a new seed', (await E(() => window.__evo.meta().seed)) !== 42);
 const kinLink = await E(() => location.href);
 await page.goto('about:blank');await page.goto(kinLink);await page.waitForFunction(() => window.__evo);await unfold();await E(() => window.__evo.pause(true));
-ok('kin and lifespan come back from the address', (await E(() => window.__evo.meta().kin)) === 15 && (await page.$eval('#kin', e => e.value)) === '15' && (await E(() => window.__evo.meta().L)) === 255 && (await page.$eval('#L', e => e.value)) === '255' && (await E(() => window.__evo.meta().D)) === 20);
+ok('kin and lifespan come back from the address', (await E(() => window.__evo.meta().kin)) === 15 && (await E(() => window.__evo.meta().L)) === 255 && (await page.$eval('#L', e => e.value)) === '255' && (await E(() => window.__evo.meta().D)) === 20);
 await page.goto('about:blank');await page.goto(kinLink.replace(/&kin=\d+/, '').replace(/&L=\d+/, '').replace(/&D=\d+/, '').replace(/&P=\d+/, ''));await page.waitForFunction(() => window.__evo);await unfold();await E(() => window.__evo.pause(true));
 ok('an address without kin, L, D or P means 0, 0, 0 and 256', (await E(() => window.__evo.meta().kin)) === 0 && (await E(() => window.__evo.meta().L)) === 0 && (await E(() => window.__evo.meta().D)) === 0 && (await E(() => window.__evo.meta().P)) === 256);
 

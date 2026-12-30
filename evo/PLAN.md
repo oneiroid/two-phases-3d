@@ -64,12 +64,13 @@ Where it stands (2026-12-29). The best world so far is the **ring world**: disc,
 
 The tools that read `live/sweep4` start it as `4:10:shape=1:L=160:prof=2:K=32`. It plays along with music (`evo/MUSIC.md`), which the user finds the most promising part.
 
-1. **Half the mutation with the climate as the default** of the ring world (`mu32=139715&clim=64&year=50000`): hardly any grain, more new patterns late, alive at 500 000 generations on both seeds tried. Half the mutation alone can die out. **The user's eye (2026-12-29), side by side with the world as it is:** with the climate slightly more alive early, "hugely more alive" late; half the mutation alone less alive early, more alive and much more interesting late; of the two, the one with the climate is better. Not made the default yet. The deeper question: nothing in the rule holds the birth and survival limits back from climbing.
-2. **Music on real tracks.** Everything so far is measured on made sound. The user's impressions decide; a Bluetooth headset has not been tried either.
-3. **The weights as a gene** (experiment C): built and piloted on `claude/evo-weight-gene-2f3656`, deferred by the user. The full test has not run; in the pilot ring took over in 15 of 16 starts.
-4. **Hardly varied so far:** air that looks in all directions instead of along rows and columns (never), the founding kinds and the grid size (one seed each).
-5. **World 2:45 without takeover:** a film, for its rimmed islands.
-6. **A nudge when a world wears out** (the user's idea, for later): dying out, going dull or filling with grain is acceptable if the world is more interesting before that, because the page can notice it and restart, reseed or stir the world by itself. So a world need not last 500 000 generations to be worth having, and settings dropped only because they end badly may deserve a second look for how they look before the end (mutation in seasons had the highest novelty late, but one seed died out at 166 000).
+1. **The presets** ("Runs of three minutes" at the end of the log): the user's eye on the six new ones, then which one the page and the published version open in; and the restart of a worn world, which the livelier ones need.
+2. **Half the mutation with the climate as the default** of the ring world (`mu32=139715&clim=64&year=50000`): hardly any grain, more new patterns late, alive at 500 000 generations on both seeds tried. Half the mutation alone can die out. **The user's eye (2026-12-29), side by side with the world as it is:** with the climate slightly more alive early, "hugely more alive" late; half the mutation alone less alive early, more alive and much more interesting late; of the two, the one with the climate is better. Not made the default yet. The deeper question: nothing in the rule holds the birth and survival limits back from climbing.
+3. **Music on real tracks.** Everything so far is measured on made sound. The user's impressions decide; a Bluetooth headset has not been tried either.
+4. **The weights as a gene** (experiment C): built and piloted on `claude/evo-weight-gene-2f3656`, deferred by the user. The full test has not run; in the pilot ring took over in 15 of 16 starts.
+5. **Hardly varied so far:** air that looks in all directions instead of along rows and columns (never), the founding kinds and the grid size (one seed each).
+6. **World 2:45 without takeover:** a film, for its rimmed islands.
+7. **A nudge when a world wears out** (the user's idea, for later): dying out, going dull or filling with grain is acceptable if the world is more interesting before that, because the page can notice it and restart, reseed or stir the world by itself. So a world need not last 500 000 generations to be worth having, and settings dropped only because they end badly may deserve a second look for how they look before the end (mutation in seasons had the highest novelty late, but one seed died out at 166 000).
 
 Done: the round neighbourhood (phase 2h), the base world filmed on two seeds (https://claude.ai/artifact/My9RzMiMGXkpXquZpwV5jy, private to the user), distance weights for the whole world (phase 2i). The evidence for all three is in the progress log.
 
@@ -424,6 +425,25 @@ Everything in phases 2 to 2i holds, with one new meta-rule. (2j and 2k are the n
 
 With `fair = 0` this is phase 2i exactly.
 
+## Phase 2o amendment, exact
+
+Everything in phases 2 to 2n holds, with one more value of `prof`: **3, round**. It is the ring made evenly round. The ring of phase 2i answers more to diagonal stripes at `r` 3 and 5 and more to rows and columns at 6, so whole grids lock into straight stripes; these weights answer alike in every direction. How they were found: `tools/evo-round.py`.
+
+**Weights.** For a count with radius `r`, an offset `(i, j)` inside radius `r` weighs the digit number `t(t + 1)/2 + u` (from 0) of the row for `r`, with `t` the larger and `u` the smaller of `|i|` and `|j|`; the digits are hexadecimal, and those left out at the end are 0. So the weights run through (0,0), (1,0), (1,1), (2,0), (2,1), (2,2), (3,0) and so on. Offsets outside the disc weigh 0, in a square world too. `S(r)` is again the sum of the weights, and the limits are read as shares of it as in phase 2i. Radius 1 differs from the other three values.
+
+| r | weights |
+|---|---|
+| 1 | `0c5` |
+| 2 | `02bdb` |
+| 3 | `041b9f88` |
+| 4 | `003469bcfdfd7` |
+| 5 | `000443558fddef0cb7` |
+| 6 | `000234654978cefdeff80cda` |
+| 7 | `0000146543655bfabefeedeffd00cdc` |
+| 8 | `000002344365449447bdecdeeed6cceed000bba` |
+| 9 | `0000012355555555556bf78aefffffffffd0fffffa000fec8` |
+| 10 | `00000001345554555555a6557dffbbdeffffefeeeff00feeeeb0000dda7` |
+
 ## Phase 2n amendment, exact
 
 Everything in phases 2 to 2m holds, with two new meta-rules: a climate. In one part of the grid a birth counts its neighbours for more, in another for less, and the parts wander. What they do to a world: "A climate" under "Own experiments".
@@ -718,6 +738,64 @@ Folders under `live/` are scratch on one computer. Most were cleared on 2026-12-
   - At the top of the slider the beats had used up `cap` and at some returns nothing bloomed. While the bass is away (`waits`) ordinary beats now get 0.4 of the cap.
   - `swell`: how much the smoothed bands rose in 0.4 s, against twice the usual; only in music with less than a beat in two seconds. In swells 17 of 22 notes (6 by chance), second version 16 of 24 (6.7). Before, nothing bloomed there for up to 27 s; now at most 8.3 s. It sows small discs with a wide thin edge (`softer`). In slow almost every note already had its bloom.
   - Limits: all of this is synthetic, nothing was tried on a real recording. A bass that only plays above about 70 Hz is not heard as one. Speech is taken for beats, over 160 a minute, and blooms on syllables.
+
+### Runs of three minutes (2026-12-30)
+
+The user asked for runs of three minutes at most, for another way to judge worlds, for a cure for the diagonal stripes, for presets and for fewer controls. All of it was done with `tools/evo-try.py`.
+
+**How they fit.** Many small worlds side by side on the processor instead of one after another on the graphics card: 16 worlds of 192 x 192 reach 20 000 to 25 000 generations in 150 s, and then the run stops whatever it has reached. `tools/evo-fast.c` became more than twice as fast for it (counts of the common genomes from one map per genome; places with only one genome near skip the choice of a parent), with the same bytes out as before.
+
+**How a world is judged.** By the best 10 000 generations it shows, not by how it ends: dying out or turning to grain costs nothing if there was something to see before (the user's idea; the page can restart a worn world by itself, not built yet). Each picture gets the mean of three things, how much places differ in texture, how much in colour, and how unlike everything shown before the texture is; grain, noise, stillness and emptiness shut the gate. `best` is the best stretch, `whole` the mean, `good` the share of pictures above 0.6.
+
+- Against the user's ratings (rating, score): world 32 (8) 0.79, 18 (8) 0.55, 30 (7) 0.38, 22 (6) 0.74, 28 (6) 0.67, 26 (5) 0.65, 31 (4) 0.57, 14 (4) 0.27. The best and the worst are right, the middle is loose. For the later films it gives the user's order in the late part (0.11, 0.59, 0.94) and not in the early one. So it picks what to look at; the pictures decide.
+- One world on two seeds differs by up to 0.5. A difference under 0.15 on two seeds means nothing.
+
+**Diagonal stripes** came from the ring weights: on a grid they answer more to diagonals at reach 3 and 5 and more to rows and columns at 6. The even weights of phase 2o cure it. 16 worlds, four seeds each:
+
+| world | share of time locked into one direction | with even weights | best, before and after |
+|---|---|---|---|
+| ring world | 54% | 0% | 0.64, 0.68 |
+| ring world, half the mutation and climate | 40% | 0% | 0.73, 0.70 |
+
+What is left are curved stripes like a fingerprint. One of them can still fill the grid for long: that is another matter than its direction.
+
+**Which settings matter.** 32 random settings (one seed each), mean of `whole`, spread 0.25:
+
+| setting | means |
+|---|---|
+| mutation, times 139715 | 1: 0.46, 2: 0.59, 4: 0.80, 8: 0.70 |
+| climate | 0: 0.42, 25%: 0.67, 50%: 0.70 |
+| birth range (`bw`) | 24: 0.56, 36: 0.77, 47: 0.67, 60: 0.50 |
+| reach | 1 to 5: 0.68, 1 to 6: 0.57, 2 to 8: 0.50, 3 to 6: 0.66 |
+| takeover | 4: 0.53, 8: 0.62, 16: 0.45, 32: 0.65, 96: 0.71 |
+| longest life | 60: 0.58, 160: 0.53, 250: 0.66 |
+| family | 2: 0.54, 3: 0.60, 4: 0.67, 5: 0.53 |
+| update chance | 160: 0.58, 225: 0.60 |
+| air | 0: 0.61, 6: 0.54 |
+| strangers | -1: 0.60, -2 to -1: 0.66, -2: 0.34 (three worlds) |
+
+Mutation, climate and birth range stand out. The others are within what chance does with so few worlds, so family (3), update chance (225), air (0), strangers (-1/2) and area (disc) are now fixed and have no control; an address can still set them. The climate and its year became one control. More mutation is better here because only the first 25 000 generations count; over 250 000 it is what brings the grain ("Half the mutation, looked at for longer").
+
+**Presets.** The best were run again with the fixed values on two new seeds, and the chosen ones once more on the page's 256 grid with a third (seed 3, up to generation 20 500). `whole` in that last run; the two rows below are the worlds there were before:
+
+| preset | what differs | whole | locked | what it looks like |
+|---|---|---|---|---|
+| islands | bold, mutation 4, climate 50%, birth 14%, takeover 1.6% | 1.02 | 0% | patterned islands in ring-shaped belts, dense towards the end |
+| cells | fine, mutation 2, climate 50%, birth 9%, takeover 3% | 1.06 | 0% | bodies with skins; weaker on one of three seeds (0.61) |
+| labyrinth | bold, mutation 4, no climate, birth 18%, takeover 12.5% | 0.90 | 0% | patches of stripes that break up and close again; one of three seeds stays plain stripes for long |
+| worms | bold, mutation 4, climate 50%, birth 9%, reach 3 to 8 | 0.80 | 0% | large worms and dots |
+| mosaic | fine, mutation 4, no climate, birth 14%, takeover 12.5% | 0.79 | 0% | many small pieces |
+| slow stripes | bold, mutation 1, climate 25%, birth 18% | 0.61 | 0% | the calm one: one pattern at a time |
+| ring world | old weights | 0.61 | 64% | |
+| ring world, slower | old weights, half the mutation, climate 25% | 0.65 | 14% | |
+
+![Eight worlds from seed 3](notes/presets.jpg)
+
+From left to right one picture every 2500 generations, as far as each got in 150 s; rows: islands, labyrinth, worms, slow stripes, cells, mosaic, ring world, ring world slower. Nobody but me has looked at the new ones yet, and none was run beyond 25 000 generations: `islands` is dense by then, so a restart of worn worlds matters more for it.
+
+**The panel** now shows what to start from, texture, reach, mutation and climate; the starting kinds; and under "advanced" birth range, takeover, longest life and seed. The page opens in `islands`; the published version still opens in the ring world.
+
+**Adding kinds.** Colours came from the rule alone, so different kinds could get the same one and none could be changed, and the added presets were rules for the square cut down to a reach of 6, which broke them. Now a kind can have a colour of its own (`col=` in the address), a new kind is the one least like those present with limits that work in this world, and another reach keeps the limits' shares.
 
 ## Prior work
 

@@ -22,33 +22,22 @@
 <details id="tr" class="hud">
   <summary><span>world</span><span id="wname">&nbsp;</span></summary>
   <div class="scroll">
+  <div class="row" data-help="Worlds to start from, each with settings of its own. Whatever is changed below becomes a world of your own; choosing one here brings its settings back."><label class="lab" for="preset">start from</label><select id="preset"></select></div>
+  <div class="row" data-help="Bold: far neighbours count most, which draws stripes, dots and rings. Fine: near ones count most, which gives a fine grain."><label class="lab" for="prof">texture</label><select id="prof"><option value="3">bold</option><option value="1">fine</option></select></div>
   <div class="row" data-help="How far a cell looks around itself, in cells. Each kind has a reach of its own and can change it within these limits. A wider reach makes wider stripes."><label class="lab" for="rlo">reach</label><input id="rlo" type="number" min="1" max="10" step="1"><span>to</span><input id="rhi" type="number" min="1" max="10" step="1" aria-label="reach up to"></div>
-  <div class="row" data-help="How often a newborn differs from its parent. At 1 in 15 000, one birth in 15 000 changes one number of its rule a little. More mutation gives more kinds side by side."><label class="lab" for="mu">mutation</label><input id="mu" type="range" min="0" max="25" step="1" value="0"><span id="muv">none</span></div>
+  <div class="row" data-help="How often a newborn differs from its parent. At 1 in 15 000, one birth in 15 000 changes one number of its rule a little. More mutation gives more kinds side by side, and wears the world out sooner."><label class="lab" for="mu">mutation</label><input id="mu" type="range" min="0" max="25" step="1" value="0"><span id="muv">none</span></div>
+  <div class="row" data-help="In one part of the grid births are easier, in another harder, and the parts wander. Different kinds do well in each, and no single one fills the grid for long. At the left it is the same everywhere."><label class="lab" for="clim">climate</label><input id="clim" type="range" min="0" max="50" step="5"><span id="climv"></span></div>
+  <details id="kinds" class="fold"><summary>starting kinds</summary>
+  <p>A cell is <b>born</b> or <b>stays</b> alive when its count of neighbours lies between the two numbers. The colour is yours to choose; descendants shade away from it as their rules change.</p>
+  <div id="sp"></div>
+  <button id="add" type="button">add a kind</button>
+  </details>
   <details id="adv" class="fold">
   <summary>advanced</summary>
-  <h3>neighbours</h3>
-  <div class="row" data-help="The shape of the area a cell looks at. A square favours stripes along rows and columns."><label class="lab" for="shape">area</label><select id="shape"><option value="0">square</option><option value="1">disc</option></select></div>
-  <div class="row" data-help="How much a neighbour counts by its distance. Far ones counting more gives crisp stripes, near ones a fine grain."><label class="lab" for="prof">distance</label><select id="prof"><option value="0">all count alike</option><option value="1">near counts more</option><option value="2">far counts more</option></select></div>
-  <div class="row" data-help="A neighbour of the same family counts 1, any other this much. Below 0 strangers lower the count, which keeps a border between kinds. Each kind has a value of its own within these limits."><label class="lab" for="wlo">strangers count</label><input id="wlo" type="number" min="-1" max="1" step="0.5"><span>to</span><input id="whi" type="number" min="-1" max="1" step="0.5" aria-label="strangers count up to"></div>
-  <div class="row" data-help="How many mutation steps apart two cells can be and still count as family."><label class="lab" for="kin">family</label><input id="kin" type="number" min="0" max="15" step="1"><span>steps</span></div>
-  <h3>life and death</h3>
+  <div class="row" data-help="Birth needs a number of neighbours between a lowest and a highest. This is the distance between the two, as a share of all neighbours. Narrow gives dots, wide gives stripes. 0: every kind has a distance of its own, which evolves."><label class="lab" for="bw">birth range</label><input id="bw" type="number" min="0" max="100" step="any"><span>%</span></div>
+  <div class="row" data-help="The chance in each generation that a living cell is challenged by another family nearby. If a cell of that family could be born there, it takes the place. Little of it lets several kinds share the grid, much of it lets one sweep. 0: off."><label class="lab" for="K">takeover</label><input id="K" type="number" min="0" max="100" step="any"><span>%</span></div>
   <div class="row" data-help="A cell dies when it reaches this age. 0: no limit; many worlds then freeze."><label class="lab" for="L">longest life</label><input id="L" type="number" min="0" max="255" step="1"><span>generations</span></div>
-  <div class="row" data-help="A cell dies unless there is an empty one within this many cells along its row or column. 0: off."><label class="lab" for="D">breathing room</label><input id="D" type="number" min="0" max="20" step="1"><span>cells</span></div>
-  <div class="row" data-help="The chance that a cell acts in a generation; otherwise it stays as it is. Below 100% the grid does not blink in step."><label class="lab" for="P">update chance</label><input id="P" type="number" min="1" max="100" step="any"><span>%</span></div>
-  <div class="row" data-help="The chance in each generation that a living cell is challenged by another family nearby. If a cell of that family could be born there, it takes the place. With much of it one kind soon has the whole grid. 0: off."><label class="lab" for="K">takeover</label><input id="K" type="number" min="0" max="100" step="any"><span>%</span></div>
-  <div class="row" data-help="In one part of the grid a birth counts its neighbours for this much more, in another for this much less. Different kinds do well in each, and no single one fills the grid for long. 0: the same everywhere."><label class="lab" for="clim">climate</label><input id="clim" type="number" min="0" max="50" step="any"><span>%</span></div>
-  <div class="row" data-help="The generations in which the climate wanders once around the grid. 0: it stays in place."><label class="lab" for="year">climate year</label><input id="year" class="wide" type="number" min="0" max="10000000" step="1000"></div>
-  <h3>evolution</h3>
-  <div class="row" data-help="Birth needs a number of neighbours between a lowest and a highest. This fixes the distance between the two, as a share of all neighbours; mutation then only moves them together. 0: the distance evolves too."><label class="lab" for="bw">birth range</label><input id="bw" type="number" min="0" max="100" step="any"><span>%</span></div>
-  <div class="row" data-help="The same for staying alive."><label class="lab" for="sw">survival range</label><input id="sw" type="number" min="0" max="100" step="any"><span>%</span></div>
-  <h3>start</h3>
-  <div class="row" data-help="Patches: each kind starts in areas of its own. Mixed: all kinds everywhere. The number is the share of cells alive at the start."><label class="lab" for="lay">layout</label><select id="lay"><option value="patches">patches</option><option value="mixed">mixed</option></select><input id="dens" type="number" min="0" max="100" step="5" aria-label="share of living cells at the start"><span>%</span></div>
   <div class="row" data-help="The number all chance comes from. The same seed and settings always give the same world."><label class="lab" for="seed">seed</label><input id="seed" class="wide" type="number" min="0" step="1"></div>
-  <details class="fold"><summary>starting kinds</summary>
-  <p>A cell is <b>born</b> or <b>stays</b> alive when its count of neighbours lies between the two numbers.</p>
-  <div id="sp"></div>
-  <select id="add" aria-label="Add a kind"></select>
-  </details>
   <details class="fold"><summary>how it works</summary>
   <p>Every living cell carries a rule. In each generation it counts the living cells within its reach and stays alive if the count fits its rule. An empty cell takes a random living cell that reaches it as its parent; if the count fits the parent's rule, a cell is born there and inherits the rule. The address of this page holds the whole world, so a copied link shows the same one.</p>
   </details>

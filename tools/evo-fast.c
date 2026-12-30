@@ -25,6 +25,10 @@ static int Sr[RM + 1];static int8_t wt[RM + 1][2 * RM + 1][2 * RM + 1];      // 
 static int Mr[RM + 1], half[RM + 1][2 * RM + 1];                    // cells inside radius r; half-width of row j - RM inside radius r (-1 none)
 static uint8_t need[2 * RM + 1][32];                                 // smallest radius that holds offset (i - rhi, j - rhi)
 static Gen G[MAXID];static uint64_t T[MAXID];static int8_t W[MAXID][MAXID];static int ids = 1;   // id 0: a dead cell
+// What every cell counts for a genome that holds much of the grid, W[a][id[p]] kept as bytes over the whole grid, so that a count is a few
+// vector sums. The other genomes look it up cell by cell.
+#define MAPS 48
+static int8_t *map[MAXID], *pool[MAPS];static int mapped[MAPS], maps;static uint8_t wv[RM + 1][2 * RM + 2][32] __attribute__((aligned(32)));
 static uint16_t *id, *nid;static uint8_t *rad, *age, *nage;static int S;
 
 static inline uint32_t pcg(uint32_t v) {uint32_t s = v * 747796405u + 2891336453u, t = ((s >> ((s >> 28) + 4)) ^ s) * 277803737u;return (t >> 22) ^ t;}
@@ -54,6 +58,36 @@ static void compact(void) {                                          // keep onl
   static uint16_t map[MAXID];static uint64_t old[MAXID];memset(map, 0, sizeof map);memcpy(old, T, sizeof T);ids = 1;
   for (uint32_t y = 0; y < N; y++) for (uint32_t x = 0; x < N; x++) {uint16_t *c = &id[(y + PAD) * S + x + PAD];if (*c) *c = map[*c] ? map[*c] : (map[*c] = intern(old[*c]));}
 }
+static void unmap(void) {for (int k = 0; k < maps; k++) map[mapped[k]] = 0;maps = 0;}
+static void choose(void) {                                           // the genomes worth a map: the commonest ones, from 1 cell in 400 on
+  static int n[MAXID];memset(n, 0, sizeof n);unmap();
+  for (uint32_t y = 0; y < N; y++) for (uint32_t x = 0; x < N; x++) n[id[(y + PAD) * S + x + PAD]]++;
+  while (maps < MAPS) {
+    int a = 0;for (int k = 1; k < ids; k++) if (!map[k] && n[k] * 400 >= (int)(N * N) && (!a || n[k] > n[a])) a = k;
+    if (!a) break;
+    if (!pool[maps]) pool[maps] = (int8_t *)calloc((size_t)S * S + 128, 1) + 64;
+    mapped[maps] = a;map[a] = pool[maps++];const int8_t *w = W[a];for (int p = 0; p < S * S; p++) map[a][p] = w[id[p]];
+  }
+}
+static void margins(int8_t *m) {
+  for (uint32_t y = PAD; y < N + PAD; y++) {int8_t *r = m + y * S;memcpy(r, r + N, PAD);memcpy(r + PAD + N, r + PAD, PAD);}
+  memcpy(m, m + N * S, PAD * S);memcpy(m + (PAD + N) * S, m + PAD * S, PAD * S);
+}
+// Where every live cell within reach has one genome, that genome is the parent, whatever is drawn. only[]: per square of 8 x 8 cells, the one
+// genome in it and the eight squares around it (0: none lives there, 65535: several, or a grid the squares do not fit).
+static uint16_t *only;
+static void squares(void) {
+  int n = S / 8;static uint16_t *lo, *hi;if (!only) {only = malloc(2 * n * n + 2);lo = malloc(2 * n * n + 2);hi = malloc(2 * n * n + 2);}
+  for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
+    __m128i a = _mm_set1_epi16(-1), b = _mm_setzero_si128(), one = _mm_set1_epi16(1);const uint16_t *q = id + 8 * y * S + 8 * x;
+    for (int j = 0; j < 8; j++, q += S) {__m128i v = _mm_loadu_si128((const void *)q);a = _mm_min_epu16(a, _mm_sub_epi16(v, one));b = _mm_max_epu16(b, v);}
+    lo[y * n + x] = _mm_extract_epi16(_mm_minpos_epu16(a), 0);hi[y * n + x] = 65535 - _mm_extract_epi16(_mm_minpos_epu16(_mm_xor_si128(b, _mm_set1_epi16(-1))), 0);
+  }
+  for (int y = 1; y < n - 1; y++) for (int x = 1; x < n - 1; x++) {
+    int a = 65535, b = 0;for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) {int k = (y + j) * n + x + i;if (lo[k] < a) a = lo[k];if (hi[k] > b) b = hi[k];}
+    only[y * n + x] = !b ? 0 : a + 1 == b ? b : 65535;                // lo holds the id less one, 65535 for a dead cell
+  }
+}
 static Gen mutate(Gen g, uint32_t h) {
   int e = h % 6, was = g.r, d = h >> 8 & 1 ? 1 : -1, st = Mr[g.r] / 32;if (st < 1) st = 1;
   if (bw && e == 2) e = 1;
@@ -77,6 +111,14 @@ static void border(void) {                                           // copies t
 static inline int holds(int c, int lo, int hi, int r) {int v = 2 * c * Mr[r];return v >= (4 * lo - 1) * Sr[r] && v <= (4 * hi + 1) * Sr[r];}
 static inline int c2(int p, int a) {
   const int8_t *w = W[a];int r = G[a].r, c = 0;
+  if (map[a]) {
+    const int8_t *m = map[a] + p - r * S - r;const __m256i one = _mm256_set1_epi16(1);__m256i t = _mm256_setzero_si256();
+    if (r < 8) for (int j = 0; j <= 2 * r; j += 2)                   // two rows at a time; the row after the last weighs nothing
+      t = _mm256_add_epi16(t, _mm256_maddubs_epi16(_mm256_loadu2_m128i((const void *)wv[r][j + 1], (const void *)wv[r][j]), _mm256_loadu2_m128i((const void *)(m + (j + 1) * S), (const void *)(m + j * S))));
+    else for (int j = 0; j <= 2 * r; j++) t = _mm256_add_epi16(t, _mm256_maddubs_epi16(_mm256_load_si256((const void *)wv[r][j]), _mm256_loadu_si256((const void *)(m + j * S))));
+    t = _mm256_madd_epi16(t, one);__m128i u = _mm_add_epi32(_mm256_castsi256_si128(t), _mm256_extracti128_si256(t, 1));
+    u = _mm_add_epi32(u, _mm_shuffle_epi32(u, 0x4e));u = _mm_add_epi32(u, _mm_shuffle_epi32(u, 0xb1));return _mm_cvtsi128_si32(u);
+  }
   if (prof) {
     for (int j = -r; j <= r; j++) {int h = half[r][j + RM];const uint16_t *q = id + p + j * S;const int8_t *u = wt[r][j + RM] + RM;for (int i = -h; i <= h; i++) c += w[q[i]] * u[i];}
     return c;                                                        // the centre weighs 0 in wt
@@ -115,60 +157,71 @@ static inline int pick(int p, uint32_t x, const uint32_t *row) {
   return -1;
 }
 typedef struct {int p;uint64_t t;} New;
+#include "evo-round.h"      // phase 2o: ROUND, the weights of the round ring (tools/evo-round.py)
 // phase 2n: the climate
 static int arch(uint32_t u) {int q = u & 32767, v = q * (32768 - q) >> 13;return u & 32768 ? -v : v;}
 static uint32_t turn(uint32_t Y) {return Y ? (uint32_t)((uint64_t)(gen % Y) * 65536 / Y) : 0;}
 static void step(void) {
-  if (ids > MAXID / 2) compact();
+  if (ids > MAXID / 2) {unmap();compact();}
   border();
+  if (gen % 64 == 0 || !maps) choose();else for (int k = 0; k < maps; k++) margins(map[mapped[k]]);
   for (int k = 1; k <= KM; k++) Tk[k] = pcg(gen ^ pcg(seed ^ pcg(k * 8)));
 #define T0(k, salt) pcg(gen ^ pcg(seed ^ pcg((k) * 8 + (salt))))
   const uint32_t tm = T0(0, 1), th = T0(0, 2), tp = T0(1, 3), tc = T0(2, 3);
   const uint32_t t1 = turn(year), t2 = turn((uint64_t)year * 207 / 128);
-  static New *born[64];static int nb[64];
+  const int sq = S % 8 == 0 && rhi <= 8;if (sq) squares();
+  static New *born[64];static int nb[64];static int *was[64], nw[64];     // cells whose genome changes
 #pragma omp parallel
   {
-    int me = omp_get_thread_num();if (!born[me]) born[me] = malloc(N * N * sizeof(New));nb[me] = 0;
+    int me = omp_get_thread_num();if (!born[me]) {born[me] = malloc(N * N * sizeof(New));was[me] = malloc(N * N * sizeof(int));}nb[me] = nw[me] = 0;
     uint32_t row[KM + 17];
 #pragma omp for schedule(dynamic, 8)
     for (uint32_t y = 0; y < N; y++) {
       for (int k = 1; k <= KM; k++) row[k] = pcg(y ^ Tk[k]);
       uint32_t rm = pcg(y ^ tm), rh = pcg(y ^ th), rp = pcg(y ^ tp), rc = pcg(y ^ tc);
+      static __thread uint8_t act[4096], dare[4096];               // the row's draws of phases 2e and 2g, made together
+      for (uint32_t x = 0; x < N; x++) act[x] = (int)(pcg(x ^ rp) & 255) < P;
+      if (K) for (uint32_t x = 0; x < N; x++) dare[x] = (int)(pcg(x ^ rc) & 255) < K;
       for (uint32_t x = 0; x < N; x++) {
         int p = (y + PAD) * S + x + PAD, a = id[p], g = age[p], o = g < 255 ? g + 1 : 255, from = 0;
         nid[p] = a;nage[p] = o;                                      // what a cell does that skips, survives or stays empty
-        if (P < 256 && (int)(pcg(x ^ rp) & 255) >= P) continue;
+        if (!act[x]) continue;
         if (a) {
           int c = c2(p, a);
-          if (!holds(c, G[a].s0, G[a].s1, G[a].r) || (L && g + 1 >= L) || !air(p)) {nid[p] = 0;nage[p] = 0;continue;}
-          if (!K || (int)(pcg(x ^ rc) & 255) >= K) continue;
+          if (!holds(c, G[a].s0, G[a].s1, G[a].r) || (L && g + 1 >= L) || !air(p)) {nid[p] = 0;nage[p] = 0;was[me][nw[me]++] = p;continue;}
+          if (!K || !dare[x]) continue;
         }
-        int q = pick(p, x, row);if (q < 0) continue;
-        from = id[q];if (a && (from == a || dist(G[from], G[a]) <= kin)) continue;
+        from = sq ? only[(y + PAD) / 8 * (S / 8) + (x + PAD) / 8] : 65535;
+        if (!from) continue;
+        if (from == 65535) {int q = pick(p, x, row);if (q < 0) continue;from = id[q];}
+        if (a && (from == a || dist(G[from], G[a]) <= kin)) continue;
         int c = c2(p, from);
         if (clim) c = (c * (4096 + (clim * (arch((65536 * x / N + t1) & 65535) + arch((65536 * y / N - t2) & 65535)) >> 12)) + 2048) >> 12;
         if (!holds(c, G[from].b0, G[from].b1, G[from].r)) continue;
-        nid[p] = from;nage[p] = a ? 1 : 0;
+        nid[p] = from;nage[p] = a ? 1 : 0;was[me][nw[me]++] = p;
         if (pcg(x ^ rm) < mu32) born[me][nb[me]++] = (New){p, packg(mutate(G[from], pcg(x ^ rh)))};
       }
     }
   }
   uint16_t *t = id;id = nid;nid = t;uint8_t *u = age;age = nage;nage = u;
   for (int k = 0; k < 64; k++) if (born[k]) for (int i = 0; i < nb[k]; i++) {
-    if (ids == MAXID) compact();                                     // the new cells not yet named still hold their parent's id
+    if (ids == MAXID) {unmap();compact();}                                     // the new cells not yet named still hold their parent's id
     id[born[k][i].p] = intern(born[k][i].t);
   }
+  for (int k = 0; k < maps; k++) {int8_t *m = map[mapped[k]];const int8_t *w = W[mapped[k]];for (int t = 0; t < 64; t++) if (was[t]) for (int i = 0; i < nw[t]; i++) m[was[t][i]] = w[id[was[t][i]]];}
   gen++;
 }
 int main(int c, char **v) {
   FILE *f = c > 2 ? fopen(v[1], "rb") : 0;if (!f || fread(H, 4, 16, f) != 16) {fprintf(stderr, "usage: evo-fast <state file> <from>:<to>:<step> ...\n");return 2;}
   N = H[0];gen = H[1];seed = H[2];mu32 = H[3];rlo = H[4] & 255;year = H[4] >> 8;rhi = H[5];wlo = (int)H[6] - 2;whi = (int)H[7] - 2;kin = H[8];L = H[9];D = H[10];P = H[11];bw = H[12];sw = H[13];K = H[14];shape = H[15] & 1;prof = H[15] >> 1 & 3;fair = H[15] >> 3 & 7;clim = H[15] >> 6;
-  S = N + 2 * PAD;if (D > PAD || N < 32) {fprintf(stderr, "D above %d or a grid under 32 is not supported\n", PAD);return 2;}
+  S = N + 2 * PAD;if (D > PAD || N < 32 || N > 4096) {fprintf(stderr, "D above %d or a grid under 32 or over 4096 is not supported\n", PAD);return 2;}
   // 32 spare cells before and after: a scan loads 32 cells of a row whatever its radius
   size_t A = (size_t)S * S + 64;id = (uint16_t *)calloc(A, 2) + 32;nid = (uint16_t *)calloc(A, 2) + 32;rad = (uint8_t *)calloc(A, 1) + 32;age = (uint8_t *)calloc(A, 1) + 32;nage = (uint8_t *)calloc(A, 1) + 32;
   for (int r = 1; r <= RM; r++) for (int j = -RM; j <= RM; j++) {half[r][j + RM] = -1;for (int i = 0; i <= RM; i++) if (in(i, j, r)) half[r][j + RM] = i;for (int i = -RM; i <= RM; i++) Mr[r] += in(i, j, r);}
-  static const int Z[3][3] = {{1, 1, 1}, {4, 2, 1}, {0, 1, 3}};
+  static const int Z[4][3] = {{1, 1, 1}, {4, 2, 1}, {0, 1, 3}, {0, 1, 3}};
   for (int r = 1; r <= RM; r++) for (int j = -r; j <= r; j++) for (int i = -r; i <= r; i++) if (in(i, j, r)) {int e = 9 * (i * i + j * j), q = r * r + r;Sr[r] += wt[r][j + RM][i + RM] = Z[prof][(e >= q) + (e >= 4 * q)];}
+  if (prof == 3) for (int r = 1; r <= RM; r++) {Sr[r] = 0;for (int j = -r; j <= r; j++) for (int i = -r; i <= r; i++) {int a = abs(i), b = abs(j), t = a > b ? a : b;Sr[r] += wt[r][j + RM][i + RM] = in(i, j, r) ? ROUND[r - 1][t * (t + 1) / 2 + a + b - t] : 0;}}
+  for (int r = 1; r <= RM; r++) for (int j = -r; j <= r; j++) for (int i = -r; i <= r; i++) wv[r][j + r][i + r] = wt[r][j + RM][i + RM];
   memset(need, 255, sizeof need);
   for (int j = -rhi; j <= rhi; j++) for (int i = -rhi; i <= rhi; i++) if (i || j) for (int r = RM; r; r--) if (in(i, j, r)) need[j + rhi][i + rhi] = r;
   for (uint32_t k = 1; k <= KM; k++) {uint32_t z = __builtin_ctz(k), d = k >> z, i = d;for (int t = 0; t < 5; t++) i *= 2 - d * i;tz[k] = z;inv[k] = i;lim[k] = 0xffffffffu / k;}

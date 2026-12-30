@@ -1,5 +1,5 @@
 // Checks tools/evo-fast.c against the CPU reference (tools/evo-ref.mjs): alive, genomes and ages of every cell, live or dead, every generation.
-// Usage: node tools/evo-fast-test.mjs <evo-fast binary> [generations = 12] [prof: 0, 1 or 2] [fair: 0 to 7]
+// Usage: node tools/evo-fast-test.mjs <evo-fast binary> [generations = 12] [prof: 0 to 3] [fair: 0 to 7]
 // With neither prof nor fair: every prof with fair 0 and the ring with fair 1, 2, 4 and 7, in processes side by side.
 import {spawn, spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 import {writeFileSync, mkdtempSync, rmSync} from 'node:fs';
@@ -9,7 +9,7 @@ import {step, rnd, pack, unpack, fit, fmt, M} from './evo-ref.mjs';
 import {encode, decode} from './evo-state.mjs';
 
 if (process.argv.length < 5) {                                         // everything: one process per part
-  const parts = [['0', '0'], ['1', '0'], ['2', '0'], ['2', '1'], ['2', '2'], ['2', '4'], ['2', '7']];
+  const parts = [['0', '0'], ['1', '0'], ['2', '0'], ['3', '0'], ['2', '1'], ['2', '2'], ['2', '4'], ['2', '7']];
   const codes = await Promise.all(parts.map(q => new Promise(done => {
     let t = '';const c = spawn(process.execPath, [fileURLToPath(import.meta.url), process.argv[2], process.argv[3] || '12', ...q], {env: {...process.env, OMP_NUM_THREADS: '1'}});
     c.stdout.on('data', d => t += d);c.stderr.on('data', d => t += d);c.on('close', code => {process.stdout.write(t);done(code)});
@@ -61,7 +61,7 @@ for (const [prof, shape, fair] of sets) for (const [name, N, m, species] of worl
     if (g < gens) {s = step(s);for (const k in seen) seen[k] += s[k]}
   }
   if (wrong) bad++;
-  console.log(`${wrong ? 'FAIL' : 'ok  '} ${['flat', 'near', 'ring'][prof]} ${shape ? 'disc  ' : 'square'} fair ${fair} ${name}: ${wrong || `${gens} generations, alive ${(s.alive.reduce((a, b) => a + b) / NN).toFixed(3)}, ${Object.entries(seen).map(([k, v]) => k + ' ' + v).join(', ')}`}`);
+  console.log(`${wrong ? 'FAIL' : 'ok  '} ${['flat', 'near', 'ring', 'round'][prof]} ${shape ? 'disc  ' : 'square'} fair ${fair} ${name}: ${wrong || `${gens} generations, alive ${(s.alive.reduce((a, b) => a + b) / NN).toFixed(3)}, ${Object.entries(seen).map(([k, v]) => k + ' ' + v).join(', ')}`}`);
 }
 rmSync(dir, {recursive: true});
 console.log(bad ? `${bad} FAILED` : 'all pass');process.exitCode = bad ? 1 : 0;

@@ -54,7 +54,7 @@ const page = await browser.newPage({viewport: {width: +(process.env.VW || 1280),
 const logs = [];
 page.on('console', m => {if ((m.type() === 'error' || m.type() === 'warning') && !m.text().includes('GPU stall')) logs.push(m.type() + ': ' + m.text())});
 page.on('pageerror', e => logs.push('error: ' + e.message));
-await page.goto(`http://localhost:${server.address().port}/evo/index.html?n=${n}`);
+await page.goto(`http://localhost:${server.address().port}/evo/index.html?n=${n}#sp=R5,B31..45,S30..57,W0;R3,B11..17,S8..18,W0&r=1..10&w=-2..2&seed=1`);     // the old pair on the square, every meta-rule off
 await page.waitForFunction(() => window.__evo, null, {timeout: 20000}).catch(() => {});
 if (!(await page.evaluate(() => !!window.__evo))) {console.log(logs.join('\n'));await browser.close();server.close();process.exit(1)}
 console.log('renderer:', await page.evaluate(() => {const g = document.createElement('canvas').getContext('webgl2'), e = g.getExtension('WEBGL_debug_renderer_info');return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : '?'}));

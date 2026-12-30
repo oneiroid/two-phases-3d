@@ -93,7 +93,7 @@ const server = createServer(async (req, res) => {
 const browser = await chromium.launch({args: ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=vulkan', '--enable-features=Vulkan']});
 const page = await browser.newPage({viewport: {width: 256, height: 256}});
 page.on('pageerror', e => {console.log('page error: ' + e.message);process.exit(1)});
-await page.goto(`http://localhost:${server.address().port}/${PAGE_AT}n=${n}`);
+await page.goto(`http://localhost:${server.address().port}/${PAGE_AT}n=${n}#sp=R5,B31..45,S30..57,W0;R3,B11..17,S8..18,W0&r=1..10&w=-2..2&seed=1`);     // the old pair on the square, every meta-rule off
 await page.waitForFunction(() => window.__evo, null, {timeout: 20000});
 await page.evaluate(() => {window.__evo.pause(true);for (const x of document.querySelectorAll('.hud,#hint,#bar')) x.style.display = 'none'});
 await page.evaluate(() => window.__evo.flat(true));       // the two-step view: kinds in flat colour, no birth flash

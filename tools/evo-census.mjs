@@ -32,7 +32,7 @@ const args = process.env.GPU ? ['--enable-gpu', '--ignore-gpu-blocklist', '--use
 const browser = await chromium.launch({args});
 const page = await browser.newPage({viewport: {width: 800, height: 800}});
 page.on('pageerror', e => console.log('page error: ' + e.message));
-await page.goto(`http://localhost:${server.address().port}/evo/index.html?n=${n}`);
+await page.goto(`http://localhost:${server.address().port}/evo/index.html?n=${n}#sp=R5,B31..45,S30..57,W0;R3,B11..17,S8..18,W0&r=1..10&w=-2..2&seed=1`);     // the old pair on the square, every meta-rule off
 await page.waitForFunction(() => window.__evo, null, {timeout: 20000});
 await page.evaluate(([w, m]) => {
   const e = window.__evo;e.pause(true);e.setMeta(m);e.seedWorld(w);

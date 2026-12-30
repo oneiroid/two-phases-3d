@@ -276,11 +276,11 @@ export function mapper(over = {}) {
     if (on < .02) return out;
     const mix = (a, b, t) => a + (b - a) * t;
     set.P = clamp(step8(own.P * mix(1, mix(R.dip, 1, Math.max(f.loud, mode === 'beats' || mode === 'tone' ? burst : 0)), on)), 1, own.P);
-    if (mode === 'beats' && broken > 0) set.prof = own.prof === 1 ? 2 : 1;
+    if (mode === 'beats' && broken > 0) set.prof = own.prof === 1 ? 3 : 1;
     if (mode === 'tone') {                              // with a margin, so it does not flicker between two
       const b = f.bright, up = [.72, 9, .5], down = [.4, .62, -9];     // by prof: 0 flat, 1 near, 2 ring
       if (since > .34) {const next = b > up[tone] ? (tone === 2 ? 0 : 1) : b < down[tone] ? (tone === 1 ? 0 : 2) : tone;if (next !== tone) {tone = next;since = 0}}
-      if (on > .5) set.prof = tone;
+      if (on > .5) set.prof = tone === 2 && own.prof !== 2 ? 3 : tone;     // bold is the round ring, but in a world with the old ring
     }
     for (const k in set) if (set[k] === own[k]) delete set[k];
     return out;
@@ -340,7 +340,7 @@ function page() {
     if (w.gen > rec.gen) rec.add(0, w.gen - rec.gen, {});
   }
   function begin() {
-    for (const prof of [0, 1, 2]) world.prepare({prof});
+    for (const prof of [0, 1, 2, 3]) world.prepare({prof});
     world.prepare({}, {P: 40});
     feed = analyser(RATE);map = mapper(over);owed = 0;kind = 'sound';playing = null;last = {};
     $('mus-on').setAttribute('aria-pressed', true);document.body.classList.add('playing');$('mus').open = true;
@@ -365,7 +365,7 @@ function page() {
     for (const k of bars) $('mus-' + k).style.transform = `scaleX(${f[k].toFixed(3)})`;
     lit = f.beat ? 1 : lit * .85;$('mus-beat').style.opacity = .15 + .85 * lit;
     const k = new Set(m.touch?.drops.map(d => d.born)).size;
-    $('mus-now').textContent = grown !== false ? `growing the world: ${grown}%` : `${Math.round(m.rate)} gen/s · ${['flat', 'near', 'ring'][m.set.prof ?? evo.meta().prof]}${k ? ` · ${k} bloom${k > 1 ? 's' : ''}` : ''}`;
+    $('mus-now').textContent = grown !== false ? `growing the world: ${grown}%` : `${Math.round(m.rate)} gen/s · ${['flat', 'near', 'ring', 'round'][m.set.prof ?? evo.meta().prof]}${k ? ` · ${k} bloom${k > 1 ? 's' : ''}` : ''}`;
   }
   function stop() {
     world.drive(null);document.body.classList.remove('playing');playing = null;hear?.end();hear = null;kind = '';if (bar) {bar.hidden = true;$('mus-on').textContent = 'play music'}
