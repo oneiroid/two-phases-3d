@@ -15,7 +15,7 @@ The page hears what the current output device plays, whichever program it comes 
 
 Keep Evo in front: a page behind another tab or fully covered draws about once a second. Play a YouTube video in another window or a tab behind. **F** is full screen; the panels hide while the pointer rests.
 
-**speed** is the pace in silence. With blooms, music runs the world at 160 (quiet) to 400 (loud) generations a second, about 300 on the test song. With music on, a slower setting slows all of it down. Under **advanced**, **a beat** chooses how the world answers:
+**speed** is in generations a second. Music moves it around that: down to 0.4 times in quiet parts, up to 2 times in loud ones with much bass, never over 480. Until you move the control it stands at 60 in silence and at 240 while music plays. Under **advanced**, **a beat** chooses how the world answers:
 
 | | loudness | a beat | bright or dark sound |
 |---|---|---|---|
@@ -24,7 +24,7 @@ Keep Evo in front: a page behind another tab or fully covered draws about once a
 | follows the tone | pace, `P` | a burst | dark ring, middle flat, bright near |
 | does nothing | pace, `P` | | |
 
-With blooms, the bass also pushes the pace, the middle notes turn the colours and the treble lights newborn cells.
+With blooms, the bass also pushes the pace, the middle notes turn the colours and the treble makes them fuller.
 
 **mirrors** (V) draws the same world as mirrors of itself. There the bass zooms them and lights their borders, the middle notes turn them, the treble sharpens them, and a beat that sows a bloom also founds a new mirror.
 

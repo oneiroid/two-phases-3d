@@ -11,7 +11,7 @@ window.__worlds = () => [[0, 4], [200, 4], [200, 11], [200, 2.5], [500, 4]].map(
 const open = async o => {const e = await openEvo({w: 256, h: 256, n: 64, extra, ...o});await e.page.goto(e.url);await e.page.waitForFunction(() => window.__evo && window.__px);return e};
 const old = await open({rev}), was = await old.page.evaluate(() => window.__worlds());await old.close();
 const {page, close} = await open({}), run = (f, a) => page.evaluate(f, a);
-ok('switched off, the same pixels as before it', (await run(() => {window.__evo.calm(0);return window.__worlds()})).join() === was.join(), was.join(' '));
+ok('switched off, the same pixels as before it', (await run(() => {window.__evo.calm(0);window.__evo.fade?.(0);return window.__worlds()})).join() === was.join(), was.join(' '));
 ok('after a jump, the light is right in the first frame', (await run(() => {window.__evo.calm(.35);return window.__worlds()})).join() === was.join());
 const far = await run(() => {
   const e = window.__evo;e.calm(0);e.seedWorld();e.step(300);e.cam(32, 32, 4);const A = __px();

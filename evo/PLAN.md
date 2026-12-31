@@ -849,13 +849,35 @@ The fringe side session (branch `claude/evo-fringe-eddd9c`) made pictures in whi
   |---|---|---|
   | bass | pace, up to half more or less (`push`) | zooms the mirrors, lights their borders |
   | middle | turns the hues, up to 0.14 of a circle | turns the mirrors |
-  | treble | newborn cells flash more or less white | sharpness |
+  | treble | fuller or paler colours (at first the white of newborn cells) | sharpness |
   | a beat | a bloom | a bloom, and a new mirror founded there |
 
   Each band is taken against its own mean of the last seconds, so music without a bass does not run slow.
 - What it does (`evo-music-follow.mjs`, 14 s of each track, ring world, blooms): in the plain picture motion rises at a beat by 63% of its mean instead of 42% on `floor`, by 20% instead of 16% on `song`. The hues do not show in that number. In the mirrors, with first strengths that were too weak, 0.0012 on `floor`; with a picture that follows faster (`quick`), about five times that. Tiles over three flashes a second: none, in both, on `song`, `floor` and `broken`; the worst had 2.5.
 - **Pause left things moving:** the mirrors went on reflecting each other, the calm light of the plain picture went on settling for about a second, and a song played by the page itself went on. All of it stands still now; the view can still be moved. The sound of another program goes on, the page cannot stop it.
 - Not known: how it looks on real music, and the frame rate on a full screen.
+
+### Strobe and grain in whirls, and what the light does about it (2026-12-31)
+
+The user, on the page without mirrors, with music and without: much more grain and flashing than before, less change. Right on all three.
+
+- **The world, not the music.** `whirls` as it was (birth range 47, takeover 32) had squares of cells that switch on and off every generation: up to 30 flashes a second in 18 to 106 of 256 squares at generations 1 500 to 6 000, where `islands` had next to none after 3 000. The effects of the music added 2 to 10% to the flicker of single cells. It had been filmed with mirrors and music (two generations a frame) but never measured alone, and `evo-try.py` compared generations two apart, which is blind to a flip on every generation. It has a column `strobe` now.
+- Every world strobes in its first few thousand generations; whirls went on (9.6% of the grid on average to 25 000, `islands` 1.4%; four seeds).
+- **Air 6 (`D`) against the grain**, as in "What the grain is". `whirls` is now the rule of `worms` (birth range 24, takeover 4) with directions and air: 0.7% strobe, 50 to 83% alive at 40 000 on seeds 1 to 4, which were not used to choose it. Sunbursts and rings on three of the four seeds it was chosen on, fewer on the new ones; about one seed in three is uniform. `islands` with air: q over 0.6 in 93% of the frames instead of 76%, 74 to 81% alive instead of 87 to 91% (seeds 1 to 4, 35 500 and 40 000 generations). The other worlds are as they were.
+- **The page takes two generations at a time** at every speed above 4 a second, so a flip on every generation is not drawn. Music did so before.
+- **The calm light falls seven times as fast as it rises, and rises slowly where it has just fallen**, so a square that comes and goes stays dim. The old whirls now have at most 1.5 flashes a second (30 before), `islands` 2 (5.5) from generation 300 on, measured on the running page (squares of 16 cells, luminance averaged over all their pixels).
+- Music a little stronger: bass moves the pace by up to 70%, the middle turns the hues by up to 0.2 of a circle. Treble no longer whitens newborn cells, which hid the beat (motion at a beat 1% instead of 9%); it makes the colours fuller. Motion rises at a beat by 66% on `floor` (43% without these effects) and by 14% on `song` (15%): on the song only the colours and blooms show more. Larger blooms were tried and taken back: they use up what may flash in a second, and strong beats went without.
+
+### The speed control, and cells that fade in (2026-12-31)
+
+The user: the world looks better now; the speed control works inconsistently, above all with music; and what about cells that are born transparent and become solid as they live?
+
+- **Speed, measured on the running page** (generations a second; set 1 to 480). With music (`song`): 43, 55, 48, 44, 60, 98, 407, 404, 386, 388. The music had a pace of its own (160 to 400) and the control only a factor between 1/8 and 1.2 on it. In silence every setting was true until frames came late: the limit of generations a frame was halved after any five late frames, however far apart, and came back by one every half second, so after twenty stutters 480 gave 390.
+- Now the setting is the speed. Music moves it between 0.65 and 1.65 times, with the bass between 0.4 and 2, and never over 480 (`pace`, `push`, `span` in `BLOOM`). The number stands beside the control. Until someone moves it, it stands at 60 in silence and goes to 240 while music plays, which is about the pace music had. At slow settings blooms are at least 4 generations apart (they take two at once). The limit gives way only when several frames running are late with many generations in them, and returns in a second or two (`pacing()`). At 480 the graphics card is at its limit (460 to 500 in silence at 1280 x 720).
+- **Fading in** (`fade`, 40): a cell is drawn at a tenth of its colour when born and two thirds of the way to solid after 40 generations. The white flash of the newborn and the darkening with age are gone. What lasts stands out, grain sinks back. Light swings per cell a second, before and with it: `islands` at 20 000 0.50 and 0.08, ring world at 8 000 1.74 and 0.75, under the song `islands` 3.93 and 1.10, `whirls` 5.57 and 1.10. The picture is darker where life is short (ring world: a third of the light). Tried 6 to 150: under 20 grain still shows, over 70 busy worlds go dark.
+- Blooms are newborn cells and faded with the rest, so a bloom is drawn solid from the start for 0.3 s and joins the others by 0.8 s (`fresh`). Motion at a beat on `floor`: 103% over the rest, 71% without fading; on `song` as before.
+- `fade in` is a control in the world panel; `&fade=0` in the address is the older picture. The mirrors do not use it.
+- Check of the speed: `tools/evo-speed.mjs`.
 
 ## Prior work
 

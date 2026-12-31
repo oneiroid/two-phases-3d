@@ -44,12 +44,13 @@ await slide(80);
 await page.selectOption('#mus-moves', 'beats');
 ok('other ways to move have no use for it', await page.isDisabled('#mus-bloom'));
 ok('beats break the pattern', await until(() => window.__music.last().set?.prof === 1));
+const withMusic = await text('#spdv');
 ok('loudness moves the pace', await until(() => window.__music.last().rate > 120), await text('#mus-now'));
 ok('the panel, the address and the world\'s own settings stay', (await own()) === before);
 await page.selectOption('#mus-moves', 'gentle');await page.waitForTimeout(400);
 let broke = 0;for (let i = 0; i < 12; i++) {broke += await E(() => window.__music.last().set.prof !== undefined ? 1 : 0);await page.waitForTimeout(80)}
 ok('gentle breaks nothing', broke === 0);await page.selectOption('#mus-moves', 'beats');
-ok('silence brings back the own settings and pace', await until(() => window.__music.last().f.on < .01 && !Object.keys(window.__music.last().set).length && Math.abs(window.__music.last().rate - 60) < 2, null, 15000), await text('#mus-now'));
+ok('silence brings back the own settings and pace', await until(() => window.__music.last().f.on < .01 && !Object.keys(window.__music.last().set).length && Math.abs(window.__music.last().rate - 240) < 2, null, 15000), await text('#mus-now'));
 
 ok('and the page says that no sound comes', await until(() => /^No sound from kick.wav$/.test(document.getElementById('mus-say').textContent)), await text('#mus-say'));
 
@@ -59,6 +60,7 @@ const p = JSON.parse(await readFile(saved, 'utf8'));
 ok('save gives a performance with address, settings and cells', p.evo === 1 && !JSON.stringify(p).includes('kick') && p.page.startsWith('?n=64#sp=R2') && p.frames.length > 60 && p.sets.length > 3 && p.touches?.length > 1 && p.generations > 100, `${p.generations} generations, ${p.sets.length} settings, ${p.touches?.length - 1} sets of drops, ${JSON.stringify(p).length} bytes`);
 await page.waitForTimeout(1500);ok('what the page said stays', /Saved/.test(await text('#mus-say')));
 await page.click('#mus-on');
+ok('the speed control moved to 240 for the music and is back at 60', (await text('#spdv')) === '60/s' && withMusic === '240/s', withMusic);
 ok('music off: the world goes on by itself', (await text('#mus-name')) === 'off' && (await page.getAttribute('#mus-on', 'aria-pressed')) === 'false' && await E(async () => {const g = window.__evo.stats().gen;await new Promise(r => setTimeout(r, 600));return window.__evo.stats().gen > g}));
 await open(url.replace('seed=7', 'seed=8'));await page.click('#mus summary');
 ok('the slider is where it was left, on a new page', (await page.$eval('#mus-bloom', e => e.value)) === '80');

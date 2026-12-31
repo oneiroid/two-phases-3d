@@ -11,7 +11,7 @@ import {openEvo} from './evo-music-lib.mjs';import {readWav} from './evo-music-s
 const FPS = 60, OWN = {seed: 2304955781, mu32: 279429, kin: 3, L: 160, D: 0, P: 225, bw: 47, sw: 0, K: 32, shape: 1, prof: 2};
 export const VIEW = {x: 128, y: 128, w: 256, h: 256};         // the whole grid
 // What a live page would do frame by frame: give it what the analyser heard, it returns {ms, n, gen, set, touch, f, rate}; gen counts from 0.
-export function player(text, own = OWN, rest = 60, view = VIEW, whole = due) {
+export function player(text, own = OWN, rest = 240, view = VIEW, whole = due) {
   const {mode, over} = tuned(text), map = mapper(over);let owed = 0, gen = 0;
   return f => {
     const m = map(f, own, rest, mode, 1 / FPS, {gen, view});
@@ -22,7 +22,7 @@ export function player(text, own = OWN, rest = 60, view = VIEW, whole = due) {
 // these frames as the world's page takes them, [n, set, touch], when the first of them starts in generation `gen` of the world
 export const placed = (frames, gen) => {const by = gen - (frames[0]?.gen || 0);return frames.map(({n, set, touch, feel, sown}) => touch ? [n, set, {...touch, drops: touch.drops.map(d => ({...d, born: d.born + by}))}, feel, sown] : [n, set, undefined, feel, sown])};
 // the frames a live page would make of this sound
-export function score({x, rate}, mode, own = OWN, rest = 60, view = VIEW) {
+export function score({x, rate}, mode, own = OWN, rest = 240, view = VIEW) {
   const feed = analyser(rate), next = player(mode, own, rest, view), buf = new Float32Array(2048), out = [];
   for (let f = 1; f / FPS * rate <= x.length; f++) {
     const end = Math.round(f / FPS * rate);for (let i = 0; i < 2048; i++) buf[i] = x[end - 2048 + i] || 0;

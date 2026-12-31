@@ -65,7 +65,7 @@ summary::-webkit-details-marker{display:none}
 input[type=number]{font:500 11px/1 var(--mono);width:48px;flex:none;box-sizing:border-box;color:var(--ink);background:rgba(5,7,10,.55);border:1px solid var(--line);border-radius:3px;padding:6px 5px;font-variant-numeric:tabular-nums;-moz-appearance:textfield;appearance:textfield}
 input::-webkit-inner-spin-button{display:none}
 #tr .wide{width:112px}
-#muv,#climv,#headv{color:var(--ink);white-space:nowrap}
+#muv,#climv,#headv,#fadev{color:var(--ink);white-space:nowrap}
 #tr .sp{padding:2px 0 10px;border-bottom:1px solid var(--line)}
 #tr .sp .lab{width:48px}
 #tr .sp .lab.w{width:auto;margin-left:4px}
@@ -78,6 +78,7 @@ select{font:500 10px/1 var(--mono);letter-spacing:.04em;color:var(--ink);backgro
 #add{width:100%;margin-top:10px}
 #bar{left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;justify-content:center;gap:8px 18px;padding:26px max(16px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));
   background:linear-gradient(0deg,rgba(5,7,10,.92) calc(100% - 26px),rgba(5,7,10,0))}
+#spdv{min-width:4.2em;font-variant-numeric:tabular-nums}
 .grp{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px}
 button{font:500 10px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-dim);background:rgba(5,7,10,.55);border:1px solid var(--line);border-radius:3px;padding:8px 9px;cursor:pointer}
 button:hover:not(:disabled,[aria-pressed="true"]){color:var(--ink);border-color:rgba(200,220,255,.5)}
@@ -141,6 +142,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
   <div class="row" data-help="How often a newborn differs from its parent. At 1 in 15 000, one birth in 15 000 changes one number of its rule a little. More mutation gives more kinds side by side, and wears the world out sooner."><label class="lab" for="mu">mutation</label><input id="mu" type="range" min="0" max="25" step="1" value="0"><span id="muv">none</span></div>
   <div class="row" data-help="In one part of the grid births are easier, in another harder, and the parts wander. Different kinds do well in each, and no single one fills the grid for long. At the left it is the same everywhere."><label class="lab" for="clim">climate</label><input id="clim" type="range" min="0" max="50" step="5"><span id="climv"></span></div>
   <div class="row" data-help="Lines stripes up. Every kind inherits a direction to grow in, measured from where births are easiest, and can change it. Stripes then run in sunbursts, rings and spirals. At the left they point anywhere."><label class="lab" for="head">direction</label><input id="head" type="range" min="0" max="100" step="6.25"><span id="headv"></span></div>
+  <div class="row" data-help="A cell is born transparent and becomes solid as it lives. This is how many generations it takes for most of that. At the left newborn cells flash white instead. Only the drawing changes, the world goes on."><label class="lab" for="fade">fade in</label><input id="fade" type="range" min="0" max="100" step="5" value="40"><span id="fadev"></span></div>
   <details id="kinds" class="fold"><summary>starting kinds</summary>
   <p>A cell is <b>born</b> or <b>stays</b> alive when its count of neighbours lies between the two numbers. The colour is yours to choose; descendants shade away from it as their rules change.</p>
   <div id="sp"></div>
@@ -172,7 +174,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
   </details>
 </details>
 <div id="bar" class="hud">
-  <div class="grp"><label for="spd">speed</label><input id="spd" type="range" min="0" max="9" step="1" value="6" title="Generations a second. With music on, the music moves the speed around this"><button id="pause" type="button" aria-pressed="false" title="Space">pause</button><button id="one" type="button" title="One generation (.)">step</button></div>
+  <div class="grp"><label for="spd">speed</label><input id="spd" type="range" min="0" max="9" step="1" value="6" title="Generations a second. With music on, the music moves the speed around this"><output id="spdv" for="spd"></output><button id="pause" type="button" aria-pressed="false" title="Space">pause</button><button id="one" type="button" title="One generation (.)">step</button></div>
   <div class="grp">
     <button id="restart" type="button" title="The same world from its start (B)">restart</button>
     <button id="reseed" type="button" title="The same settings, another start (N)">new world</button>
@@ -622,17 +624,26 @@ vec3 shade(uvec4 g){
   }
   return clamp(c/t, 0., 1.);
 }
-// The music (evo/music.js) turns the hues with the middle notes and lights the newborn with the high ones; both 0 without it.
-uniform float hue, spark;
-vec3 tinted(vec3 c){if(hue == 0.) return c; float a = 6.2832*hue, k = cos(a); return clamp(c*k + cross(vec3(.57735), c)*sin(a) + vec3((c.r + c.g + c.b)/3.*(1. - k)), 0., 1.);}
-// A newborn flashes toward white for a few generations; a cell darkens as it ages; a dead cell leaves a short grey trail.
+// The music (evo/music.js) turns the hues with the middle notes and makes them fuller or paler with the high ones; both 0 without it.
+uniform float hue, full;
+uniform vec4 fresh[8];   // blooms the music has just sown: middle, radius and how much they are drawn solid from the start
+uniform int freshN;
+uniform float fade;      // generations in which a cell gets two thirds of the way from transparent to solid; 0: the older picture
+vec3 tinted(vec3 c){if(hue == 0. && full == 0.) return c; c = clamp(mix(vec3(dot(c, vec3(.2126, .7152, .0722))), c, 1. + full), 0., 1.); float a = 6.2832*hue, k = cos(a); return clamp(c*k + cross(vec3(.57735), c)*sin(a) + vec3((c.r + c.g + c.b)/3.*(1. - k)), 0., 1.);}
+// A cell is born nearly transparent and becomes solid as it lives, so what lasts stands out and what comes and goes stays faint. A dead cell
+// leaves a short grey trail. With fade 0 a newborn flashes toward white instead and a cell darkens as it ages.
 vec3 cell(ivec2 p){
   p = (p % N + N) % N;
   vec2 c = texelFetch(A, p, 0).rg;
   float age = c.g*255.;
   if(two) return c.r < .5 ? vec3(0.) : shade(texelFetch(G, p, 0));
   if(c.r < .5) return vec3(.15, .16, .18)*exp(-age/9.);
-  return mix(tinted(shade(texelFetch(G, p, 0)))*mix(1., .55, smoothstep(10., 160., age)), vec3(1.), .4*(1. + .8*spark)*(1. - smoothstep(0., 3., age)));
+  if(fade > 0.){
+    float solid = 1. - .9*exp(-age/fade);
+    for(int i = 0; i < freshN; i++){vec2 d = abs(vec2(p) - fresh[i].xy);solid = max(solid, fresh[i].w*(1. - smoothstep(.75, 1.1, length(min(d, float(N) - d))/fresh[i].z)));}
+    return mix(vec3(.045, .048, .054), tinted(shade(texelFetch(G, p, 0))), solid);
+  }
+  return mix(tinted(shade(texelFetch(G, p, 0)))*mix(1., .55, smoothstep(10., 160., age)), vec3(1.), .4*(1. - smoothstep(0., 3., age)));
 }
 `;
 // Large flashes are kept away from the eye: colours and pattern are drawn as they are, but the light of an area changes only over some
@@ -647,7 +658,7 @@ uniform sampler2D A;
 uniform usampler2D G, E;
 uniform int N;
 uniform bool two;
-uniform float follow;    // how far r goes toward g in this frame; 1: all the way
+uniform vec3 follow;     // how far r goes toward g in this frame, up and down (1: all the way), and how much of b is forgotten
 out uvec4 o;
 ${GLSL_COMMON}
 ${CELL}
@@ -657,8 +668,10 @@ void main(){
   float l = 0., n = 0.;
   for(int y = a.y; y < b.y; y += st) for(int x = a.x; x < b.x; x += st){l += dot(pow(cell(ivec2(x, y)), vec3(2.2)), vec3(.2126, .7152, .0722));n += 1.;}
   l = l/max(n, 1.)*65535.;
-  float was = float(texelFetch(E, t, 0).r);
-  o = uvec4(uint(mix(was, l, follow) + .5), uint(l + .5), 0u, 0u);
+  uvec4 e = texelFetch(E, t, 0);
+  float was = float(e.r), stir = float(e.b)*(1. - follow.z);        // b: how lately the light of this area fell by a third at once. While it does so again and again, it rises slowly
+  if(follow.y < 1. && l < .67*float(e.g)) stir = 65535.;
+  o = uvec4(uint(mix(was, l, l > was ? follow.x*(1. - .93*stir/65535.) : follow.y) + .5), uint(l + .5), uint(stir + .5), 0u);
 }`;
 
 const SHOW = `#version 300 es
@@ -684,7 +697,7 @@ float gain(vec2 x){
   float g[4];
   for(int i = 0; i < 4; i++){
     uvec2 l = texelFetch(E, (a + ivec2(i & 1, i >> 1) + TILES) % TILES, 0).rg;
-    g[i] = clamp(float(l.x)/max(float(l.y), 1.), .3, 2.);
+    g[i] = clamp(float(l.x)/max(float(l.y), 1.), .12, 2.);
   }
   return pow(mix(mix(g[0], g[1], f.x), mix(g[2], g[3], f.x), f.y), 1./2.2);
 }
@@ -1294,20 +1307,21 @@ function setMirrors(v) {
   if (v && !MIRRORS) {say('This device cannot draw the mirrors');v = false}
   if (v && !mirrors && glass) glass.t = glass.owed = 0;           // from the cells as they are now
   mirrors = v;$('mir').setAttribute('aria-pressed', v);hits = [];
-  try {history.replaceState(null, '', '#' + address() + (v ? '&mirrors=1' : ''))} catch {}
+  try {history.replaceState(null, '', '#' + address() + looks())} catch {}
 }
 // What the music does to the drawing alone, eased: 0 is no music. bass, treble: -1 to 1, around what is usual in this music; hue: turns; turn: radians a second.
 const mood = {on: 0, bass: 0, treble: 0, hue: 0, turn: 0};
-const FEEL = {hue: .14, breath: .2, swing: .5, crisp: 1, lit: .8, quick: .2};      // how much of it: hue in turns; zoom, turn and sharpness of the mirrors, light of their borders, how fast the picture follows
+const FEEL = {hue: .2, full: .5, breath: .25, swing: .6, crisp: 1, lit: 1, quick: .2};      // how much of it: hue in turns, fuller colours; zoom, turn and sharpness of the mirrors, light of their borders, how fast the picture follows
 let sound = null;
 // feel: {bass, mid, treble}, -1 to 1, as mapper() in evo/music.js gives them, or null; sown: [x, y, radius] of the blooms of this frame
 function hearing(feel, sown = []) {
   sound = feel && {on: feel.on, bass: feel.bass, treble: feel.treble, hue: FEEL.hue * feel.mid, turn: 1.2 * feel.on * (1 + feel.mid)};
+  for (const [x, y, w] of sown) fresh.push([(x % N + N) % N, (y % N + N) % N, w, 0]);
   if (mirrors) for (const [x, y, w] of sown) if (hits.length < 8) hits.push([x, y, 1.3 * w, 1 + (gen * 31 + hits.length * 7919) % 1e6]);
 }
 
 // The light of the areas (LIGHT above), two small textures in turn.
-const CALM = .35;                // seconds in which the drawn light goes two thirds of the way
+const CALM = .35;                // seconds in which the drawn light goes two thirds of the way up; down seven times as fast, so an area that comes and goes stays dim
 const lamps = [0, 1].map(() => {
   const t = gl.createTexture(), fbo = gl.createFramebuffer();
   gl.bindTexture(gl.TEXTURE_2D, t);gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16UI, TILES, TILES);
@@ -1317,15 +1331,20 @@ const lamps = [0, 1].map(() => {
 });
 let lampGen = -1e9, soften = CALM;
 // dt: seconds since the last frame. After a jump (a new world, many generations at once) the light starts from what there is.
-const tone = u => {gl.uniform1f(u.hue, mood.hue);gl.uniform1f(u.spark, mood.treble)};
+const FADE = 40;let fade = FADE;
+// how the picture is drawn, for the address
+const looks = () => (mirrors ? '&mirrors=1' : '') + (fade === FADE ? '' : '&fade=' + fade);
+let fresh = [];                  // blooms: [x, y, radius, seconds since they were sown]
+const tone = u => {gl.uniform1f(u.fade, fade);gl.uniform1i(u.freshN, fresh.length);if (fresh.length) gl.uniform4fv(u.fresh, fresh.flatMap(([x, y, w, t]) => [x, y, w, Math.min(1, Math.max(0, 1.6 - 2 * t))]));gl.uniform1f(u.hue, mood.hue);gl.uniform1f(u.full, FEEL.full * mood.treble)};
 function draw(dt = 1 / 60) {
   for (const k in mood) mood[k] += ((sound?.[k] ?? 0) - mood[k]) * (1 - Math.exp(-dt / (k === 'hue' ? .18 : .06)));
+  fresh = fresh.filter(b => (b[3] += dt) < .8).slice(-8);
   if (mirrors) return mirrored(dt);
   const {show, light} = programs(), jump = gen < lampGen || gen - lampGen > 96;
   bindState();
   const use = k => {gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D, lamps[k].t);gl.activeTexture(gl.TEXTURE0)};
   use(0);gl.bindFramebuffer(gl.FRAMEBUFFER, lamps[1].fbo);gl.viewport(0, 0, TILES, TILES);gl.useProgram(light.p);
-  gl.uniform1i(light.u.two, two);tone(light.u);colours(light.u);gl.uniform1f(light.u.follow, jump || !soften ? 1 : 1 - Math.exp(-dt / soften));
+  gl.uniform1i(light.u.two, two);tone(light.u);colours(light.u);const k = tau => jump || !soften ? 1 : 1 - Math.exp(-dt / tau);gl.uniform3f(light.u.follow, k(soften), k(soften / 7), k(2 * soften));
   gl.drawArrays(gl.TRIANGLES, 0, 3);lamps.reverse();lampGen = gen;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.viewport(0, 0, W, H);
@@ -1499,8 +1518,8 @@ for (const k of ['K', 'bw', 'clim']) READ[k] = v => Math.round(2.56 * v);
 // The worlds to start from, as addresses. Found and compared with tools/evo-try.py ("Presets" in PLAN.md).
 // The two ring worlds have the old weights, whose stripes run along the diagonals.
 const WORLDS = [
-  ['islands', 'sp=R5,B25..38,S24..46,W-1;R3,B8..13,S6..14,W-1&mu32=558860&r=3..6&w=-1..-1&kin=3&L=250&D=0&P=225&bw=36&sw=0&K=4&shape=1&prof=3&clim=128&year=50000&start=patches,0.5'],
-  ['whirls', 'sp=R5,B25..42,S24..46,W-1,H1;R3,B8..14,S6..14,W-1,H3&mu32=279430&r=3..6&w=-1..-1&kin=3&L=250&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=3&clim=128&year=50000&head=5&start=patches,0.5'],
+  ['islands', 'sp=R5,B25..38,S24..46,W-1;R3,B8..13,S6..14,W-1&mu32=558860&r=3..6&w=-1..-1&kin=3&L=250&D=6&P=225&bw=36&sw=0&K=4&shape=1&prof=3&clim=128&year=50000&start=patches,0.5'],
+  ['whirls', 'sp=R5,B25..34,S24..46,W-1,H1;R3,B8..11,S6..14,W-1,H3&mu32=558860&r=3..6&w=-1..-1&kin=3&L=250&D=6&P=225&bw=24&sw=0&K=4&shape=1&prof=3&clim=128&year=50000&head=5&start=patches,0.5'],
   ['labyrinth', 'sp=R5,B25..42,S24..46,W-1;R3,B8..14,S6..14,W-1&mu32=558860&r=3..6&w=-1..-1&kin=3&L=250&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=3&start=patches,0.5'],
   ['worms', 'sp=R5,B25..34,S24..46,W-1;R3,B8..11,S6..14,W-1&mu32=558860&r=3..8&w=-1..-1&kin=3&L=250&D=0&P=225&bw=24&sw=0&K=8&shape=1&prof=3&clim=128&year=50000&start=patches,0.5'],
   ['slow stripes', 'sp=R5,B25..42,S24..46,W-1;R3,B8..14,S6..14,W-1&mu32=139715&r=1..6&w=-1..-1&kin=3&L=250&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=3&clim=64&year=50000&start=patches,0.5'],
@@ -1587,7 +1606,7 @@ function showWorld() {
     for (const o of [...$('preset').options]) if (!o.value) o.remove();
     if (w < 0) $('preset').add(new Option('a world of your own', ''), 0);
     $('preset').value = w < 0 ? '' : w;
-    try {history.replaceState(null, '', '#' + address() + (mirrors ? '&mirrors=1' : ''))} catch {}
+    try {history.replaceState(null, '', '#' + address() + looks())} catch {}
   }
 }
 
@@ -1596,11 +1615,17 @@ let onpause = null;
 function setPaused(v) {paused = v;onpause?.(v);$('pause').setAttribute('aria-pressed', v);$('pause').textContent = v ? 'play' : 'pause'}
 $('pause').onclick = () => setPaused(!paused);
 $('mir').onclick = () => setMirrors(!mirrors);
+function setFade(v) {fade = Math.min(100, Math.max(0, Math.round(v) || 0));$('fade').value = fade;$('fadev').textContent = fade || 'off'}
+$('fade').oninput = e => setFade(+e.target.value);
+$('fade').onchange = () => {try {history.replaceState(null, '', '#' + address() + looks())} catch {}};
 const one = () => {setPaused(true);step(1)};
 $('one').onclick = one;
 const SPEEDS = [1, 2, 4, 8, 15, 30, 60, 120, 240, 480];       // generations per second
-let rate = SPEEDS[+$('spd').value];
-$('spd').oninput = e => {rate = SPEEDS[+e.target.value]};
+let rate = 0, chosen = false;                          // chosen: by a person, so the music does not change it
+function setSpeed(i) {$('spd').value = i;rate = SPEEDS[i];$('spdv').textContent = rate + '/s'}
+setSpeed(+$('spd').value);
+$('spd').oninput = e => {chosen = true;setSpeed(+e.target.value)};
+const CALMLY = SPEEDS.indexOf(60), LIVELY = SPEEDS.indexOf(240);                // where the control stands without and with music until someone moves it
 const restart = () => {seedWorld();say('restarted from seed ' + meta.seed)};
 $('restart').onclick = restart;
 const reseed = () => {seedWorld({seed: (Math.random() * 2 ** 32) >>> 0});say('seed ' + meta.seed)};
@@ -1669,16 +1694,26 @@ function play(n, set, touch) {const own = {...meta};Object.assign(meta, set);ste
 function prepare(set, touched) {play(1, set, touched && {set: touched, all: 1});[src, dst] = [dst, src];gen--;bindState();sow(field({}, 0, N, true))}
 
 // ---- loop ----
-let drawn = [], last = performance.now(), slow = 0, tick = 0, cap = 32, owed = 0;
+// cap: the most generations a frame, so that the picture stays smooth on a slow graphics card. It gives way only when several frames running
+// are late with many generations in them, not for a stutter now and then, and comes back within a second or two; later each time it was too much.
+const CAP = 32;
+let drawn = [], last = performance.now(), late = 0, calmly = 0, rest = 20, made = 0, before = 0, tick = 0, cap = CAP, owed = 0;
+function pacing(dt) {
+  const n = gen - before;before = gen;made = n < 0 ? 0 : Math.max(n, .8 * made);
+  late = .8 * late + (dt > 26 ? 1 : 0);calmly = dt > 26 ? 0 : calmly + 1;
+  if (late > 2.9 && made > 2) {cap = Math.max(2, Math.floor(.75 * Math.min(cap, made)));late = 0;rest = Math.min(320, 2 * rest)}
+  else if (cap < CAP && calmly >= rest) {cap = Math.min(CAP, cap + Math.max(2, cap >> 2));calmly = 0}
+  if (cap === CAP && calmly > 600) rest = 20;
+}
 function loop(now) {
   resize();
   const dt = Math.min(100, now - last);last = now;
-  // keep the frame rate: drop generations when frames run long, give them back when there is room
-  if (dt > 26) {if (++slow > 4 && cap > 1) {cap = Math.max(1, cap >> 1);slow = 0}} else if (dt < 19 && cap < 32 && tick % 30 === 0) cap++;
+  pacing(dt);
   if (!paused && drive) drive(dt);
   else if (!paused) {
-    owed = Math.min(owed + dt * rate / 1000, cap);
-    let n = Math.floor(owed);owed -= n;
+    // Two generations at a time: a patch that flips every generation, as in every young world, would flicker at up to 30 a second
+    const by = rate > 6 ? 2 : 1;owed = Math.min(owed + dt * rate / 1000, Math.max(by, cap));
+    const n = by * Math.floor(owed / by);owed -= n;
     if (n && !cbusy && now - clast > 3000) {step(n - 1);snap();step(1);pageCensus()} else step(n);
   }
   if (tick++ % 12 === 0) {count();hud()}
@@ -1691,13 +1726,14 @@ const opened = location.hash, seeded = readAddress(location.hash.length > 1 ? lo
 programs();                                            // a shader that does not compile fails here, before the page reports itself ready
 seedWorld(seeded ? {} : {seed: (Math.random() * 2 ** 32) >>> 0});
 setTimeout(hideHint, 16000);
-window.__evo = {N, flat: v => {two = !!v}, calm: v => {soften = v}, step, count, reset, put, setMeta, seedWorld, state, census,
+window.__evo = {N, fade: v => {if (v !== undefined) setFade(v);return fade}, flat: v => {two = !!v}, calm: v => {soften = v}, step, count, reset, put, setMeta, seedWorld, state, census,
   setRule: t => setRule(parseRule(t)), rule: () => ({...species[0]}), species: () => species.map(gText), meta: () => ({...meta}),
   grid: () => {count();return Array.from(px, v => v & 1)},        // alive cells, row by row from the bottom
   stats: () => ({gen, pop, alive: pop / (N * N), act, phase: phase()[0]}), pause: setPaused,
   cam: (x, y, z) => {cx = x;cy = y;zoom = zclamp(z * dpr);hold()}, camera: () => ({cx, cy, zoom, zmin: zmin(), W, H, dpr}),
-  mirrors: v => {if (v !== undefined) setMirrors(!!v);return mirrors}, music: {drive: f => {drive = f;if (!f) sound = null}, hearing, onpause: f => {onpause = f}, play, prepare, open: h => {readAddress(h);seedWorld()}, now: () => ({gen, rate, cap, stirs, seeded: fromSeed, address: '#' + address(), view: {x: cx, y: cy, w: Math.min(N, W / zoom), h: Math.min(N, H / zoom)}})}};
+  mirrors: v => {if (v !== undefined) setMirrors(!!v);return mirrors}, music: {drive: f => {if (!chosen && !f !== !drive) setSpeed(f ? LIVELY : CALMLY);drive = f;if (!f) sound = null}, hearing, onpause: f => {onpause = f}, play, prepare, open: h => {readAddress(h);seedWorld()}, now: () => ({gen, rate, cap, stirs, seeded: fromSeed, address: '#' + address(), view: {x: cx, y: cy, w: Math.min(N, W / zoom), h: Math.min(N, H / zoom)}})}};
 if (/[#&]mirrors=1\b/.test(opened)) setMirrors(true);
+setFade(+(/[#&]fade=(\d+)\b/.exec(opened)?.[1] ?? FADE));
 requestAnimationFrame(loop);
 </script>
 <script type="module">
@@ -1879,8 +1915,9 @@ export const BLOOM = {
   many: 6,                    // blooms at a time; a strong beat takes the place of the oldest
   opening: 5, rest: 8,        // so many at once, across the view, when a big part begins, and not again for so many seconds
   pan: [.08, .35],            // a sound this far to one side begins to be placed there, and is placed there
-  pace: [160, 400],           // generations a second in the quietest and in the loudest music
-  push: .5,                   // the bass alone moves the pace by up to this share, both ways
+  pace: [.65, 1.65],          // times the speed that is set, in the quietest and in the loudest music
+  push: .7,                   // the bass alone moves the pace by up to this share, both ways
+  span: [.4, 2],              // and never further than this from the speed that is set
   dip: .45,                   // share of the world's own P in the quietest music
   top: {area: 2, gap: .5, most: 40, hits: .9, faint: .05, many: 8},       // at amount 1: area and gap as factors, the others in place of those above
 };
@@ -1904,7 +1941,7 @@ export function tuned(text) {
 // A new world boils for its first few thousand generations (the base world changes 41% of its cells a generation at 3 000 and 4% at 5 000), and
 // nothing the music does can be seen in that. So a world younger than this is first grown at the full pace, some seconds. 0: off.
 export const YOUNG = 6000;
-const FAST = 480, REST = 60;
+const FAST = 480;                                       // the most generations a second, whatever the music
 // P inside a bloom goes in these steps, so that a recording does not get a new set of drops with every frame
 const SLOW = [4, 6, 8, 11, 16, 22, 32, 45, 64, 90, 128];
 // Generations to make this frame out of what is owed: always an even number. Parts of a world can flip every generation; with an odd
@@ -1932,7 +1969,9 @@ export function mapper(over = {}) {
   // Gives {rate, set, feel: how far bass, mid and treble are from their usual, -1 to 1, for the drawing}, while there are blooms touch = {set, drops, all} for play(), and now: true when a new one waits to be sown.
   // amount: the strength of the blooms now.
   return (f, own, rate, mode, dt, {gen = 0, view = {x: 128, y: 128, w: 256, h: 256}, pan = 0, amount = base.amount} = {}) => {
-    const R = strength(base, amount), V = view.w * view.h, hold = Math.max(2, Math.round(R.hold * (usual ||= rate)));
+    // a bloom takes two generations at once, so at the slowest speeds there are fewer: half of the pace at most
+    const R = strength(base, amount), rare = 4 / rate;R.gap = R.gap.map(g => Math.max(g, rare));
+    const V = view.w * view.h, hold = Math.max(2, Math.round(R.hold * (usual ||= rate)));
     since += dt;held -= dt;if (held <= 0) burst *= Math.exp(-dt / .12);broken -= dt;wait -= dt;waitStrong -= dt;waitOpen -= dt;clock += dt;
     strong *= Math.exp(-dt / 5);
     const feel = {on: f.on};for (const k in mean) {feel[k] = f.on * clamp(2 * (f[k] - mean[k]), -1);if (f.on > .5) mean[k] += (f[k] - mean[k]) * ease(dt, 4)}
@@ -1974,8 +2013,8 @@ export function mapper(over = {}) {
         if (mode === 'beats' && since > .46 && main) {broken = .075 + .05 * f.beat;since = 0}
       }
     }
-    const on = f.on, lo = Math.min(rate, REST), hi = Math.max(rate, FAST), pace = clamp(.15 * f.section + .95 * f.loud - .05);
-    const lively = mode === 'blooms' ? Math.min(FAST, R.pace[0] * (R.pace[1] / R.pace[0]) ** pace * (1 + R.push * feel.bass)) * clamp(rate / 60, 1 / 8, 1.2) : lo * (hi / lo) ** (mode === 'gentle' ? pace : Math.max(pace * .6, burst));
+    const on = f.on, lo = rate / 4, hi = Math.max(rate, Math.min(FAST, 2 * rate)), pace = clamp(.15 * f.section + .95 * f.loud - .05);
+    const lively = mode === 'blooms' ? Math.min(FAST, rate * clamp(R.pace[0] * (R.pace[1] / R.pace[0]) ** pace * (1 + R.push * feel.bass), ...R.span)) : lo * (hi / lo) ** (mode === 'gentle' ? pace : Math.max(pace * .6, burst));
     const out = {rate: rate * (lively / rate) ** on, set: {}, now, feel}, set = out.set;
     if (mode === 'blooms') out.rate = Math.min(out.rate, 1.45 * was);      // out of a silence too it gathers pace over a few frames
     was = out.rate;usual += (was - usual) * ease(dt, .8);

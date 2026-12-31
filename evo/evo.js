@@ -436,17 +436,26 @@ vec3 shade(uvec4 g){
   }
   return clamp(c/t, 0., 1.);
 }
-// The music (evo/music.js) turns the hues with the middle notes and lights the newborn with the high ones; both 0 without it.
-uniform float hue, spark;
-vec3 tinted(vec3 c){if(hue == 0.) return c; float a = 6.2832*hue, k = cos(a); return clamp(c*k + cross(vec3(.57735), c)*sin(a) + vec3((c.r + c.g + c.b)/3.*(1. - k)), 0., 1.);}
-// A newborn flashes toward white for a few generations; a cell darkens as it ages; a dead cell leaves a short grey trail.
+// The music (evo/music.js) turns the hues with the middle notes and makes them fuller or paler with the high ones; both 0 without it.
+uniform float hue, full;
+uniform vec4 fresh[8];   // blooms the music has just sown: middle, radius and how much they are drawn solid from the start
+uniform int freshN;
+uniform float fade;      // generations in which a cell gets two thirds of the way from transparent to solid; 0: the older picture
+vec3 tinted(vec3 c){if(hue == 0. && full == 0.) return c; c = clamp(mix(vec3(dot(c, vec3(.2126, .7152, .0722))), c, 1. + full), 0., 1.); float a = 6.2832*hue, k = cos(a); return clamp(c*k + cross(vec3(.57735), c)*sin(a) + vec3((c.r + c.g + c.b)/3.*(1. - k)), 0., 1.);}
+// A cell is born nearly transparent and becomes solid as it lives, so what lasts stands out and what comes and goes stays faint. A dead cell
+// leaves a short grey trail. With fade 0 a newborn flashes toward white instead and a cell darkens as it ages.
 vec3 cell(ivec2 p){
   p = (p % N + N) % N;
   vec2 c = texelFetch(A, p, 0).rg;
   float age = c.g*255.;
   if(two) return c.r < .5 ? vec3(0.) : shade(texelFetch(G, p, 0));
   if(c.r < .5) return vec3(.15, .16, .18)*exp(-age/9.);
-  return mix(tinted(shade(texelFetch(G, p, 0)))*mix(1., .55, smoothstep(10., 160., age)), vec3(1.), .4*(1. + .8*spark)*(1. - smoothstep(0., 3., age)));
+  if(fade > 0.){
+    float solid = 1. - .9*exp(-age/fade);
+    for(int i = 0; i < freshN; i++){vec2 d = abs(vec2(p) - fresh[i].xy);solid = max(solid, fresh[i].w*(1. - smoothstep(.75, 1.1, length(min(d, float(N) - d))/fresh[i].z)));}
+    return mix(vec3(.045, .048, .054), tinted(shade(texelFetch(G, p, 0))), solid);
+  }
+  return mix(tinted(shade(texelFetch(G, p, 0)))*mix(1., .55, smoothstep(10., 160., age)), vec3(1.), .4*(1. - smoothstep(0., 3., age)));
 }
 `;
 // Large flashes are kept away from the eye: colours and pattern are drawn as they are, but the light of an area changes only over some
@@ -461,7 +470,7 @@ uniform sampler2D A;
 uniform usampler2D G, E;
 uniform int N;
 uniform bool two;
-uniform float follow;    // how far r goes toward g in this frame; 1: all the way
+uniform vec3 follow;     // how far r goes toward g in this frame, up and down (1: all the way), and how much of b is forgotten
 out uvec4 o;
 ${GLSL_COMMON}
 ${CELL}
@@ -471,8 +480,10 @@ void main(){
   float l = 0., n = 0.;
   for(int y = a.y; y < b.y; y += st) for(int x = a.x; x < b.x; x += st){l += dot(pow(cell(ivec2(x, y)), vec3(2.2)), vec3(.2126, .7152, .0722));n += 1.;}
   l = l/max(n, 1.)*65535.;
-  float was = float(texelFetch(E, t, 0).r);
-  o = uvec4(uint(mix(was, l, follow) + .5), uint(l + .5), 0u, 0u);
+  uvec4 e = texelFetch(E, t, 0);
+  float was = float(e.r), stir = float(e.b)*(1. - follow.z);        // b: how lately the light of this area fell by a third at once. While it does so again and again, it rises slowly
+  if(follow.y < 1. && l < .67*float(e.g)) stir = 65535.;
+  o = uvec4(uint(mix(was, l, l > was ? follow.x*(1. - .93*stir/65535.) : follow.y) + .5), uint(l + .5), uint(stir + .5), 0u);
 }`;
 
 const SHOW = `#version 300 es
@@ -498,7 +509,7 @@ float gain(vec2 x){
   float g[4];
   for(int i = 0; i < 4; i++){
     uvec2 l = texelFetch(E, (a + ivec2(i & 1, i >> 1) + TILES) % TILES, 0).rg;
-    g[i] = clamp(float(l.x)/max(float(l.y), 1.), .3, 2.);
+    g[i] = clamp(float(l.x)/max(float(l.y), 1.), .12, 2.);
   }
   return pow(mix(mix(g[0], g[1], f.x), mix(g[2], g[3], f.x), f.y), 1./2.2);
 }
@@ -1108,20 +1119,21 @@ function setMirrors(v) {
   if (v && !MIRRORS) {say('This device cannot draw the mirrors');v = false}
   if (v && !mirrors && glass) glass.t = glass.owed = 0;           // from the cells as they are now
   mirrors = v;$('mir').setAttribute('aria-pressed', v);hits = [];
-  try {history.replaceState(null, '', '#' + address() + (v ? '&mirrors=1' : ''))} catch {}
+  try {history.replaceState(null, '', '#' + address() + looks())} catch {}
 }
 // What the music does to the drawing alone, eased: 0 is no music. bass, treble: -1 to 1, around what is usual in this music; hue: turns; turn: radians a second.
 const mood = {on: 0, bass: 0, treble: 0, hue: 0, turn: 0};
-const FEEL = {hue: .14, breath: .2, swing: .5, crisp: 1, lit: .8, quick: .2};      // how much of it: hue in turns; zoom, turn and sharpness of the mirrors, light of their borders, how fast the picture follows
+const FEEL = {hue: .2, full: .5, breath: .25, swing: .6, crisp: 1, lit: 1, quick: .2};      // how much of it: hue in turns, fuller colours; zoom, turn and sharpness of the mirrors, light of their borders, how fast the picture follows
 let sound = null;
 // feel: {bass, mid, treble}, -1 to 1, as mapper() in evo/music.js gives them, or null; sown: [x, y, radius] of the blooms of this frame
 function hearing(feel, sown = []) {
   sound = feel && {on: feel.on, bass: feel.bass, treble: feel.treble, hue: FEEL.hue * feel.mid, turn: 1.2 * feel.on * (1 + feel.mid)};
+  for (const [x, y, w] of sown) fresh.push([(x % N + N) % N, (y % N + N) % N, w, 0]);
   if (mirrors) for (const [x, y, w] of sown) if (hits.length < 8) hits.push([x, y, 1.3 * w, 1 + (gen * 31 + hits.length * 7919) % 1e6]);
 }
 
 // The light of the areas (LIGHT above), two small textures in turn.
-const CALM = .35;                // seconds in which the drawn light goes two thirds of the way
+const CALM = .35;                // seconds in which the drawn light goes two thirds of the way up; down seven times as fast, so an area that comes and goes stays dim
 const lamps = [0, 1].map(() => {
   const t = gl.createTexture(), fbo = gl.createFramebuffer();
   gl.bindTexture(gl.TEXTURE_2D, t);gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16UI, TILES, TILES);
@@ -1131,15 +1143,20 @@ const lamps = [0, 1].map(() => {
 });
 let lampGen = -1e9, soften = CALM;
 // dt: seconds since the last frame. After a jump (a new world, many generations at once) the light starts from what there is.
-const tone = u => {gl.uniform1f(u.hue, mood.hue);gl.uniform1f(u.spark, mood.treble)};
+const FADE = 40;let fade = FADE;
+// how the picture is drawn, for the address
+const looks = () => (mirrors ? '&mirrors=1' : '') + (fade === FADE ? '' : '&fade=' + fade);
+let fresh = [];                  // blooms: [x, y, radius, seconds since they were sown]
+const tone = u => {gl.uniform1f(u.fade, fade);gl.uniform1i(u.freshN, fresh.length);if (fresh.length) gl.uniform4fv(u.fresh, fresh.flatMap(([x, y, w, t]) => [x, y, w, Math.min(1, Math.max(0, 1.6 - 2 * t))]));gl.uniform1f(u.hue, mood.hue);gl.uniform1f(u.full, FEEL.full * mood.treble)};
 function draw(dt = 1 / 60) {
   for (const k in mood) mood[k] += ((sound?.[k] ?? 0) - mood[k]) * (1 - Math.exp(-dt / (k === 'hue' ? .18 : .06)));
+  fresh = fresh.filter(b => (b[3] += dt) < .8).slice(-8);
   if (mirrors) return mirrored(dt);
   const {show, light} = programs(), jump = gen < lampGen || gen - lampGen > 96;
   bindState();
   const use = k => {gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D, lamps[k].t);gl.activeTexture(gl.TEXTURE0)};
   use(0);gl.bindFramebuffer(gl.FRAMEBUFFER, lamps[1].fbo);gl.viewport(0, 0, TILES, TILES);gl.useProgram(light.p);
-  gl.uniform1i(light.u.two, two);tone(light.u);colours(light.u);gl.uniform1f(light.u.follow, jump || !soften ? 1 : 1 - Math.exp(-dt / soften));
+  gl.uniform1i(light.u.two, two);tone(light.u);colours(light.u);const k = tau => jump || !soften ? 1 : 1 - Math.exp(-dt / tau);gl.uniform3f(light.u.follow, k(soften), k(soften / 7), k(2 * soften));
   gl.drawArrays(gl.TRIANGLES, 0, 3);lamps.reverse();lampGen = gen;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.viewport(0, 0, W, H);
@@ -1313,8 +1330,8 @@ for (const k of ['K', 'bw', 'clim']) READ[k] = v => Math.round(2.56 * v);
 // The worlds to start from, as addresses. Found and compared with tools/evo-try.py ("Presets" in PLAN.md).
 // The two ring worlds have the old weights, whose stripes run along the diagonals.
 const WORLDS = [
-  ['islands', 'sp=R5,B25..38,S24..46,W-1;R3,B8..13,S6..14,W-1&mu32=558860&r=3..6&w=-1..-1&kin=3&L=250&D=0&P=225&bw=36&sw=0&K=4&shape=1&prof=3&clim=128&year=50000&start=patches,0.5'],
-  ['whirls', 'sp=R5,B25..42,S24..46,W-1,H1;R3,B8..14,S6..14,W-1,H3&mu32=279430&r=3..6&w=-1..-1&kin=3&L=250&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=3&clim=128&year=50000&head=5&start=patches,0.5'],
+  ['islands', 'sp=R5,B25..38,S24..46,W-1;R3,B8..13,S6..14,W-1&mu32=558860&r=3..6&w=-1..-1&kin=3&L=250&D=6&P=225&bw=36&sw=0&K=4&shape=1&prof=3&clim=128&year=50000&start=patches,0.5'],
+  ['whirls', 'sp=R5,B25..34,S24..46,W-1,H1;R3,B8..11,S6..14,W-1,H3&mu32=558860&r=3..6&w=-1..-1&kin=3&L=250&D=6&P=225&bw=24&sw=0&K=4&shape=1&prof=3&clim=128&year=50000&head=5&start=patches,0.5'],
   ['labyrinth', 'sp=R5,B25..42,S24..46,W-1;R3,B8..14,S6..14,W-1&mu32=558860&r=3..6&w=-1..-1&kin=3&L=250&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=3&start=patches,0.5'],
   ['worms', 'sp=R5,B25..34,S24..46,W-1;R3,B8..11,S6..14,W-1&mu32=558860&r=3..8&w=-1..-1&kin=3&L=250&D=0&P=225&bw=24&sw=0&K=8&shape=1&prof=3&clim=128&year=50000&start=patches,0.5'],
   ['slow stripes', 'sp=R5,B25..42,S24..46,W-1;R3,B8..14,S6..14,W-1&mu32=139715&r=1..6&w=-1..-1&kin=3&L=250&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=3&clim=64&year=50000&start=patches,0.5'],
@@ -1401,7 +1418,7 @@ function showWorld() {
     for (const o of [...$('preset').options]) if (!o.value) o.remove();
     if (w < 0) $('preset').add(new Option('a world of your own', ''), 0);
     $('preset').value = w < 0 ? '' : w;
-    try {history.replaceState(null, '', '#' + address() + (mirrors ? '&mirrors=1' : ''))} catch {}
+    try {history.replaceState(null, '', '#' + address() + looks())} catch {}
   }
 }
 
@@ -1410,11 +1427,17 @@ let onpause = null;
 function setPaused(v) {paused = v;onpause?.(v);$('pause').setAttribute('aria-pressed', v);$('pause').textContent = v ? 'play' : 'pause'}
 $('pause').onclick = () => setPaused(!paused);
 $('mir').onclick = () => setMirrors(!mirrors);
+function setFade(v) {fade = Math.min(100, Math.max(0, Math.round(v) || 0));$('fade').value = fade;$('fadev').textContent = fade || 'off'}
+$('fade').oninput = e => setFade(+e.target.value);
+$('fade').onchange = () => {try {history.replaceState(null, '', '#' + address() + looks())} catch {}};
 const one = () => {setPaused(true);step(1)};
 $('one').onclick = one;
 const SPEEDS = [1, 2, 4, 8, 15, 30, 60, 120, 240, 480];       // generations per second
-let rate = SPEEDS[+$('spd').value];
-$('spd').oninput = e => {rate = SPEEDS[+e.target.value]};
+let rate = 0, chosen = false;                          // chosen: by a person, so the music does not change it
+function setSpeed(i) {$('spd').value = i;rate = SPEEDS[i];$('spdv').textContent = rate + '/s'}
+setSpeed(+$('spd').value);
+$('spd').oninput = e => {chosen = true;setSpeed(+e.target.value)};
+const CALMLY = SPEEDS.indexOf(60), LIVELY = SPEEDS.indexOf(240);                // where the control stands without and with music until someone moves it
 const restart = () => {seedWorld();say('restarted from seed ' + meta.seed)};
 $('restart').onclick = restart;
 const reseed = () => {seedWorld({seed: (Math.random() * 2 ** 32) >>> 0});say('seed ' + meta.seed)};
@@ -1483,16 +1506,26 @@ function play(n, set, touch) {const own = {...meta};Object.assign(meta, set);ste
 function prepare(set, touched) {play(1, set, touched && {set: touched, all: 1});[src, dst] = [dst, src];gen--;bindState();sow(field({}, 0, N, true))}
 
 // ---- loop ----
-let drawn = [], last = performance.now(), slow = 0, tick = 0, cap = 32, owed = 0;
+// cap: the most generations a frame, so that the picture stays smooth on a slow graphics card. It gives way only when several frames running
+// are late with many generations in them, not for a stutter now and then, and comes back within a second or two; later each time it was too much.
+const CAP = 32;
+let drawn = [], last = performance.now(), late = 0, calmly = 0, rest = 20, made = 0, before = 0, tick = 0, cap = CAP, owed = 0;
+function pacing(dt) {
+  const n = gen - before;before = gen;made = n < 0 ? 0 : Math.max(n, .8 * made);
+  late = .8 * late + (dt > 26 ? 1 : 0);calmly = dt > 26 ? 0 : calmly + 1;
+  if (late > 2.9 && made > 2) {cap = Math.max(2, Math.floor(.75 * Math.min(cap, made)));late = 0;rest = Math.min(320, 2 * rest)}
+  else if (cap < CAP && calmly >= rest) {cap = Math.min(CAP, cap + Math.max(2, cap >> 2));calmly = 0}
+  if (cap === CAP && calmly > 600) rest = 20;
+}
 function loop(now) {
   resize();
   const dt = Math.min(100, now - last);last = now;
-  // keep the frame rate: drop generations when frames run long, give them back when there is room
-  if (dt > 26) {if (++slow > 4 && cap > 1) {cap = Math.max(1, cap >> 1);slow = 0}} else if (dt < 19 && cap < 32 && tick % 30 === 0) cap++;
+  pacing(dt);
   if (!paused && drive) drive(dt);
   else if (!paused) {
-    owed = Math.min(owed + dt * rate / 1000, cap);
-    let n = Math.floor(owed);owed -= n;
+    // Two generations at a time: a patch that flips every generation, as in every young world, would flicker at up to 30 a second
+    const by = rate > 6 ? 2 : 1;owed = Math.min(owed + dt * rate / 1000, Math.max(by, cap));
+    const n = by * Math.floor(owed / by);owed -= n;
     if (n && !cbusy && now - clast > 3000) {step(n - 1);snap();step(1);pageCensus()} else step(n);
   }
   if (tick++ % 12 === 0) {count();hud()}
@@ -1505,11 +1538,12 @@ const opened = location.hash, seeded = readAddress(location.hash.length > 1 ? lo
 programs();                                            // a shader that does not compile fails here, before the page reports itself ready
 seedWorld(seeded ? {} : {seed: (Math.random() * 2 ** 32) >>> 0});
 setTimeout(hideHint, 16000);
-window.__evo = {N, flat: v => {two = !!v}, calm: v => {soften = v}, step, count, reset, put, setMeta, seedWorld, state, census,
+window.__evo = {N, fade: v => {if (v !== undefined) setFade(v);return fade}, flat: v => {two = !!v}, calm: v => {soften = v}, step, count, reset, put, setMeta, seedWorld, state, census,
   setRule: t => setRule(parseRule(t)), rule: () => ({...species[0]}), species: () => species.map(gText), meta: () => ({...meta}),
   grid: () => {count();return Array.from(px, v => v & 1)},        // alive cells, row by row from the bottom
   stats: () => ({gen, pop, alive: pop / (N * N), act, phase: phase()[0]}), pause: setPaused,
   cam: (x, y, z) => {cx = x;cy = y;zoom = zclamp(z * dpr);hold()}, camera: () => ({cx, cy, zoom, zmin: zmin(), W, H, dpr}),
-  mirrors: v => {if (v !== undefined) setMirrors(!!v);return mirrors}, music: {drive: f => {drive = f;if (!f) sound = null}, hearing, onpause: f => {onpause = f}, play, prepare, open: h => {readAddress(h);seedWorld()}, now: () => ({gen, rate, cap, stirs, seeded: fromSeed, address: '#' + address(), view: {x: cx, y: cy, w: Math.min(N, W / zoom), h: Math.min(N, H / zoom)}})}};
+  mirrors: v => {if (v !== undefined) setMirrors(!!v);return mirrors}, music: {drive: f => {if (!chosen && !f !== !drive) setSpeed(f ? LIVELY : CALMLY);drive = f;if (!f) sound = null}, hearing, onpause: f => {onpause = f}, play, prepare, open: h => {readAddress(h);seedWorld()}, now: () => ({gen, rate, cap, stirs, seeded: fromSeed, address: '#' + address(), view: {x: cx, y: cy, w: Math.min(N, W / zoom), h: Math.min(N, H / zoom)}})}};
 if (/[#&]mirrors=1\b/.test(opened)) setMirrors(true);
+setFade(+(/[#&]fade=(\d+)\b/.exec(opened)?.[1] ?? FADE));
 requestAnimationFrame(loop);

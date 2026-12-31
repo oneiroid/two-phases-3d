@@ -176,8 +176,9 @@ export const BLOOM = {
   many: 6,                    // blooms at a time; a strong beat takes the place of the oldest
   opening: 5, rest: 8,        // so many at once, across the view, when a big part begins, and not again for so many seconds
   pan: [.08, .35],            // a sound this far to one side begins to be placed there, and is placed there
-  pace: [160, 400],           // generations a second in the quietest and in the loudest music
-  push: .5,                   // the bass alone moves the pace by up to this share, both ways
+  pace: [.65, 1.65],          // times the speed that is set, in the quietest and in the loudest music
+  push: .7,                   // the bass alone moves the pace by up to this share, both ways
+  span: [.4, 2],              // and never further than this from the speed that is set
   dip: .45,                   // share of the world's own P in the quietest music
   top: {area: 2, gap: .5, most: 40, hits: .9, faint: .05, many: 8},       // at amount 1: area and gap as factors, the others in place of those above
 };
@@ -201,7 +202,7 @@ export function tuned(text) {
 // A new world boils for its first few thousand generations (the base world changes 41% of its cells a generation at 3 000 and 4% at 5 000), and
 // nothing the music does can be seen in that. So a world younger than this is first grown at the full pace, some seconds. 0: off.
 export const YOUNG = 6000;
-const FAST = 480, REST = 60;
+const FAST = 480;                                       // the most generations a second, whatever the music
 // P inside a bloom goes in these steps, so that a recording does not get a new set of drops with every frame
 const SLOW = [4, 6, 8, 11, 16, 22, 32, 45, 64, 90, 128];
 // Generations to make this frame out of what is owed: always an even number. Parts of a world can flip every generation; with an odd
@@ -229,7 +230,9 @@ export function mapper(over = {}) {
   // Gives {rate, set, feel: how far bass, mid and treble are from their usual, -1 to 1, for the drawing}, while there are blooms touch = {set, drops, all} for play(), and now: true when a new one waits to be sown.
   // amount: the strength of the blooms now.
   return (f, own, rate, mode, dt, {gen = 0, view = {x: 128, y: 128, w: 256, h: 256}, pan = 0, amount = base.amount} = {}) => {
-    const R = strength(base, amount), V = view.w * view.h, hold = Math.max(2, Math.round(R.hold * (usual ||= rate)));
+    // a bloom takes two generations at once, so at the slowest speeds there are fewer: half of the pace at most
+    const R = strength(base, amount), rare = 4 / rate;R.gap = R.gap.map(g => Math.max(g, rare));
+    const V = view.w * view.h, hold = Math.max(2, Math.round(R.hold * (usual ||= rate)));
     since += dt;held -= dt;if (held <= 0) burst *= Math.exp(-dt / .12);broken -= dt;wait -= dt;waitStrong -= dt;waitOpen -= dt;clock += dt;
     strong *= Math.exp(-dt / 5);
     const feel = {on: f.on};for (const k in mean) {feel[k] = f.on * clamp(2 * (f[k] - mean[k]), -1);if (f.on > .5) mean[k] += (f[k] - mean[k]) * ease(dt, 4)}
@@ -271,8 +274,8 @@ export function mapper(over = {}) {
         if (mode === 'beats' && since > .46 && main) {broken = .075 + .05 * f.beat;since = 0}
       }
     }
-    const on = f.on, lo = Math.min(rate, REST), hi = Math.max(rate, FAST), pace = clamp(.15 * f.section + .95 * f.loud - .05);
-    const lively = mode === 'blooms' ? Math.min(FAST, R.pace[0] * (R.pace[1] / R.pace[0]) ** pace * (1 + R.push * feel.bass)) * clamp(rate / 60, 1 / 8, 1.2) : lo * (hi / lo) ** (mode === 'gentle' ? pace : Math.max(pace * .6, burst));
+    const on = f.on, lo = rate / 4, hi = Math.max(rate, Math.min(FAST, 2 * rate)), pace = clamp(.15 * f.section + .95 * f.loud - .05);
+    const lively = mode === 'blooms' ? Math.min(FAST, rate * clamp(R.pace[0] * (R.pace[1] / R.pace[0]) ** pace * (1 + R.push * feel.bass), ...R.span)) : lo * (hi / lo) ** (mode === 'gentle' ? pace : Math.max(pace * .6, burst));
     const out = {rate: rate * (lively / rate) ** on, set: {}, now, feel}, set = out.set;
     if (mode === 'blooms') out.rate = Math.min(out.rate, 1.45 * was);      // out of a silence too it gathers pace over a few frames
     was = out.rate;usual += (was - usual) * ease(dt, .8);

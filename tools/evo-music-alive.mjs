@@ -11,7 +11,7 @@ if (what.endsWith('.wav')) {                             // repeated until <seco
   const w = readWav(what), x = new Float32Array(Math.ceil(secs * w.rate) + 1);for (let i = 0; i < x.length; i++) x[i] = w.x[i % w.x.length];
   frames = score({...w, x}, mode).slice(0, secs * 60);if (frames.length < secs * 60) throw new Error(`only ${frames.length} frames`);
 }
-const odd = !!process.env.ODD, next = player(mode, OWN, 60, undefined, odd ? Math.floor : due);    // ODD=1: as many generations as are owed, odd numbers too, to show what that does
+const odd = !!process.env.ODD, next = player(mode, OWN, 240, undefined, odd ? Math.floor : due);    // ODD=1: as many generations as are owed, odd numbers too, to show what that does
 if (what === 'own') frames = Array.from({length: secs * 60}, (_, i) => ({n: 8, set: {}, gen: 8 * i}));
 // a beat as often as the way to move answers one, and a loud part that begins every 8 s: blooms every 0.18 s, a broken pattern every 0.46 s. BEAT=<frames> for another.
 const each = +process.env.BEAT || (mode.startsWith('blooms') ? 11 : 28);

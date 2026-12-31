@@ -54,7 +54,7 @@ summary::-webkit-details-marker{display:none}
 input[type=number]{font:500 11px/1 var(--mono);width:48px;flex:none;box-sizing:border-box;color:var(--ink);background:rgba(5,7,10,.55);border:1px solid var(--line);border-radius:3px;padding:6px 5px;font-variant-numeric:tabular-nums;-moz-appearance:textfield;appearance:textfield}
 input::-webkit-inner-spin-button{display:none}
 #tr .wide{width:112px}
-#muv,#climv,#headv{color:var(--ink);white-space:nowrap}
+#muv,#climv,#headv,#fadev{color:var(--ink);white-space:nowrap}
 #tr .sp{padding:2px 0 10px;border-bottom:1px solid var(--line)}
 #tr .sp .lab{width:48px}
 #tr .sp .lab.w{width:auto;margin-left:4px}
@@ -67,6 +67,7 @@ select{font:500 10px/1 var(--mono);letter-spacing:.04em;color:var(--ink);backgro
 #add{width:100%;margin-top:10px}
 #bar{left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;justify-content:center;gap:8px 18px;padding:26px max(16px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));
   background:linear-gradient(0deg,rgba(5,7,10,.92) calc(100% - 26px),rgba(5,7,10,0))}
+#spdv{min-width:4.2em;font-variant-numeric:tabular-nums}
 .grp{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px}
 button{font:500 10px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-dim);background:rgba(5,7,10,.55);border:1px solid var(--line);border-radius:3px;padding:8px 9px;cursor:pointer}
 button:hover:not(:disabled,[aria-pressed="true"]){color:var(--ink);border-color:rgba(200,220,255,.5)}

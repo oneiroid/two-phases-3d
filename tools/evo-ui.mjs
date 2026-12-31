@@ -59,7 +59,7 @@ await page.goto('about:blank');await page.goto(base + OLD + 5);await page.waitFo
 // the panel: few controls at first, the rest behind "advanced", an explanation behind every "?"
 {
   const seen = () => page.$$eval('#tr .lab, #tr .q', e => e.filter(x => x.checkVisibility()).map(x => x.textContent).join(' '));
-  ok('at first a few settings show', (await seen()) === 'start from ? texture ? reach ? mutation ? climate ? direction ?', await seen());
+  ok('at first a few settings show', (await seen()) === 'start from ? texture ? reach ? mutation ? climate ? direction ? fade in ?', await seen());
   await page.click('#adv > summary');
   ok('advanced opens the rest', /takeover \?/.test(await seen()) && !/born/.test(await seen()), await seen());
   const q = await page.$$('.q'), rows = await page.$$eval('.row > label.lab', l => l.filter(x => !x.closest('#sp') && !x.closest('.row').querySelector('.q')).map(x => x.textContent));
@@ -211,6 +211,17 @@ ok('an old address with two=1 still loads', (await E(() => window.__evo.meta().s
   ok('on the other side too', near(box(c)[2], c.W) && near(box(c)[3], c.H), box(c).map(Math.round).join(' '));
   await E(() => window.__evo.cam(-500, 900, .001));c = await cam();
   ok('a programmatic view is limited too', near(share(c), .3) && box(c)[0] >= -1e-6 && box(c)[3] <= c.H + 1e-6, box(c).map(Math.round).join(' '));
+}
+// the speed control says its speed; fading in changes the drawing and the end of the address, never the world
+{
+  await page.goto(base);await page.waitForFunction(() => window.__evo);await hold();await unfold();
+  const slide = (id, v) => page.$eval(id, (e, v) => {e.value = v;for (const k of ['input', 'change']) e.dispatchEvent(new Event(k, {bubbles: true}))}, v), text = id => page.$eval(id, e => e.textContent);
+  ok('the speed stands beside its control', (await text('#spdv')) === '60/s');await slide('#spd', 8);ok('and follows it', (await text('#spdv')) === '240/s' && (await E(() => window.__evo.music.now().rate)) === 240);
+  await E(() => {window.__evo.step(200)});await page.waitForTimeout(150);const same = await print(), at = await hash(), shot = async () => {await page.waitForTimeout(150);return (await page.screenshot({clip: {x: 500, y: 200, width: 200, height: 200}})).toString('base64')}, a = await shot();
+  await slide('#fade', 0);const c = await shot();ok('fade in: another picture of the same world', a !== c && (await print()) === same && (await text('#fadev')) === 'off');
+  ok('the address keeps it', (await hash()) === at + '&fade=0', (await hash()).slice(-20));
+  await page.goto('about:blank');await page.goto(base + at + '&fade=0');await page.waitForFunction(() => window.__evo);ok('and brings it back', (await E(() => window.__evo.fade())) === 0);
+  await slide('#fade', 40);ok('at its usual place the address is as before', !(await hash()).includes('fade'));
 }
 ok('no page errors', !errs.length, errs.join(' | '));
 await b.close();server.close();console.log(fails ? `${fails} failed` : 'all passed');process.exit(fails ? 1 : 0);

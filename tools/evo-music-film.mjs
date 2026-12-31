@@ -6,7 +6,7 @@
 import {spawn} from 'node:child_process';import {writeFileSync, createWriteStream} from 'node:fs';
 import {openEvo, HASH} from './evo-music-lib.mjs';import {readWav} from './evo-music-synth.mjs';import {score, placed} from './evo-music-follow.mjs';
 const [wav, out, a = 0, b = 30, mode = 'blooms', W = 1280, H = 720, seed] = process.argv.slice(2), t0 = Date.now();
-const sound = readWav(wav), all = score({...sound, x: sound.x.subarray(0, Math.ceil(+b * sound.rate) + 1)}, mode, undefined, 60, {x: 128, y: 128, w: 256 * Math.min(1, W / H), h: 256 * Math.min(1, H / W)}), frames = all.slice(Math.round(a * 60), Math.round(b * 60));
+const sound = readWav(wav), all = score({...sound, x: sound.x.subarray(0, Math.ceil(+b * sound.rate) + 1)}, mode, undefined, 240, {x: 128, y: 128, w: 256 * Math.min(1, W / H), h: 256 * Math.min(1, H / W)}), frames = all.slice(Math.round(a * 60), Math.round(b * 60));
 const {page, close, url} = await openEvo({w: +W, h: +H, hash: seed ? HASH.replace(/seed=\d+/, 'seed=' + seed) : HASH, extra: `
 window.__shoot = fr => fr.map(([n, set, touch, feel, sown]) => {hearing(feel, sown);play(n, set, __one(touch));draw();return canvas.toDataURL('image/jpeg', .93).slice(23)});`});
 await page.goto(url);await page.waitForFunction(() => window.__evo && window.__shoot);

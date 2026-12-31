@@ -9,7 +9,8 @@ Per frame, 500 generations apart, after the first 3 000:
   new     how far the texture is from every one shown at least 2 000 generations earlier
   q       mean of the three, each over its value in a good world (.35, .25, .1), times a gate that shuts for grain, noise, stillness and emptiness
 Per world: best = mean q of its best 10 000 generations; whole = mean q; good = share of the frames with q above .6; stripes = lean of the pattern to rows and
-columns (+) or diagonals (-), locked = share of frames where that lean is over .4 either way.
+columns (+) or diagonals (-), locked = share of frames where that lean is over .4 either way; strobe = share of the grid that jumps to and fro each generation
+(it does not count in best and whole).
 Checked against the worlds the user rated (evo/PLAN.md, "Runs of three minutes"): python3 tools/evo-try.py judge <raw.bin.gz> [...] reads old recordings.
 """
 import gzip, json, os, subprocess, sys, time, threading
@@ -19,7 +20,7 @@ from scipy.ndimage import uniform_filter
 from PIL import Image, ImageDraw
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); BIN = f'{ROOT}/live/bin/evo-fast'; EVERY, SKIP, SPAN = 500, 3000, 10000
 RING = 'sp=R5,B25..42,S24..46,W-1;R3,B8..14,S6..14,W-1&mu32=279429&r=1..6&w=-1..-1&kin=3&L=160&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=2&start=patches,0.5'
-WORLDS = {'ring': RING, 'whirls': 'sp=R5,B25..42,S24..46,W-1,H1;R3,B8..14,S6..14,W-1,H3&mu32=279430&r=3..6&w=-1..-1&kin=3&L=250&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=3&clim=128&year=50000&head=5&start=patches,0.5',
+WORLDS = {'ring': RING, 'whirls': 'sp=R5,B25..34,S24..46,W-1,H1;R3,B8..11,S6..14,W-1,H3&mu32=558860&r=3..6&w=-1..-1&kin=3&L=250&D=6&P=225&bw=24&sw=0&K=4&shape=1&prof=3&clim=128&year=50000&head=5&start=patches,0.5',
           'new': RING.replace('279429', '139715') + '&clim=64&year=50000',
           'w22': 'sp=R5,B25..36,S24..46,W0;R3,B8..13,S6..14,W0&mu32=465163&r=1..7&w=-1..0&kin=4&L=82&D=0&P=147&bw=28&sw=0&K=128&shape=1&prof=0&start=patches,0.5'}
 KEYS = ['mu32', 'kin', 'L', 'D', 'P', 'bw', 'sw', 'K', 'shape', 'prof', 'fair', 'clim', 'year', 'head']
@@ -76,6 +77,8 @@ def measure(g, later, shape, T=32):
     z = np.bincount(code.ravel(), minlength=512) / n / n; z = z[z > 0]; f['order'] = float(1 + (z * np.log2(z)).sum() / (-9 * (p * np.log2(p) + (1 - p) * np.log2(1 - p + 1e-12)) + 1e-9))
     F = np.abs(np.fft.fft2(a - p)) ** 2; ky = np.fft.fftfreq(n)[:, None]; kx = ky.T; e = np.hypot(kx, ky); w = F * (e > .03) * (e < .35); f['lean'] = float((w * np.cos(4 * np.arctan2(ky, kx))).sum() / (w.sum() + 1e-9))
     return f, np.sqrt(H.mean(0))
+def strobe(a, b, c, T=12):                                           # share of the grid, in squares of 12 cells, whose share alive jumps to and fro each generation
+    k = a.shape[0] // T; m = lambda u: u[:k * T, :k * T].reshape(k, T, k, T).mean((1, 3)); a, b, c = m(a), m(b), m(c); return float((np.minimum(abs(b - a), abs(b - c)) * (np.sign(b - a) == np.sign(b - c)) > .15).mean())
 def judge(F, T, gen):
     c = lambda v: np.clip(v, 0, 1); g = lambda k: np.array([f[k] for f in F]); T = np.array(T); D = np.sqrt(np.clip(1 - T @ T.T, 0, 1)); ok = gen >= SKIP
     new = np.array([min((D[i, j] for j in range(i) if gen[i] - gen[j] >= 2000 and ok[j]), default=0) for i in range(len(F))])
@@ -83,8 +86,8 @@ def judge(F, T, gen):
     return new, gate * np.clip([g('places') / .35, g('colours') / .25, new / .1], 0, 1.5).mean(0) * ok
 def summary(F, q, gen, upto):
     m = (gen >= SKIP) & (gen <= upto); v = np.where(gen <= upto, q, 0)[(gen >= SKIP)]; full = max(1, (upto - SKIP) // (gen[1] - gen[0]) + 1) if len(gen) > 1 else 1; v = np.append(v, np.zeros(max(0, full - len(v))))[:full]
-    w = min(len(v), SPAN // (gen[1] - gen[0])) if len(gen) > 1 else 1; roll = np.convolve(v, np.ones(w) / w, 'valid'); lean = np.array([f['lean'] for f in F])[m]
-    return dict(best=float(roll.max()), at=int(SKIP + roll.argmax() * EVERY), whole=float(v.mean()), good=float((v > .6).mean()), stripes=float(lean.mean()) if len(lean) else 0, locked=float((abs(lean) > .4).mean()) if len(lean) else 0)
+    w = min(len(v), SPAN // (gen[1] - gen[0])) if len(gen) > 1 else 1; roll = np.convolve(v, np.ones(w) / w, 'valid'); lean = np.array([f['lean'] for f in F])[m]; flash = np.array([f.get('strobe', 0) for f in F])[m]
+    return dict(strobe=float(flash.mean()) if len(flash) else 0, best=float(roll.max()), at=int(SKIP + roll.argmax() * EVERY), whole=float(v.mean()), good=float((v > .6).mean()), stripes=float(lean.mean()) if len(lean) else 0, locked=float((abs(lean) > .4).mean()) if len(lean) else 0)
 
 # ---- pictures ----
 def picture(g, shape):
@@ -93,14 +96,15 @@ def picture(g, shape):
 
 def run(job):
     name, address, seed, N, gens, deadline, out = job; shape = parse(address)[0]['shape']; f0 = f'{out}/{name}.state'; open(f0, 'wb').write(start(address, seed, N))
-    p = subprocess.Popen([BIN, f0, f'{EVERY}:{gens}:{EVERY}', f'{EVERY + 2}:{gens + 2}:{EVERY}'], stdout=subprocess.PIPE, env={**os.environ, 'OMP_NUM_THREADS': '1'}); size = 64 + 9 * N * N
+    p = subprocess.Popen([BIN, f0, f'{EVERY}:{gens}:{EVERY}', f'{EVERY + 1}:{gens + 1}:{EVERY}', f'{EVERY + 2}:{gens + 2}:{EVERY}'], stdout=subprocess.PIPE, env={**os.environ, 'OMP_NUM_THREADS': '1'}); size = 64 + 9 * N * N
     F, T, G, pics, prev, dead = [], [], [], [], None, 0; watch = threading.Timer(max(1, deadline - time.time()), p.kill); watch.start()
     while True:
         b = p.stdout.read(size)
         if len(b) < size: break
         g = int.from_bytes(b[4:8], 'little'); s = np.frombuffer(b, np.uint16, 4 * N * N, 64).reshape(N, N, 4)
         if g % EVERY == 0: prev = s; continue
-        f, t = measure(prev, s[..., 0] > 0, shape); F.append(f); T.append(t); G.append(g - 2)
+        if g % EVERY == 1: mid = s[..., 0] > 0; continue
+        f, t = measure(prev, s[..., 0] > 0, shape); f['strobe'] = strobe(prev[..., 0] > 0, mid, s[..., 0] > 0); F.append(f); T.append(t); G.append(g - 2)
         if (g - 2) % max(EVERY, gens // 10 // EVERY * EVERY) == 0: pics.append(picture(prev, shape)); pics[-1].save(f'{out}/{name}-{len(pics)}.png')
         dead = dead + 1 if f['alive'] < .005 else 0
         if dead > 1: p.kill(); break
@@ -127,12 +131,12 @@ def main(name, args):
     with Pool(min(16, os.cpu_count())) as pool: res = pool.map(run, jobs, 1)
     upto = min([r['gen'][-1] for r in res if r['gen'] and not r['died']] or [opt['gens']]); W = 150; sheet = Image.new('RGB', (10 * (W + 2), len(res) * (W + 16)), (24, 24, 24)); draw = ImageDraw.Draw(sheet)
     for r in res: gen = np.array(r['gen']); r.update(summary(r['frames'], np.array(r['q']), gen, upto))
-    print(f'compared up to generation {upto}; {time.time() - t0:.0f} s\n{"world":46} {"best":>5} {"from":>6} {"whole":>5} {"good":>5} | {"stripes":>7} {"locked":>6} | alive')
+    print(f'compared up to generation {upto}; {time.time() - t0:.0f} s\n{"world":46} {"best":>5} {"from":>6} {"whole":>5} {"good":>5} | {"stripes":>7} {"locked":>6} {"strobe":>6} | alive')
     n = len(opt['seeds'].split(','))
     for i in range(len(worlds)):
         rs = res[i * n:i * n + n]
-        for r in rs: print(f'{label[r["name"]][:46]:46} {r["best"]:5.2f} {r["at"]:6} {r["whole"]:5.2f} {r["good"]:5.0%} | {r["stripes"]:+7.2f} {r["locked"]:6.0%} | ' + (f'died at {r["gen"][-1]}' if r['died'] else f'{r["frames"][-1]["alive"]:.0%}'))
-        if n > 1: a = lambda k: np.mean([r[k] for r in rs]); print(f'{"  = mean of " + str(n):46} {a("best"):5.2f} {"":6} {a("whole"):5.2f} {a("good"):5.0%} | {a("stripes"):+7.2f} {a("locked"):6.0%} |')
+        for r in rs: print(f'{label[r["name"]][:46]:46} {r["best"]:5.2f} {r["at"]:6} {r["whole"]:5.2f} {r["good"]:5.0%} | {r["stripes"]:+7.2f} {r["locked"]:6.0%} {r["strobe"]:6.1%} | ' + (f'died at {r["gen"][-1]}' if r['died'] else f'{r["frames"][-1]["alive"]:.0%}'))
+        if n > 1: a = lambda k: np.mean([r[k] for r in rs]); print(f'{"  = mean of " + str(n):46} {a("best"):5.2f} {"":6} {a("whole"):5.2f} {a("good"):5.0%} | {a("stripes"):+7.2f} {a("locked"):6.0%} {a("strobe"):6.1%} |')
     for y, r in enumerate(res):
         draw.text((3, y * (W + 16) + W + 2), f'{label[r["name"]]}   best {r["best"]:.2f}', fill=(210, 210, 210))
         for k in range(10):
