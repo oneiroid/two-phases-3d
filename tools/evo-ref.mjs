@@ -1,5 +1,5 @@
 // CPU reference for Evo. No DOM, runs in Node.
-// step() follows evo/PLAN.md, sections "Phase 2 rule, exact", "Phase 2b amendment, exact" (kin) and "Phase 2c amendment, exact" (age, lifespan L) "Phase 2d amendment, exact" (air D) "Phase 2e amendment, exact" (update chance P) "Phase 2f amendment, exact" (window widths bw, sw) "Phase 2g amendment, exact" (takeover K) and "Phase 2h amendment, exact" (shape) "Phase 2i amendment, exact" (shape), written from that text alone (not from evo/evo.js),
+// step() follows evo/PLAN.md, sections "Phase 2 rule, exact", "Phase 2b amendment, exact" (kin) and "Phase 2c amendment, exact" (age, lifespan L) "Phase 2d amendment, exact" (air D) "Phase 2e amendment, exact" (update chance P) "Phase 2f amendment, exact" (window widths bw, sw) "Phase 2g amendment, exact" (takeover K) and "Phase 2h amendment, exact" (shape) "Phase 2i amendment, exact" (weights), and the amendments after it to 2p, written from that text alone (not from evo/evo.js),
 // so that comparing it with the GPU world cell for cell catches bugs on either side.
 // stepPlain() is the phase 1 rule (one rule, no genomes) used by `check:` in tools/evo-shot.mjs.
 
@@ -43,21 +43,36 @@ export function holds(C, lo, hi, r, shape = 0, prof = 0) {
 }
 // Phase 2n: how much a birth at (x, y) counts its neighbours for, in 4096ths, and the count so read.
 const arch = u => {const q = u % 32768, v = Math.floor(q * (32768 - q) / 8192);return u < 32768 ? v : -v};
-export function climate(x, y, gen, N, clim, year) {
-  const turn = Y => Y ? Math.floor(gen % Y * 65536 / Y) : 0, m = v => ((v % 65536) + 65536) % 65536;
-  const a = m(Math.floor(65536 * x / N) + turn(year)), b = m(Math.floor(65536 * y / N) - turn(Math.floor(year * 207 / 128)));
+// a and b: where the cell is on the climate's two circles. Phase 2p: they start from the seed.
+function around(x, y, gen, N, year, seed) {
+  const turn = Y => Y ? Math.floor(gen % Y * 65536 / Y) : 0, m = v => ((v % 65536) + 65536) % 65536, o = rnd(seed, 0, 0, 0, 1, 1);
+  return [m(Math.floor(65536 * x / N) + turn(year) + o % 65536), m(Math.floor(65536 * y / N) - turn(Math.floor(year * 207 / 128)) - Math.floor(o / 65536))];
+}
+export function climate(x, y, gen, N, clim, year, seed) {
+  const [a, b] = around(x, y, gen, N, year, seed);
   return 4096 + Math.floor(clim * (arch(a) + arch(b)) / 4096);
 }
+// Phase 2p: which way the climate gets richer, in 32nds of a turn, and the offset from a cell to the place a birth of genome g is counted around.
+export function slope(x, y, gen, N, year, seed) {
+  const rise = u => u < 32768 ? 16384 - u : u - 32768 - 16384, [a, b] = around(x, y, gen - gen % 32, N, year, seed).map(rise);
+  return a === 0 && b === 0 ? 0 : Math.floor(Math.atan2(b, a) * 16 / Math.PI + 32.5) % 32;
+}
+export function behind(g, e, head) {
+  if (!g.h || !head) return [0, 0];
+  const f = 2 * Math.PI * (e + 4 * (g.h - 1)) / 32, u = head * g.r / 16, near = v => v < 0 ? -Math.floor(.5 - v) : Math.floor(v + .5);
+  return [-near(Math.cos(f) * u), -near(Math.sin(f) * u)];
+}
+const turned = (a = 0, b = 0) => a === b ? 0 : !a || !b ? 1 : Math.min((a - b + 8) % 8, (b - a + 8) % 8);
 export const felt = (C, F) => Math.floor((C * F + 2048) / 4096);
 const COUNTS = [0, 1].map(shape => Array.from({length: 11}, (_, r) => offsets(r, shape).length));
 export const M = (r, shape = 0) => COUNTS[shape][r];
 
-// Genome {r, b0, b1, s0, s1, w} <-> one RGBA16UI texel [X, Y, Z, W].
-export const pack = g => [g.b0 + 512 * g.r, g.b1 + 512 * (g.w + 2), g.s0, g.s1];
-export const unpack = (X, Y, Z, W) => ({r: Math.floor(X / 512), b0: X % 512, b1: Y % 512, s0: Z, s1: W, w: Math.floor(Y / 512) - 2});
-export const fmt = g => `R${g.r},B${g.b0}..${g.b1},S${g.s0}..${g.s1},W${g.w}`;
+// Genome {r, b0, b1, s0, s1, w, h} <-> one RGBA16UI texel [X, Y, Z, W].
+export const pack = g => [g.b0 + 512 * g.r, g.b1 + 512 * (g.w + 2), g.s0 + 4096 * (g.h ?? 0), g.s1];
+export const unpack = (X, Y, Z, W) => ({r: Math.floor(X / 512), b0: X % 512, b1: Y % 512, s0: Z % 512, s1: W, w: Math.floor(Y / 512) - 2, h: Math.floor(Z / 4096)});
+export const fmt = g => `R${g.r},B${g.b0}..${g.b1},S${g.s0}..${g.s1},W${g.w}${g.h ? `,H${g.h}` : ''}`;
 
-const GENES = ['r', 'b0', 'b1', 's0', 's1', 'w'];
+const GENES = ['r', 'b0', 'b1', 's0', 's1', 'w', 'h'];
 
 // Phase 2m: a limit x out of `from` cells as the same share of `to` cells, rounded to the nearest
 export const resize = (x, from, to) => Math.floor((2 * x * to + from) / (2 * from));
@@ -69,21 +84,22 @@ export function dist(G, H, shape = 0, {fair = 0, bw = 0, sw = 0} = {}) {
   if (fair & 4) {
     const g = M(G.r, shape), h = M(H.r, shape), same = G.r === H.r, e = same ? 0 : Math.floor((g + h) / (2 * h));
     const n = k => c(Math.max(0, Math.abs((same ? H[k] : resize(H[k], h, g)) - G[k]) - e));
-    return Math.abs(G.r - H.r) + Math.abs(G.w - H.w) + n('b0') + (bw > 0 ? 0 : n('b1')) + n('s0') + (sw > 0 ? 0 : n('s1'));
+    return turned(G.h, H.h) + Math.abs(G.r - H.r) + Math.abs(G.w - H.w) + n('b0') + (bw > 0 ? 0 : n('b1')) + n('s0') + (sw > 0 ? 0 : n('s1'));
   }
-  return Math.abs(G.r - H.r) + Math.abs(G.w - H.w) + c(Math.abs(G.b0 - H.b0)) + c(Math.abs(G.b1 - H.b1)) + c(Math.abs(G.s0 - H.s0)) + c(Math.abs(G.s1 - H.s1));
+  return turned(G.h, H.h) + Math.abs(G.r - H.r) + Math.abs(G.w - H.w) + c(Math.abs(G.b0 - H.b0)) + c(Math.abs(G.b1 - H.b1)) + c(Math.abs(G.s0 - H.s0)) + c(Math.abs(G.s1 - H.s1));
 }
 
 // Mutation of a newborn genome g, given h = rnd(x, y, gen, 0, 2). Returns a new genome.
 // Phase 2f: with bw > 0 (sw > 0) a b1 (s1) mutation acts on b0 (s0), and the result is fitted to the fixed widths.
 export function mutate(g, h, meta) {
   const {rlo, rhi, wlo, whi} = meta, bw = meta.bw ?? 0, sw = meta.sw ?? 0, shape = meta.shape ?? 0;
-  let gene = GENES[h % 6];
+  let gene = GENES[h % ((meta.head ?? 0) > 0 ? 7 : 6)];
   if (bw > 0 && gene === 'b1') gene = 'b0';
   if (sw > 0 && gene === 's1') gene = 's0';
   const n = {...g}, d = (h >>> 8) & 1 ? 1 : -1;
   const step = gene === 'r' || gene === 'w' ? 1 : Math.max(1, Math.floor(M(g.r, shape) / 32));
-  n[gene] += d * step;
+  if (gene === 'h') n.h = !g.h ? 1 + Math.floor(h / 2 ** 17) % 8 : Math.floor(h / 2 ** 20) % 16 === 0 ? 0 : (g.h - 1 + d + 8) % 8 + 1;     // 2p
+  else n[gene] += d * step;
   const cl = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   n.r = cl(n.r, rlo, rhi);
   if ((meta.fair ?? 0) & 1 && n.r !== g.r) for (const k of ['b0', 'b1', 's0', 's1']) n[k] = resize(n[k], M(g.r, shape), M(n.r, shape));     // 2m
@@ -111,7 +127,7 @@ export function fit(g, meta) {
 // challenged and taken (2g: survivors challenged, and those another kind took over).
 // With trace = {x, y}, fills trace.log with how that cell was decided.
 export function step(state, trace) {
-  const {N, gen, meta} = state, {seed, mu32, rhi} = meta, kin = meta.kin ?? 0, L = meta.L ?? 0, D = meta.D ?? 0, P = meta.P ?? 256, K = meta.K ?? 0, shape = meta.shape ?? 0, prof = meta.prof ?? 0, fair = meta.fair ?? 0, clim = meta.clim ?? 0, year = meta.year ?? 0;
+  const {N, gen, meta} = state, {seed, mu32, rhi} = meta, kin = meta.kin ?? 0, L = meta.L ?? 0, D = meta.D ?? 0, P = meta.P ?? 256, K = meta.K ?? 0, shape = meta.shape ?? 0, prof = meta.prof ?? 0, fair = meta.fair ?? 0, clim = meta.clim ?? 0, year = meta.year ?? 0, head = meta.head ?? 0;
   const A = state.alive, GN = state.genome, NN = N * N, AG = state.age || new Uint8Array(NN);
   // Species id per live cell: equal ids exactly when all four channels are equal.
   const sp = new Int32Array(NN).fill(-1), ids = new Map(), G = [];
@@ -153,7 +169,11 @@ export function step(state, trace) {
     return false;
   };
   for (let i = 0; i < NN; i++) age[i] = A[i] ? 0 : Math.min(AG[i] + 1, 255);
-  const here = (x, y, C) => clim ? felt(C, climate(x, y, gen, N, clim, year)) : C;          // a birth's count as the climate has it (2n)
+  const here = (x, y, C) => clim ? felt(C, climate(x, y, gen, N, clim, year, seed)) : C;          // a birth's count as the climate has it (2n)
+  const back = (x, y, id) => {                             // twice the weighted count for a birth of genome id at (x, y), taken around the place behind it (2p)
+    const [i, j] = head && G[id].h ? behind(G[id], slope(x, y, gen, N, year, seed), head) : [0, 0];
+    return c2(wrap(x + i), wrap(y + j), id);
+  };
   const put = (p, g) => {alive[p] = 1;genome.set(pack(g), 4 * p);age[p] = 0};   // a survivor then sets its age
   // The reservoir pick: the live cells q != p whose own neighbourhood holds p, in scan order. Returns the index of the picked cell, or -1.
   const pickParent = (x, y, tr) => {
@@ -174,7 +194,7 @@ export function step(state, trace) {
     const u = rnd(seed, x, y, gen, 0, 1);
     if (u >= mu32) return g;
     const h = rnd(seed, x, y, gen, 0, 2), m = mutate(g, h, meta);
-    if (tr) tr.push(`mutates: rnd1 ${u} < mu32 ${mu32}, h ${h}, gene ${GENES[h % 6]}, dir ${(h >>> 8) & 1 ? '+' : '-'} -> ${fmt(m)}`);
+    if (tr) tr.push(`mutates: rnd1 ${u} < mu32 ${mu32}, h ${h}, gene ${GENES[h % (head ? 7 : 6)]}, dir ${(h >>> 8) & 1 ? '+' : '-'} -> ${fmt(m)}`);
     mutations++;return m;
   };
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
@@ -198,7 +218,7 @@ export function step(state, trace) {
           challenged++;
           const q = pickParent(x, y, tr);
           if (q >= 0 && !kinOf(sp[q], sp[p])) {
-            const h = G[sp[q]], ch = here(x, y, c2(x, y, sp[q])), won = holds(ch, h.b0, h.b1, h.r, shape, prof);
+            const h = G[sp[q]], ch = here(x, y, back(x, y, sp[q])), won = holds(ch, h.b0, h.b1, h.r, shape, prof);
             if (tr) tr.push(`challenged by ${fmt(h)}, c2 ${ch}, ${won ? 'taken' : 'holds'}`);
             if (won) {put(p, child(x, y, h, tr));age[p] = 1;taken++}
           }
@@ -210,7 +230,7 @@ export function step(state, trace) {
     }
     const parent = pickParent(x, y, tr);
     if (parent < 0) continue;
-    const g = G[sp[parent]], c = here(x, y, c2(x, y, sp[parent]));
+    const g = G[sp[parent]], c = here(x, y, back(x, y, sp[parent]));
     if (tr) tr.push(`empty, parent ${fmt(g)}, c2 ${c}, born iff ${2 * g.b0} <= c2 <= ${2 * g.b1}`);
     if (!holds(c, g.b0, g.b1, g.r, shape, prof)) continue;
     births++;

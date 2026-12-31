@@ -3,10 +3,11 @@
 // Usage: flock /tmp/evo-gpu.lock env NODE_PATH=$(npm root -g) node tools/evo-music-follow.mjs <sound.wav> <out> [mode] [from s] [to s] [turn s] [warm gens, default 10000]
 //        turn: the world hears the track turned by that many seconds and is compared with the unturned one (a control that must fail).
 //        mode: blooms, beats, tone or gentle, with changes to BLOOM in evo/music.js if wanted: 'blooms:kin=0,area=.04/.02'.
+//        MIRRORS=1: drawn through the mirrors.
 //        mode off: no music, the world at 480 a second (another control). truth.json beside the WAV gives the beat times, if there is one.
 // Writes <out>.json (series) and <out>.log. The loudness it compares with is computed here from the samples, not taken from evo/music.js.
 import {writeFile} from 'node:fs/promises';import {readFileSync} from 'node:fs';import {dirname, join, basename} from 'node:path';
-import {openEvo} from './evo-music-lib.mjs';import {readWav} from './evo-music-synth.mjs';import {analyser, mapper, due, tuned} from '../evo/music.js';
+import {openEvo} from './evo-music-lib.mjs';import {readWav} from './evo-music-synth.mjs';import {analyser, mapper, due, tuned, sownIn} from '../evo/music.js';
 const FPS = 60, OWN = {seed: 2304955781, mu32: 279429, kin: 3, L: 160, D: 0, P: 225, bw: 47, sw: 0, K: 32, shape: 1, prof: 2};
 export const VIEW = {x: 128, y: 128, w: 256, h: 256};         // the whole grid
 // What a live page would do frame by frame: give it what the analyser heard, it returns {ms, n, gen, set, touch, f, rate}; gen counts from 0.
@@ -15,11 +16,11 @@ export function player(text, own = OWN, rest = 60, view = VIEW, whole = due) {
   return f => {
     const m = map(f, own, rest, mode, 1 / FPS, {gen, view});
     owed = Math.min(owed + m.rate / FPS, 32);const n = whole(owed, 32, m.now);owed -= n;gen += n;
-    return {ms: 1000 / FPS, n, gen: gen - n, set: {...m.set}, touch: m.touch, f: {...f}, rate: m.rate};
+    return {ms: 1000 / FPS, n, gen: gen - n, set: {...m.set}, touch: m.touch, f: {...f}, rate: m.rate, feel: m.feel, sown: sownIn(m, gen - n)};
   };
 }
 // these frames as the world's page takes them, [n, set, touch], when the first of them starts in generation `gen` of the world
-export const placed = (frames, gen) => {const by = gen - (frames[0]?.gen || 0);return frames.map(({n, set, touch}) => touch ? [n, set, {...touch, drops: touch.drops.map(d => ({...d, born: d.born + by}))}] : [n, set])};
+export const placed = (frames, gen) => {const by = gen - (frames[0]?.gen || 0);return frames.map(({n, set, touch, feel, sown}) => touch ? [n, set, {...touch, drops: touch.drops.map(d => ({...d, born: d.born + by}))}, feel, sown] : [n, set, undefined, feel, sown])};
 // the frames a live page would make of this sound
 export function score({x, rate}, mode, own = OWN, rest = 60, view = VIEW) {
   const feed = analyser(rate), next = player(mode, own, rest, view), buf = new Float32Array(2048), out = [];
@@ -34,8 +35,8 @@ window.__watch = (frames, w = 256) => {
   const LIN = Float32Array.from({length: 256}, (_, i) => {const c = i / 255;return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4}), T = 16, C = w / T;
   const buf = window.__wb ||= new Uint8Array(4 * w * w), out = {move: [], light: [], grain: [], alive: [], tiles: []};
   cx = cy = N / 2;zoom = w / N;
-  for (const [n, set, touch] of frames) {
-    play(n, set, __one(touch));draw();gl.readPixels(0, 0, w, w, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+  for (const [n, set, touch, feel, sown] of frames) {
+    hearing(feel, sown);play(n, set, __one(touch));draw();gl.readPixels(0, 0, w, w, gl.RGBA, gl.UNSIGNED_BYTE, buf);
     const p = new Float32Array(w * w), t = new Float32Array(C * C);let l = 0, m = 0, g = 0, a = 0;const was = window.__was;
     for (let y = 0, i = 0; y < w; y++) for (let x = 0; x < w; x++, i++) {
       const v = p[i] = .2126 * LIN[buf[4 * i]] + .7152 * LIN[buf[4 * i + 1]] + .0722 * LIN[buf[4 * i + 2]];
@@ -92,7 +93,7 @@ if (process.argv[2] === 'again') {                      // again <out.json> <sou
   let truth = [];try {truth = JSON.parse(readFileSync(join(dirname(wavPath), 'truth.json'), 'utf8'))[basename(wavPath, '.wav')].filter(t => t > a && t < n / FPS)} catch {}
   const {page, close, url} = await openEvo({w: 256, h: 256, extra: MEASURE});
   await page.goto(url);await page.waitForFunction(() => window.__evo && window.__watch);
-  await page.evaluate(w => window.__warm(w), +warm);
+  await page.evaluate(([w, m]) => {window.__warm(w);if (m) window.__evo.mirrors(true)}, [+warm, !!process.env.MIRRORS]);
   const send = placed(frames, +warm);
   const t1 = Date.now(), S = {move: [], light: [], grain: [], alive: [], tiles: []};
   for (let i = 0; i < frames.length; i += 120) {const r = await page.evaluate(q => window.__watch(q), send.slice(i, i + 120));for (const k in S) S[k].push(...r[k])}

@@ -59,7 +59,7 @@ await page.goto('about:blank');await page.goto(base + OLD + 5);await page.waitFo
 // the panel: few controls at first, the rest behind "advanced", an explanation behind every "?"
 {
   const seen = () => page.$$eval('#tr .lab, #tr .q', e => e.filter(x => x.checkVisibility()).map(x => x.textContent).join(' '));
-  ok('at first a few settings show', (await seen()) === 'start from ? texture ? reach ? mutation ? climate ?', await seen());
+  ok('at first a few settings show', (await seen()) === 'start from ? texture ? reach ? mutation ? climate ? direction ?', await seen());
   await page.click('#adv > summary');
   ok('advanced opens the rest', /takeover \?/.test(await seen()) && !/born/.test(await seen()), await seen());
   const q = await page.$$('.q'), rows = await page.$$eval('.row > label.lab', l => l.filter(x => !x.closest('#sp') && !x.closest('.row').querySelector('.q')).map(x => x.textContent));
@@ -142,12 +142,20 @@ ok('lifespan input: meta and address', (await E(() => window.__evo.meta().L)) ==
 ok('seeded ages are below the lifespan', await E(() => {const s = window.__evo.state();return s.alive.some(Boolean) && s.alive.every((a, i) => !a || s.age[i] < 64)}));
 await set('#K', 25);
 ok('takeover: meta and address', (await E(() => window.__evo.meta().K)) === 64 && (await hash()).includes('&K=64&') && (await page.$eval('#K', e => e.value)) === '25', await hash());
-const slide = v => page.$eval('#clim', (e, v) => {e.value = v;e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))}, v);
+const slide = (v, id = '#clim') => page.$eval(id, (e, v) => {e.value = v;e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))}, v);
 await slide(25);
 ok('climate: strength in per cent, and a year of its own', (await E(() => window.__evo.meta().clim + '/' + window.__evo.meta().year)) === '64/50000' && (await hash()).includes('&clim=64&year=50000&') && (await page.$eval('#climv', e => e.textContent)) === '25%', await hash());
 await slide(0);
 ok('no climate', !/clim/.test(await hash()) && (await page.$eval('#climv', e => e.textContent)) === 'none', await hash());
-await E(() => window.__evo.setMeta({year: 0}));
+const kindsNow = () => E(() => window.__evo.species());
+await slide(31.25, '#head');
+ok('direction: in per cent, and the starting kinds get one each', (await E(() => window.__evo.meta().head)) === 5 && (await hash()).includes('&head=5&') && (await kindsNow()).every((r, i) => r.endsWith(',H' + (1 + 2 * i % 8))) && (await page.$eval('#headv', e => e.textContent)) === '31%', (await kindsNow()).join(' '));
+ok('and cells carry it', await E(() => {const s = window.__evo.state();return s.alive.some(Boolean) && s.alive.every((a, i) => !a || s.genome[4 * i + 2] >> 12)}));
+{const g = await E(() => {window.__evo.step(40);return JSON.stringify([...window.__evo.state().genome])}), link = await E(() => location.href);await page.goto('about:blank');await page.goto(link);await page.waitForFunction(() => window.__evo);await hold();
+  ok('the address replays a world with directions', g === await E(() => {window.__evo.seedWorld();window.__evo.step(40);return JSON.stringify([...window.__evo.state().genome])}))}
+await slide(0, '#head');
+ok('no direction', !/head/.test(await hash()) && (await kindsNow()).every(r => !/H/.test(r)) && (await page.$eval('#headv', e => e.textContent)) === 'none', (await kindsNow()).join(' '));
+await E(() => {window.__evo.setMeta({year: 0});for (const d of document.querySelectorAll('#tr, #tr details')) d.open = true});
 await set('#K', 0);
 await set('#bw', 12);await E(() => {window.__evo.setMeta({sw: 55});window.__evo.seedWorld()});
 ok('window widths: meta, address, fitted species, b1 and s1 locked', (await E(() => [window.__evo.meta().bw, window.__evo.meta().sw].join())) === '31,55' && (await hash()).includes('&bw=31&sw=55&')

@@ -27,6 +27,7 @@
   <div class="row" data-help="How far a cell looks around itself, in cells. Each kind has a reach of its own and can change it within these limits. A wider reach makes wider stripes."><label class="lab" for="rlo">reach</label><input id="rlo" type="number" min="1" max="10" step="1"><span>to</span><input id="rhi" type="number" min="1" max="10" step="1" aria-label="reach up to"></div>
   <div class="row" data-help="How often a newborn differs from its parent. At 1 in 15 000, one birth in 15 000 changes one number of its rule a little. More mutation gives more kinds side by side, and wears the world out sooner."><label class="lab" for="mu">mutation</label><input id="mu" type="range" min="0" max="25" step="1" value="0"><span id="muv">none</span></div>
   <div class="row" data-help="In one part of the grid births are easier, in another harder, and the parts wander. Different kinds do well in each, and no single one fills the grid for long. At the left it is the same everywhere."><label class="lab" for="clim">climate</label><input id="clim" type="range" min="0" max="50" step="5"><span id="climv"></span></div>
+  <div class="row" data-help="Lines stripes up. Every kind inherits a direction to grow in, measured from where births are easiest, and can change it. Stripes then run in sunbursts, rings and spirals. At the left they point anywhere."><label class="lab" for="head">direction</label><input id="head" type="range" min="0" max="100" step="6.25"><span id="headv"></span></div>
   <details id="kinds" class="fold"><summary>starting kinds</summary>
   <p>A cell is <b>born</b> or <b>stays</b> alive when its count of neighbours lies between the two numbers. The colour is yours to choose; descendants shade away from it as their rules change.</p>
   <div id="sp"></div>
@@ -47,7 +48,7 @@
 <details id="mus" class="hud">
   <summary><span>music</span><span id="mus-name">off</span></summary>
   <input id="mus-pick" type="file" accept=".json" hidden>
-  <div class="row" data-help="A beat makes a new kind bloom in one place. This sets how many and how large; at the left there are none."><label class="lab" for="mus-bloom">bloom</label><input id="mus-bloom" type="range" min="0" max="100" step="1" value="50" list="mus-mid"><datalist id="mus-mid"><option value="50"></option></datalist></div>
+  <div class="row" data-help="A beat makes a new kind bloom in one place. This sets how many and how large; at the left there are none."><label class="lab" for="mus-bloom">bloom</label><input id="mus-bloom" type="range" min="0" max="100" step="1" value="50" list="mus-half"><datalist id="mus-half"><option value="50"></option></datalist></div>
   <div class="row"><span id="mus-beat" title="beat"></span><span id="mus-now"></span></div>
   <div id="mus-say" role="status"></div>
   <div class="row"><button id="mus-full" type="button" title="Full screen (F)">full screen</button></div>
@@ -62,6 +63,7 @@
   <div class="grp">
     <button id="restart" type="button" title="The same world from its start (B)">restart</button>
     <button id="reseed" type="button" title="The same settings, another start (N)">new world</button>
+    <button id="mir" type="button" aria-pressed="false" title="Every group of related cells becomes a mirror of the whole picture. Only the drawing changes (V)">mirrors</button>
     <button id="mus-on" type="button" aria-pressed="false" title="Follow the sound this computer plays (M)">music</button>
   </div>
 </div>

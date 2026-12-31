@@ -30,7 +30,7 @@ export function frame(buf, n, shape = 0) {
   for (let i = 0; i < N; i++) {
     const X = g[4 * i];if (X) {
       live[i] = 1;p++;
-      const r = X >> 9, M = cells(r, shape), b = ((X & 511) + (g[4 * i + 1] & 511)) / 2 / M, s = (g[4 * i + 2] + g[4 * i + 3]) / 2 / M;
+      const r = X >> 9, M = cells(r, shape), b = ((X & 511) + (g[4 * i + 1] & 511)) / 2 / M, s = ((g[4 * i + 2] & 511) + g[4 * i + 3]) / 2 / M;
       hist[bin[i] = r * 72 + Math.min(11, Math.floor(b * 12)) * 6 + Math.min(5, Math.floor(s * 6))]++;
     }
     if (live[i] !== later[i]) diff++;

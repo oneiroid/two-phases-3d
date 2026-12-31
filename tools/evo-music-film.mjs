@@ -1,5 +1,6 @@
 // Films the base world playing along with a WAV, with its sound: the page's own analysis and mapping, frame by frame, 60 a second.
 // Usage: flock /tmp/evo-gpu.lock env NODE_PATH=$(npm root -g) node tools/evo-music-film.mjs <sound.wav> <out.mp4> [from s] [to s] [mode] [W] [H] [seed]
+// MIRRORS=1: drawn through the mirrors. EVO_SET changes the world.
 // The frames go to <out>.mjpeg first; the command it prints at the end joins them with the sound (no GPU, so it needs no lock).
 // Beside the film: <out>.jpg, 24 frames from its middle second on; <out>.mp4.txt, the progress. The sound before <from> is analysed but not filmed.
 import {spawn} from 'node:child_process';import {writeFileSync, createWriteStream} from 'node:fs';
@@ -7,9 +8,9 @@ import {openEvo, HASH} from './evo-music-lib.mjs';import {readWav} from './evo-m
 const [wav, out, a = 0, b = 30, mode = 'blooms', W = 1280, H = 720, seed] = process.argv.slice(2), t0 = Date.now();
 const sound = readWav(wav), all = score({...sound, x: sound.x.subarray(0, Math.ceil(+b * sound.rate) + 1)}, mode, undefined, 60, {x: 128, y: 128, w: 256 * Math.min(1, W / H), h: 256 * Math.min(1, H / W)}), frames = all.slice(Math.round(a * 60), Math.round(b * 60));
 const {page, close, url} = await openEvo({w: +W, h: +H, hash: seed ? HASH.replace(/seed=\d+/, 'seed=' + seed) : HASH, extra: `
-window.__shoot = fr => fr.map(([n, set, touch]) => {play(n, set, __one(touch));draw();return canvas.toDataURL('image/jpeg', .93).slice(23)});`});
+window.__shoot = fr => fr.map(([n, set, touch, feel, sown]) => {hearing(feel, sown);play(n, set, __one(touch));draw();return canvas.toDataURL('image/jpeg', .93).slice(23)});`});
 await page.goto(url);await page.waitForFunction(() => window.__evo && window.__shoot);
-await page.evaluate(w => window.__warm(w), +(process.env.WARM || 10000));
+await page.evaluate(([w, m]) => {window.__warm(w);if (m) window.__evo.mirrors(true)}, [+(process.env.WARM || 10000), !!process.env.MIRRORS]);
 const send = placed(frames, await page.evaluate(() => window.__evo.stats().gen));
 const raw = createWriteStream(out + '.mjpeg'), sheet = [];
 for (let i = 0; i < frames.length; i += 20) {

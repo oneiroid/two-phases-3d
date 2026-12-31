@@ -36,6 +36,9 @@ await Promise.all([['streamed: ', '', true], ['decoded: ', 'none/', false]].map(
   await f.click('#mus-hold');await page.waitForTimeout(400);const at = await text('#mus-time');
   ok('pause: silence, and the time stands', await until(() => window.__music.last().f.on < .05) && at === await text('#mus-time') && (await text('#mus-hold')) === 'play', at);
   await f.click('#mus-hold');ok('play goes on from there', await until(() => window.__music.last().f.on > .5), await text('#mus-time'));
+  await f.click('#pause');await page.waitForTimeout(400);const at2 = await text('#mus-time');await page.waitForTimeout(1300);
+  ok('pausing the world pauses the song', at2 === await text('#mus-time') && (await text('#mus-hold')) === 'play', at2);
+  await f.click('#pause');ok('and both go on together', await until(t => document.getElementById('mus-time').textContent !== t && window.__music.last().f.on > .5, at2, 4000), await text('#mus-time'));
   await f.$eval('#mus-seek', e => {e.value = 950;e.dispatchEvent(new Event('change'))});
   ok('the slider moves in the song', await until(() => /^0:2[89] of/.test(document.getElementById('mus-time').textContent), null, 1500), await text('#mus-time'));
   ok('the next file follows', await until(() => document.getElementById('mus-name').textContent === 'short', null, 5000));

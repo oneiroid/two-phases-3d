@@ -60,7 +60,7 @@ summary::-webkit-details-marker{display:none}
 input[type=number]{font:500 11px/1 var(--mono);width:48px;flex:none;box-sizing:border-box;color:var(--ink);background:rgba(5,7,10,.55);border:1px solid var(--line);border-radius:3px;padding:6px 5px;font-variant-numeric:tabular-nums;-moz-appearance:textfield;appearance:textfield}
 input::-webkit-inner-spin-button{display:none}
 #tr .wide{width:112px}
-#muv,#climv{color:var(--ink);white-space:nowrap}
+#muv,#climv,#headv{color:var(--ink);white-space:nowrap}
 #tr .sp{padding:2px 0 10px;border-bottom:1px solid var(--line)}
 #tr .sp .lab{width:48px}
 #tr .sp .lab.w{width:auto;margin-left:4px}
@@ -133,6 +133,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
   <div class="row" data-help="How far a cell looks around itself, in cells. Each kind has a reach of its own and can change it within these limits. A wider reach makes wider stripes."><label class="lab" for="rlo">reach</label><input id="rlo" type="number" min="1" max="10" step="1"><span>to</span><input id="rhi" type="number" min="1" max="10" step="1" aria-label="reach up to"></div>
   <div class="row" data-help="How often a newborn differs from its parent. At 1 in 15 000, one birth in 15 000 changes one number of its rule a little. More mutation gives more kinds side by side, and wears the world out sooner."><label class="lab" for="mu">mutation</label><input id="mu" type="range" min="0" max="25" step="1" value="0"><span id="muv">none</span></div>
   <div class="row" data-help="In one part of the grid births are easier, in another harder, and the parts wander. Different kinds do well in each, and no single one fills the grid for long. At the left it is the same everywhere."><label class="lab" for="clim">climate</label><input id="clim" type="range" min="0" max="50" step="5"><span id="climv"></span></div>
+  <div class="row" data-help="Lines stripes up. Every kind inherits a direction to grow in, measured from where births are easiest, and can change it. Stripes then run in sunbursts, rings and spirals. At the left they point anywhere."><label class="lab" for="head">direction</label><input id="head" type="range" min="0" max="100" step="6.25"><span id="headv"></span></div>
   <details id="kinds" class="fold"><summary>starting kinds</summary>
   <p>A cell is <b>born</b> or <b>stays</b> alive when its count of neighbours lies between the two numbers. The colour is yours to choose; descendants shade away from it as their rules change.</p>
   <div id="sp"></div>
@@ -153,7 +154,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 <details id="mus" class="hud">
   <summary><span>music</span><span id="mus-name">off</span></summary>
   <input id="mus-pick" type="file" accept=".json" hidden>
-  <div class="row" data-help="A beat makes a new kind bloom in one place. This sets how many and how large; at the left there are none."><label class="lab" for="mus-bloom">bloom</label><input id="mus-bloom" type="range" min="0" max="100" step="1" value="50" list="mus-mid"><datalist id="mus-mid"><option value="50"></option></datalist></div>
+  <div class="row" data-help="A beat makes a new kind bloom in one place. This sets how many and how large; at the left there are none."><label class="lab" for="mus-bloom">bloom</label><input id="mus-bloom" type="range" min="0" max="100" step="1" value="50" list="mus-half"><datalist id="mus-half"><option value="50"></option></datalist></div>
   <div class="row"><span id="mus-beat" title="beat"></span><span id="mus-now"></span></div>
   <div id="mus-say" role="status"></div>
   <div class="row"><button id="mus-full" type="button" title="Full screen (F)">full screen</button></div>
@@ -168,6 +169,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
   <div class="grp">
     <button id="restart" type="button" title="The same world from its start (B)">restart</button>
     <button id="reseed" type="button" title="The same settings, another start (N)">new world</button>
+    <button id="mir" type="button" aria-pressed="false" title="Every group of related cells becomes a mirror of the whole picture. Only the drawing changes (V)">mirrors</button>
     <button id="mus-on" type="button" aria-pressed="false" title="Follow the sound this computer plays (M)">music</button>
   </div>
 </div>
@@ -215,6 +217,11 @@ const DISC = Array.from({length: RMAX + 1}, (_, r) => {let c = -1;for (let j = -
 // PROF (phase 2i): 0 flat, 1 near, 2 ring; 3 round (phase 2o). wt(line(j, r), i, j, r): weight of the cell at offset (i, j); SW: the total weight S(r); CW: what wt gives the
 // centre, for callers that take it out; holds(c, lo, hi, r): whether the count c, twice the weighted sum, lies in lo..hi as a share.
 const GLSL_COMMON = `
+#if HEAD
+#define S0(g) ((g).z & 511u)     // phase 2p: bits 12 to 15 of Z hold the heading
+#else
+#define S0(g) ((g).z)
+#endif
 uint pcg(uint v){uint s = v*747796405u + 2891336453u, t = ((s >> ((s >> 28u) + 4u)) ^ s)*277803737u; return (t >> 22u) ^ t;}
 int wx(int x){return x < 0 ? x + N : x >= N ? x - N : x;}   // offsets are at most 20 < N, so one fold wraps the torus (cheaper than %)
 #if SHAPE == 1
@@ -318,15 +325,26 @@ bool air(ivec2 p){
        texelFetch(G, ivec2(p.x, wx(p.y + t)), 0).x == 0u || texelFetch(G, ivec2(p.x, wx(p.y - t)), 0).x == 0u) return true;
   return false;
 }
+// phase 2p: the turn between two headings
+#if HEAD
+int turned(uvec4 g, uvec4 q){int a = int(g.z >> 12u), b = int(q.z >> 12u), d = abs(a - b); return a == b ? 0 : a == 0 || b == 0 ? 1 : d > 4 ? 8 - d : d;}
+#else
+int turned(uvec4 g, uvec4 q){return 0;}
+#endif
 #if (FAIR & 4) != 0
 // d(g, q) of phase 2m: q's limits read in g's size, less what rounding can add; a limit that a fixed width sets does not count
 int steps(uvec4 g, uvec4 q){
   int r = int(g.x >> 9u), h = int(q.x >> 9u), m = M(r), st = max(1, m/32), e = 0;
-  ivec4 a = ivec4(g.x & 511u, g.y & 511u, g.z, g.w), b = ivec4(q.x & 511u, q.y & 511u, q.z, q.w);
+  ivec4 a = ivec4(g.x & 511u, g.y & 511u, S0(g), g.w), b = ivec4(q.x & 511u, q.y & 511u, S0(q), q.w);
   if(h != r){int n = M(h); b = (2*b*m + n)/(2*n); e = (m + n)/(2*n);}
   ivec4 n = (max(abs(b - a) - e, 0) + (st - 1))/st;
-  return abs(h - r) + abs(int(q.y >> 9u) - int(g.y >> 9u)) + n.x + (wid.x > 0 ? 0 : n.y) + n.z + (wid.y > 0 ? 0 : n.w);
+  return turned(g, q) + abs(h - r) + abs(int(q.y >> 9u) - int(g.y >> 9u)) + n.x + (wid.x > 0 ? 0 : n.y) + n.z + (wid.y > 0 ? 0 : n.w);
 }
+#endif
+#if HEAD
+uniform highp isampler2D FT;    // phase 2p, behind(): (direction of the slope, 11·heading + radius) -> the place a birth is counted around, from the cell
+uniform usampler2D SL;    // which way the climate gets richer, 0 to 31
+ivec2 behind(ivec2 p, uvec4 g){return texelFetch(FT, ivec2(int(texelFetch(SL, p, 0).x), int((g.z >> 12u)*11u + (g.x >> 9u))), 0).xy;}
 #endif
 // Twice the weighted count over the cells inside radius g.r around p, the centre included (the caller takes it out):
 // 2 for a live cell of g's kin, w for any other live cell. Kin (phase 2b): d(g, q) <= kin, where d counts mutation notches
@@ -348,7 +366,7 @@ int count2(ivec2 p, uvec4 g){
   // fraction is a multiple of 1/st, at most 12/13, and 1e-3 covers the rounding without reaching the next integer.
   int st = max(1, M(r)/32);
   float ist = 1./float(st);
-  ivec4 lim = ivec4(uvec4(g.x & 511u, g.y & 511u, g.z, g.w));
+  ivec4 lim = ivec4(uvec4(g.x & 511u, g.y & 511u, S0(g), g.w));
   for(int j = -r; j <= r; j++){
     int y = p.y + j, e = reach(r, j); y += y < 0 ? N : y >= N ? -N : 0;
     uvec2 l = line(j, r);
@@ -360,8 +378,8 @@ int count2(ivec2 p, uvec4 g){
 #if (FAIR & 4) != 0
         d = steps(g, q);
 #else
-        vec4 n = floor(vec4(abs(ivec4(uvec4(q.x & 511u, q.y & 511u, q.z, q.w)) - lim) + (st - 1))*ist + 1e-3);
-        d = abs(int(q.x >> 9u) - r) + abs(int(q.y >> 9u) - 2 - w) + int(n.x + n.y + n.z + n.w);
+        vec4 n = floor(vec4(abs(ivec4(uvec4(q.x & 511u, q.y & 511u, S0(q), q.w)) - lim) + (st - 1))*ist + 1e-3);
+        d = turned(g, q) + abs(int(q.x >> 9u) - r) + abs(int(q.y >> 9u) - 2 - w) + int(n.x + n.y + n.z + n.w);
 #endif
       }
       c += wt(l, i, j, r)*(d <= kin ? 2 : w);
@@ -373,12 +391,18 @@ int count2(ivec2 p, uvec4 g){
 ivec4 resize(ivec4 x, int a, int b){return (2*x*b + a)/(2*a);}      // phase 2m: limits out of a cells as the same shares of b
 #endif
 uvec4 mutate(uvec4 g, uint h){
-  int r = int(g.x >> 9u), b0 = int(g.x & 511u), b1 = int(g.y & 511u), w = int(g.y >> 9u) - 2, s0 = int(g.z), s1 = int(g.w);
-  int gene = int(h % 6u), d = ((h >> 8u) & 1u) == 1u ? 1 : -1, st = max(1, M(r)/32);
+  int r = int(g.x >> 9u), b0 = int(g.x & 511u), b1 = int(g.y & 511u), w = int(g.y >> 9u) - 2, s0 = int(S0(g)), s1 = int(g.w);
+  int gene = int(h % (HEAD == 1 ? 7u : 6u)), d = ((h >> 8u) & 1u) == 1u ? 1 : -1, st = max(1, M(r)/32);
   if(wid.x > 0 && gene == 2) gene = 1;               // a fixed-width window moves as a whole: b1 acts on b0, s1 on s0
   if(wid.y > 0 && gene == 4) gene = 3;
   if(gene == 0) r += d; else if(gene == 1) b0 += d*st; else if(gene == 2) b1 += d*st;
-  else if(gene == 3) s0 += d*st; else if(gene == 4) s1 += d*st; else w += d;
+  else if(gene == 3) s0 += d*st; else if(gene == 4) s1 += d*st; else if(gene == 5) w += d;
+#if HEAD
+  int hd = int(g.z >> 12u);
+  if(gene == 6) hd = hd == 0 ? 1 + int((h >> 17u) % 8u) : (h >> 20u) % 16u == 0u ? 0 : (hd - 1 + d + 8) % 8 + 1;
+#else
+  const int hd = 0;
+#endif
   r = clamp(r, rng.x, rng.y);
 #if (FAIR & 1) != 0
   int was = int(g.x >> 9u);
@@ -389,7 +413,7 @@ uvec4 mutate(uvec4 g, uint h){
   w = clamp(w, rng.z, rng.w);
   if(wid.x > 0){int wb = wid.x*m/256; b0 = min(b0, m - wb); b1 = b0 + wb;}
   if(wid.y > 0){int ws = wid.y*m/256; s0 = min(s0, m - ws); s1 = s0 + ws;}
-  return uvec4(uint(b0 + 512*r), uint(b1 + 512*(w + 2)), uint(s0), uint(s1));
+  return uvec4(uint(b0 + 512*r), uint(b1 + 512*(w + 2)), uint(s0 + 4096*hd), uint(s1));
 }
 // d(g, q) <= kin: whether q is g's own kind, as g sees it (phase 2b)
 bool own(uvec4 g, uvec4 q){
@@ -399,8 +423,8 @@ bool own(uvec4 g, uvec4 q){
   return steps(g, q) <= kin;
 #endif
   int r = int(g.x >> 9u), st = max(1, M(r)/32);
-  ivec4 n = (abs(ivec4(q.x & 511u, q.y & 511u, q.z, q.w) - ivec4(g.x & 511u, g.y & 511u, g.z, g.w)) + (st - 1))/st;
-  return abs(int(q.x >> 9u) - r) + abs(int(q.y >> 9u) - int(g.y >> 9u)) + n.x + n.y + n.z + n.w <= kin;
+  ivec4 n = (abs(ivec4(q.x & 511u, q.y & 511u, S0(q), q.w) - ivec4(g.x & 511u, g.y & 511u, S0(g), g.w)) + (st - 1))/st;
+  return turned(g, q) + abs(int(q.x >> 9u) - r) + abs(int(q.y >> 9u) - int(g.y >> 9u)) + n.x + n.y + n.z + n.w <= kin;
 }
 // Reservoir pick over the live cells whose own neighbourhood holds p (p itself left out), rows from the bottom, cells left to right.
 // k is the number of candidates (0: none, par stays zero).
@@ -464,6 +488,14 @@ int felt(int c){
 #else
 int felt(int c){return c;}
 #endif
+#if HEAD
+// phase 2p: the count for a birth of kind g at p, around the place behind it, without the cell in the middle there
+int birth(ivec2 p, uvec4 g){
+  ivec2 a = p + behind(p, g); a = ivec2(wx(a.x), wx(a.y));
+  uvec4 q = texelFetch(G, a, 0);
+  return count2(a, g) - (CW == 0 || q.x == 0u ? 0 : CW*(own(g, q) ? 2 : int(g.y >> 9u) - 2));
+}
+#endif
 uvec4 child(uvec2 u, uvec4 par){                       // a newborn's genome
   return mu32 != 0u && pcg(u.x ^ pcg(u.y ^ tab(441u))) < mu32 ? mutate(par, pcg(u.x ^ pcg(u.y ^ tab(442u)))) : par;
 }
@@ -484,7 +516,7 @@ void main(){
   if(live){
     if((L == 0 || age + 1 < L) && air(p)){             // a cell at the end of its lifespan or without air dies whatever its count
       int c = count2(p, g) - 2*CW;                     // without itself
-      next = holds(c, g.z, g.w, int(g.x >> 9u));
+      next = holds(c, S0(g), g.w, int(g.x >> 9u));
     }
     if(next){
       ng = g;
@@ -492,7 +524,11 @@ void main(){
         uvec4 par; uint k; bool uni;
         pick(p, u, par, k, uni);
         if(k > 0u && !own(par, g)){
+#if HEAD
+          int c = birth(p, par);
+#else
           int c = count2(p, par) - CW*(int(par.y >> 9u) - 2);               // without p, which counts w here
+#endif
           if(holds(felt(c), par.x & 511u, par.y & 511u, int(par.x >> 9u))){ng = child(u, par); age = 0;}   // taken: its age becomes 1
         }
       }
@@ -501,7 +537,11 @@ void main(){
     uvec4 par; uint k; bool uni;
     pick(p, u, par, k, uni);
     if(k > 0u){
+#if HEAD
+      int c = birth(p, par);
+#else
       int c = PROF == 0 && uni && int(par.x >> 9u) <= RS ? 2*int(k) : count2(p, par);   // the centre is dead and adds nothing
+#endif
       next = holds(felt(c), par.x & 511u, par.y & 511u, int(par.x >> 9u));
       if(next) ng = child(u, par);
     }
@@ -546,7 +586,7 @@ const CELL = `
 // hue from the centre of the birth range, then the survival range, radius and w; survival width sets saturation, survival centre lightness.
 vec3 gcol(uvec4 g){
   float r = float(g.x >> 9u), m = float(M(int(r))), w = float(int(g.y >> 9u) - 2);
-  float bc = .5*(float(g.x & 511u) + float(g.y & 511u))/m, sc = .5*(float(g.z) + float(g.w))/m, sw = (float(g.w) - float(g.z))/m;
+  float bc = .5*(float(g.x & 511u) + float(g.y & 511u))/m, sc = .5*(float(S0(g)) + float(g.w))/m, sw = (float(g.w) - float(S0(g)))/m;
   vec3 c = .5 + .5*cos(6.2832*(4.*bc + 2.*sc + .06*r + .16*w + vec3(0., -.3333, .3333)));
   c = mix(vec3(dot(c, vec3(.3, .55, .15))), c, .55 + .45*smoothstep(.04, .3, sw));
   return c*(.7 + .4*smoothstep(.1, .7, sc));
@@ -558,7 +598,7 @@ uniform vec4 KG[6];      // place(): birth centre, survival centre and width as 
 uniform vec4 KC[6];      // colour, and the hue gcol() gives it
 vec4 place(uvec4 g, out float hue){
   float r = float(g.x >> 9u), m = float(M(int(r)));
-  vec4 q = vec4(.5*(float(g.x & 511u) + float(g.y & 511u))/m, .5*(float(g.z) + float(g.w))/m, (float(g.w) - float(g.z))/m, .1*r);
+  vec4 q = vec4(.5*(float(g.x & 511u) + float(g.y & 511u))/m, .5*(float(S0(g)) + float(g.w))/m, (float(g.w) - float(S0(g)))/m, .1*r);
   hue = 4.*q.x + 2.*q.y + .06*r + .16*float(int(g.y >> 9u) - 2);
   return q;
 }
@@ -576,6 +616,9 @@ vec3 shade(uvec4 g){
   }
   return clamp(c/t, 0., 1.);
 }
+// The music (evo/music.js) turns the hues with the middle notes and lights the newborn with the high ones; both 0 without it.
+uniform float hue, spark;
+vec3 tinted(vec3 c){if(hue == 0.) return c; float a = 6.2832*hue, k = cos(a); return clamp(c*k + cross(vec3(.57735), c)*sin(a) + vec3((c.r + c.g + c.b)/3.*(1. - k)), 0., 1.);}
 // A newborn flashes toward white for a few generations; a cell darkens as it ages; a dead cell leaves a short grey trail.
 vec3 cell(ivec2 p){
   p = (p % N + N) % N;
@@ -583,7 +626,7 @@ vec3 cell(ivec2 p){
   float age = c.g*255.;
   if(two) return c.r < .5 ? vec3(0.) : shade(texelFetch(G, p, 0));
   if(c.r < .5) return vec3(.15, .16, .18)*exp(-age/9.);
-  return mix(shade(texelFetch(G, p, 0))*mix(1., .55, smoothstep(10., 160., age)), vec3(1.), .4*(1. - smoothstep(0., 3., age)));
+  return mix(tinted(shade(texelFetch(G, p, 0)))*mix(1., .55, smoothstep(10., 160., age)), vec3(1.), .4*(1. + .8*spark)*(1. - smoothstep(0., 3., age)));
 }
 `;
 // Large flashes are kept away from the eye: colours and pattern are drawn as they are, but the light of an area changes only over some
@@ -661,8 +704,8 @@ void main(){
 }`;
 
 const lines = () => Array.from({length: 121}, (_, k) => {const r = k / 11 | 0, j = k % 11, v = a => a <= 10 && r ? round(r, a, j) : 0, u = (from, n) => Array.from({length: n}, (_, a) => v(from + a)).reduce((s, x, a) => (s | x << 4 * a) >>> 0, 0);return `uvec2(${u(0, 8)}u, ${u(8, 3)}u)`});
-function prog(fs, shape, prof, fair, clim, touch) {
-  fs = fs.replace('#version 300 es', `#version 300 es\n#define SHAPE ${shape}\n#define PROF ${prof}\n#define FAIR ${fair}\n#define CLIM ${clim}${touch ? '\n#define TOUCH' : ''}`).replace('TOTALS', totals(shape, prof).join(', ')).replace('LINETABLE', () => lines().join(', '));
+function prog(fs, shape, prof, fair, clim, touch, head = +(meta.head > 0)) {
+  fs = fs.replace('#version 300 es', `#version 300 es\n#define SHAPE ${shape}\n#define PROF ${prof}\n#define FAIR ${fair}\n#define CLIM ${clim}\n#define HEAD ${head}${touch ? '\n#define TOUCH' : ''}`).replace('TOTALS', totals(shape, prof).join(', ')).replace('LINETABLE', () => lines().join(', '));
   const p = gl.createProgram();
   for (const [t, s] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) {
     const sh = gl.createShader(t);
@@ -685,19 +728,19 @@ gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 // The step and display programs for the shape and the weights in force, compiled when first used.
 const built = [];
 function programs() {
-  const clim = +(meta.clim > 0), key = meta.shape + 2 * meta.prof + 8 * meta.fair + 64 * clim;
+  const clim = +(meta.clim > 0), key = meta.shape + 2 * meta.prof + 8 * meta.fair + 64 * clim + 128 * (meta.head > 0);
   if (built[key]) return built[key];
   const b = {sim: prog(SIM, meta.shape, meta.prof, meta.fair, clim), show: prog(SHOW, meta.shape, meta.prof, 0, 0), light: prog(LIGHT, meta.shape, meta.prof, 0, 0)};
-  for (const q of [b.sim, b.show, b.light]) {gl.useProgram(q.p);gl.uniform1i(q.u.N, N);gl.uniform1i(q.u.A, 0);gl.uniform1i(q.u.G, 1);if (q !== b.sim) gl.uniform1i(q.u.E, 2)}
+  for (const q of [b.sim, b.show, b.light]) {gl.useProgram(q.p);gl.uniform1i(q.u.N, N);gl.uniform1i(q.u.A, 0);gl.uniform1i(q.u.G, 1);if (q !== b.sim) gl.uniform1i(q.u.E, 2);else if (q.u.FT) {gl.uniform1i(q.u.FT, 3);gl.uniform1i(q.u.SL, 4)}}
   return built[key] = b;
 }
 // the step again, for the cells a field picks; compiled when first used
 const builtTouch = [];
 function touchProgram() {
-  const clim = +(meta.clim > 0), key = meta.shape + 2 * meta.prof + 8 * meta.fair + 64 * clim;
+  const clim = +(meta.clim > 0), key = meta.shape + 2 * meta.prof + 8 * meta.fair + 64 * clim + 128 * (meta.head > 0);
   if (builtTouch[key]) return builtTouch[key];
   const q = prog(SIM, meta.shape, meta.prof, meta.fair, clim, true);
-  gl.useProgram(q.p);gl.uniform1i(q.u.N, N);gl.uniform1i(q.u.A, 0);gl.uniform1i(q.u.G, 1);
+  gl.useProgram(q.p);if (q.u.FT) {gl.uniform1i(q.u.FT, 3);gl.uniform1i(q.u.SL, 4)}gl.uniform1i(q.u.N, N);gl.uniform1i(q.u.A, 0);gl.uniform1i(q.u.G, 1);
   return builtTouch[key] = q;
 }
 function tex(format) {
@@ -740,10 +783,10 @@ const PRESETS = [
 const size = (r, shape = meta.shape) => shape ? DISC[r] : (2 * r + 1) ** 2 - 1;       // M(r)
 const lim = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(+v) || 0));
 // a valid genome (fits the packing); with meta, also inside the meta-rules' radius and w ranges
-function fit({r, b0, b1, s0, s1, w = 2, c}, m) {
+function fit({r, b0, b1, s0, s1, w = 2, h = 0, c}, m) {
   r = lim(r, m ? m.rlo : 1, m ? m.rhi : RMAX);
   const k = size(r);
-  const q = {r, b0: lim(b0, 1, k), b1: lim(b1, 0, k), s0: lim(s0, 0, k), s1: lim(s1, 0, k), w: lim(w, m ? m.wlo : -2, m ? m.whi : 2), ...(c && {c})};
+  const q = {r, b0: lim(b0, 1, k), b1: lim(b1, 0, k), s0: lim(s0, 0, k), s1: lim(s1, 0, k), w: lim(w, m ? m.wlo : -2, m ? m.whi : 2), h: m && !m.head ? 0 : lim(h, 0, 8), ...(c && {c})};
   if (m?.bw) {const wb = Math.floor(m.bw * k / 256);q.b0 = Math.min(q.b0, k - wb);q.b1 = q.b0 + wb}   // phase 2f: fixed window widths
   if (m?.sw) {const ws = Math.floor(m.sw * k / 256);q.s0 = Math.min(q.s0, k - ws);q.s1 = q.s0 + ws}
   return q;
@@ -752,15 +795,15 @@ function fit({r, b0, b1, s0, s1, w = 2, c}, m) {
 const parseRule = t => {const q = readRule(t);return q && fit(q)};
 function readRule(t) {
   t = String(t);
-  const g = k => new RegExp(k + '(\\d+)(?:\\.\\.|-)(\\d+)', 'i').exec(t), r = /R(\d+)/i.exec(t), b = g('B'), s = g('S'), w = /(?:^|,)W(-?\d+)/i.exec(t);
+  const g = k => new RegExp(k + '(\\d+)(?:\\.\\.|-)(\\d+)', 'i').exec(t), r = /R(\d+)/i.exec(t), b = g('B'), s = g('S'), w = /(?:^|,)W(-?\d+)/i.exec(t), h = /(?:^|,)H(\d)/i.exec(t);
   if (!r || !b || !s) return null;
   const m1 = /M1/i.test(t) ? 1 : 0;
-  return {r: +r[1], b0: +b[1], b1: +b[2], s0: s[1] - m1, s1: s[2] - m1, w: w ? +w[1] : 2};
+  return {r: +r[1], b0: +b[1], b1: +b[2], s0: s[1] - m1, s1: s[2] - m1, w: w ? +w[1] : 2, h: h ? +h[1] : 0};
 }
 const ruleText = q => `R${q.r},B${q.b0}..${q.b1},S${q.s0}..${q.s1}`;
-const gText = q => ruleText(q) + `,W${q.w}`;
-const pack = q => [q.b0 + 512 * q.r, q.b1 + 512 * (q.w + 2), q.s0, q.s1];
-const unpack = ([X, Y, Z, W]) => ({r: X >> 9, b0: X & 511, b1: Y & 511, s0: Z, s1: W, w: (Y >> 9) - 2});
+const gText = q => ruleText(q) + `,W${q.w}` + (q.h ? `,H${q.h}` : '');
+const pack = q => [q.b0 + 512 * q.r, q.b1 + 512 * (q.w + 2), q.s0 + 4096 * (q.h || 0), q.s1];
+const unpack = ([X, Y, Z, W]) => ({r: X >> 9, b0: X & 511, b1: Y & 511, s0: Z & 511, s1: W, w: (Y >> 9) - 2, h: Z >> 12});
 // the same colour as gcol() in the display shader, as [red, green, blue] to 255 and as a CSS colour
 // <colour>
 function gcolor(q) {
@@ -799,7 +842,7 @@ function distinct(q, others) {
 }
 
 // ---- meta-rules and the world's starting settings ----
-const meta = {seed: 1, mu32: 0, rlo: 1, rhi: RMAX, wlo: -2, whi: 2, kin: 0, L: 0, D: 0, P: 256, bw: 0, sw: 0, K: 0, shape: 0, prof: 0, fair: 0, clim: 0, year: 0};
+const meta = {seed: 1, mu32: 0, rlo: 1, rhi: RMAX, wlo: -2, whi: 2, kin: 0, L: 0, D: 0, P: 256, bw: 0, sw: 0, K: 0, shape: 0, prof: 0, fair: 0, clim: 0, year: 0, head: 0};
 const DEFAULT = ['R5,B31..45,S30..57,W0', 'R3,B11..17,S8..18,W0'];   // they coexist: the first holds about 90% of the grid, the second keeps moving pockets
 let species = DEFAULT.map(parseRule), start = {density: .5, layout: 'patches'};
 function setMeta(o = {}) {
@@ -824,6 +867,7 @@ function setMeta(o = {}) {
   if (o.fair !== undefined) meta.fair = lim(o.fair, 0, 7);
   if (o.clim !== undefined) meta.clim = lim(o.clim, 0, 128);
   if (o.year !== undefined) meta.year = lim(o.year, 0, 1e7);
+  if (o.head !== undefined) meta.head = lim(o.head, 0, 16);
   showWorld();
 }
 
@@ -877,7 +921,7 @@ function seedWorld(o = {}) {
   }
   upload(0, 0, N, N, alive, genomes, ages);fromSeed = true;
   rcap = Math.max(...species.map(q => q.r));
-  gen = 0;hist.length = 0;censusReset(species.map(pack));
+  gen = 0;hist.length = 0;censusReset(species.map(pack));if (glass) glass.t = glass.owed = 0;
   showWorld();
 }
 // start: a density of random cells (a new seed), or null for an empty grid
@@ -935,8 +979,39 @@ function settings(u) {
   gl.uniform1i(u.K, meta.K);
 }
 // phase 2n: how far the climate has gone around, along x and along y
-const turn = Y => Y ? Math.floor(gen % Y * 65536 / Y) : 0;
-function climate(u) {if (u.CT) {gl.uniform1i(u.CL, meta.clim);gl.uniform2i(u.CT, turn(meta.year), turn(Math.floor(meta.year * 207 / 128)))}}
+const round32 = g => g - g % 32, turn = (Y, g = gen) => Y ? Math.floor(g % Y * 65536 / Y) : 0;
+// how far along x and along y; phase 2p: they start from the seed, rnd(0, 0, 0, 1, 1)
+function turns(g) {const o = pcg(pcg(pcg(pcg((meta.seed ^ pcg(9)) >>> 0))));return [turn(meta.year, g) + o % 65536 & 65535, turn(Math.floor(meta.year * 207 / 128), g) + Math.floor(o / 65536) & 65535]}
+function climate(u) {if (u.CT) {gl.uniform1i(u.CL, meta.clim);gl.uniform2i(u.CT, ...turns(gen))}}
+// phase 2p: the two small tables of behind() in the shader. Which way the climate gets richer is worked out anew every 32 generations.
+const tables = [0, 1].map(k => {
+  const t = gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D, t);
+  k ? gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8UI, N, N) : gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG8I, 32, 99);
+  for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.NEAREST);
+  return t;
+});
+let tabled = [];
+function headings() {
+  if (!meta.head) return;
+  const [t1, t2] = turns(round32(gen));
+  gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D, tables[1]);
+  if (tabled[1] !== t1 + ',' + t2) {
+    tabled[1] = t1 + ',' + t2;
+    const rise = u => u < 32768 ? 16384 - u : u - 49152, a = new Uint8Array(N * N), X = Float64Array.from({length: N}, (_, x) => rise(Math.floor(65536 * x / N) + t1 & 65535));
+    for (let y = 0; y < N; y++) {const v = rise(Math.floor(65536 * y / N) - t2 & 65535);for (let x = 0; x < N; x++) a[y * N + x] = v === 0 && X[x] === 0 ? 0 : Math.floor(Math.atan2(v, X[x]) * 16 / Math.PI + 32.5) & 31}
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N, gl.RED_INTEGER, gl.UNSIGNED_BYTE, a);
+  }
+  gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D, tables[0]);
+  if (tabled[0] !== meta.head) {
+    tabled[0] = meta.head;
+    const a = new Int8Array(2 * 32 * 99), near = v => Math.sign(v) * Math.round(Math.abs(v));
+    for (let h = 1; h < 9; h++) for (let r = 1; r <= RMAX; r++) for (let d = 0; d < 32; d++) {
+      const v = 2 * Math.PI * (d + 4 * (h - 1)) / 32, u = meta.head * r / 16;a.set([-near(Math.cos(v) * u), -near(Math.sin(v) * u)], 2 * ((11 * h + r) * 32 + d));
+    }
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 32, 99, gl.RG_INTEGER, gl.BYTE, a);
+  }
+  gl.activeTexture(gl.TEXTURE0);
+}
 // touch: other settings for some of the cells (play() below); without it, or while its field is empty, there is one pass and nothing else.
 function step(n, touch) {
   if (n <= 0) return;
@@ -950,7 +1025,7 @@ function step(n, touch) {
   for (let i = 0; i < n; i++) {
     const s = touch && field(touch, gen, N, true);
     if (s && s.n && settle(s.used)) {gl.useProgram(sim.p);settings(sim.u);local = null}       // a larger radius on the grid from now on
-    table(gen >>> 0);gl.uniform4uiv(sim.u.T, T);climate(sim.u);
+    table(gen >>> 0);gl.uniform4uiv(sim.u.T, T);climate(sim.u);headings();
     gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
     bindState();
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -974,7 +1049,7 @@ function step(n, touch) {
 // draws the cells the field s sows, over the step just made; compiled when first used
 let sower = null;
 function sow(s) {
-  if (!sower) {sower = prog(SOW, 0, 0, 0);gl.useProgram(sower.p);gl.uniform1i(sower.u.N, N);gl.uniform1i(sower.u.A, 0);gl.uniform1i(sower.u.G, 1)}
+  if (!sower) {sower = prog(SOW, 0, 0, 0, 0, false, 0);gl.useProgram(sower.p);gl.uniform1i(sower.u.N, N);gl.uniform1i(sower.u.A, 0);gl.uniform1i(sower.u.G, 1)}
   const u = sower.u, tag = (k, salt) => pcg((gen ^ pcg((meta.seed ^ pcg(8 * k + salt)) >>> 0)) >>> 0), G = new Uint32Array(4 * DROPS), A = new Int32Array(DROPS);
   s.used.forEach((d, i) => {G.set(pack(fit(unpack(d.sow.genome), meta)), 4 * i);A[i] = d.sow.fill > 0 ? Math.round(32768 * Math.min(1, d.sow.fill)) : -1});
   gl.useProgram(sower.p);
@@ -1094,6 +1169,137 @@ function zoomAt(px, py, k) {
 const within = (c, px) => {const h = px / 2 / zoom;return Math.max(Math.min(h, N - h), Math.min(Math.max(h, N - h), c))};
 function hold() {cx = within(cx, W);cy = within(cy, H)}
 const pan = (dx, dy) => {cx -= dx * dpr / zoom;cy += dy * dpr / zoom;hold()};
+// ---- mirrors ----
+// Another way to draw the same cells; the world does not know of it. Related cells that touch form a body, and every body is a mirror: it shows
+// the whole picture, itself included, turned, zoomed and folded into arms around the place where the body was founded. A body founded on the
+// ground of another inherits its mirror, a little changed. BODY says which cell belongs to which body (F: genome of the founder; C: place, time
+// of founding, number; K: turn, zoom, arms + brightness, tint), GLASS draws the next picture from the last, SEE puts it on the screen.
+// What the music does here: bass zooms, the middle turns, treble sharpens, and where a beat sows a bloom it founds a mirror.
+const MS = `
+uint pc(uint v){uint s = v*747796405u + 2891336453u, t = ((s >> ((s >> 28u) + 4u)) ^ s)*277803737u; return (t >> 22u) ^ t;}
+uint sd; float rnd(){sd = pc(sd); return float(sd >> 8u)/16777216.;}
+vec2 fold(vec2 d){return d - float(N)*round(d/float(N));}
+vec2 cam(vec4 c, vec4 k, vec2 p, vec2 sway){            // where the mirror of a body shows place p from; in cells
+  vec2 d = fold(p - c.xy); float m = floor(k.z), t = k.x + sway.y;
+  if(m > 1.){float w = 6.2831853/m, f = atan(d.y, d.x) - k.x*3., g = abs(mod(f, w) - .5*w) + k.x*3.; d = length(d)*vec2(cos(g), sin(g));}
+  float a = cos(t), b = sin(t); return c.xy + mat2(a, b, -b, a)*d*exp(k.y + sway.x);
+}`;
+const FS = body => `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D; precision highp usampler2D;
+uniform sampler2D A, C, K, P; uniform usampler2D G, F; uniform int N, t; uniform vec2 sway, res, ctr; uniform float zoom, SC, crisp, lit, quick; uniform bool two;
+const float EMIT = .1;
+${GLSL_COMMON}
+${CELL}
+${MS}
+${body}`;
+const BODY = FS(`layout(location=0) out uvec4 oF; layout(location=1) out vec4 oC; layout(location=2) out vec4 oK; const float KB = .2, NEW = .0004, LIFE = 2400., WIDE = .22;
+uniform int HN; uniform vec4 HIT[8];      // mirrors a beat founds now: place, radius, a number of its own
+vec4 any4(){float a = rnd(), b = rnd(), m = rnd() < .6 ? 2. + floor(rnd()*6.) : 0., e = rnd(); return vec4((a - .5)*2.2, (b - .35)*.9, m + .8 + .18*e, (rnd() - .5)*.05);}      // a mirror like no other: turn, zoom, arms + brightness, tint
+bool keeps(ivec2 p, vec4 c){return length(fold(vec2(p) + .5 - c.xy)) < WIDE*float(N) && float(t) - c.z < LIFE*(.6 + .8*fract(c.w*.0618034));}   // a body reaches so far and lives so long
+float apart(uvec4 g, uvec4 q){float a, b; vec4 d = place(g, a) - place(q, b); return length(d*vec4(3., 2., 1., .5)) + (g.z >> 12u == q.z >> 12u ? 0. : .04);}
+void main(){
+  ivec2 p = ivec2(gl_FragCoord.xy); sd = pc(uint(p.x) ^ pc(uint(p.y) ^ pc(uint(t))));
+  uvec4 g = texelFetch(G, p, 0), f = texelFetch(F, p, 0); vec4 c = texelFetch(C, p, 0), k = texelFetch(K, p, 0);
+  if(t == 0){f = uvec4(0u); c = vec4(vec2(p) + .5, 0., 0.); k = vec4(0.);}
+  oF = f; oC = c; oK = k;
+  uvec4 bf; vec4 bc, bk; float own = 0., other = 0.;
+  for(int i = 0; i < 12; i++){
+    float a = 6.2831853*rnd(), r = 1. + 4.*rnd(); ivec2 q = (p + ivec2(round(r*vec2(cos(a), sin(a)))) + N)%N; vec4 d = texelFetch(C, q, 0);
+    if(d.w == c.w) own += 1.; else if(d.w > 0. && (other == 0. || d.w == bc.w)){bc = d; bf = texelFetch(F, q, 0); bk = texelFetch(K, q, 0); other += 1.;}
+  }
+  bool fits = c.w > 0. && keeps(p, c) && (g.x == 0u || apart(g, f) < KB);
+  if(other > 0. && keeps(p, bc) && (!fits && c.w > 0. && !keeps(p, c) || (g.x == 0u ? other > own + 2. : apart(g, bf) < KB && (!fits || other > own)))){oF = bf; oC = bc; oK = bk;}
+  else if(!fits && g.x != 0u && rnd() < (keeps(p, c) ? NEW : .1*NEW)){            // a new body: founded here, its mirror inherited from the one that stood here, a little wrong
+    float n = rnd() + rnd() - 1., m = floor(k.z), e = fract(k.z); bool wild = c.w == 0. || rnd() < .15;
+    oF = g; oC = vec4(vec2(p) + .5, float(t), 1. + floor(rnd()*8e6));
+    if(wild) oK = any4();
+    else {if(rnd() < .25) m = rnd() < .3 ? 0. : 2. + floor(rnd()*6.); oK = vec4(k.x + n*.5, clamp(k.y + (rnd() - .5)*.4, -.5, .7), m + clamp(e + (rnd() - .5)*.06, .75, .98), clamp(k.w + (rnd() - .5)*.03, -.05, .05));}
+  }
+  for(int i = 0; i < HN; i++) if(length(fold(vec2(p) + .5 - HIT[i].xy)) < HIT[i].z){
+    uvec4 h = uvec4(0u); for(int q = 0; q < 25 && h.x == 0u; q++) h = texelFetch(G, (ivec2(HIT[i].xy) + ivec2(q%5, q/5) - 2 + N)%N, 0);
+    if(h.x != 0u){sd = pc(uint(HIT[i].w)); oF = h; oC = vec4(HIT[i].xy, float(t), 1. + floor(rnd()*8e6)); oK = any4();}
+  }
+}`);
+const GLASS = FS(`out vec4 o; const float GAIN = 1.02, DEAD = .9, GLOW = .75, VARY = .7, SHARP = .5, TW = 1.5, LOCAL = .06, LEVEL = .2;
+vec3 at(vec2 p){return textureLod(P, p/float(N), 0.).rgb;}
+vec3 tint(vec3 c, float h){float a = 6.2831853*h, k = cos(a), s = sin(a); return clamp(c*k + cross(vec3(.57735), c)*s + vec3(.57735)*dot(vec3(.57735), c)*(1. - k), 0., 4.);}
+void main(){
+  vec2 p = gl_FragCoord.xy/SC; ivec2 I = ivec2(p); vec4 c = texelFetch(C, I, 0), k = texelFetch(K, I, 0);
+  float edge = 0.; for(int j = -1; j <= 1; j++) for(int i = -1; i <= 1; i++) edge += texelFetch(C, (I + ivec2(i, j) + N)%N, 0).w == c.w ? 0. : .125;
+  vec3 v = vec3(0.);
+  if(c.w > 0.){
+    float u = .6; vec2 q = cam(c, k, p, sway); v = at(q); vec3 w = (at(q + vec2(u, 0)) + at(q - vec2(u, 0)) + at(q + vec2(0, u)) + at(q - vec2(0, u)))*.25;
+    v = max(vec3(0.), v + (v - w)*SHARP*crisp); v = tint(v, k.w*TW)*fract(k.z); float l = dot(v, vec3(.3333)); v += (v - textureLod(P, q/float(N), 6.).rgb)*LOCAL; v = max(vec3(0.), v)*clamp(LEVEL/max(.01, dot(textureLod(P, vec2(.5), 12.).rgb, vec3(.3333))), .9, 1.06)/(1. + .5*l*l);
+  }
+  uvec4 g = texelFetch(G, I, 0); float age = texelFetch(A, I, 0).g*255.;
+  if(t == 0){o = vec4(g.x != 0u ? shade(g)*mix(.6, .3, smoothstep(10., 160., age)) : vec3(0.), 1.); return;}      // it begins as the plain picture
+  v = g.x != 0u ? mix(v*GAIN, shade(g)*mix(1.5, .7, smoothstep(3., 90., age)), EMIT) : v*GAIN*DEAD;
+  if(c.w > 0.) v += tint(shade(texelFetch(F, I, 0)), VARY*(fract(c.w*.0618034) - .5))*GLOW*lit*smoothstep(.1, .5, edge);
+  o = vec4(mix(texelFetch(P, ivec2(gl_FragCoord.xy), 0).rgb, v, quick), 1.);
+}`);
+const SEE = FS(`out vec4 o; const float SAT = 1.25, BR = 1.6;
+void main(){
+  vec2 x = ctr + (gl_FragCoord.xy - .5*res)/zoom;
+  if(x.x < 0. || x.y < 0. || x.x >= float(N) || x.y >= float(N)){o = vec4(.075, .085, .105, 1.); return;}
+  vec3 c = texture(P, x/float(N)).rgb*BR; float l = dot(c, vec3(.3333)); c = max(vec3(0.), l + (c - l)*SAT); c = c*c*1.5/(.35 + c*c*1.05 + .45*c); o = vec4(pow(c, vec3(.72)), 1.);
+}`);
+const MIRRORS = !!gl.getExtension('EXT_color_buffer_float');        // the bodies need float textures to draw into
+const PASSES = 60;                                                  // a second, whatever the screen's rate
+let glass = null, mirrors = false, hits = [];
+function mirrored(dt) {
+  const SC = Math.max(1, Math.min(4, Math.floor(2048 / N))), PN = N * SC, key = meta.shape + 2 * meta.prof + 8 * (meta.head > 0);
+  if (!glass) {
+    const T = (f, n, lin) => {
+      const x = gl.createTexture(), P = (k, v) => gl.texParameteri(gl.TEXTURE_2D, k, v);
+      gl.activeTexture(gl.TEXTURE9);gl.bindTexture(gl.TEXTURE_2D, x);gl.texStorage2D(gl.TEXTURE_2D, lin ? 1 + Math.floor(Math.log2(n)) : 1, f, n, n);
+      P(gl.TEXTURE_MIN_FILTER, lin ? gl.LINEAR_MIPMAP_NEAREST : gl.NEAREST);P(gl.TEXTURE_MAG_FILTER, lin ? gl.LINEAR : gl.NEAREST);P(gl.TEXTURE_WRAP_S, gl.REPEAT);P(gl.TEXTURE_WRAP_T, gl.REPEAT);
+      return x;
+    };
+    const target = xs => {
+      const f = gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+      xs.forEach((x, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, x, 0));gl.drawBuffers(xs.map((_, i) => gl.COLOR_ATTACHMENT0 + i));
+      return {f, xs};
+    };
+    glass = {t: 0, owed: 0, spin: 0, progs: {}, b: [0, 1].map(() => target([T(gl.RGBA16UI, N), T(gl.RGBA32F, N), T(gl.RGBA32F, N)])), p: [0, 1].map(() => target([T(gl.RGBA16F, PN, true)]))};
+  }
+  const q = glass.progs[key] ||= [BODY, GLASS, SEE].map(s => prog(s, meta.shape, meta.prof, 0, 0));
+  const go = ({p, u}, to, w, h) => {
+    gl.useProgram(p);gl.bindFramebuffer(gl.FRAMEBUFFER, to);gl.viewport(0, 0, w, h);bindState();
+    [...glass.b[0].xs, glass.p[0].xs[0]].forEach((x, i) => {gl.activeTexture(gl.TEXTURE5 + i);gl.bindTexture(gl.TEXTURE_2D, x);gl.uniform1i(u['FCKP'[i]] ?? null, 5 + i)});gl.activeTexture(gl.TEXTURE0);
+    const f = (k, ...v) => u[k] && gl['uniform' + v.length + 'f'](u[k], ...v), i = (k, v) => u[k] && gl.uniform1i(u[k], v);
+    i('A', 0);i('G', 1);i('N', N);i('t', glass.t);f('SC', SC);f('res', W, H);f('ctr', cx, cy);f('zoom', zoom);
+    f('sway', .022 * Math.sin(glass.t * .0062) + FEEL.breath * mood.bass, .02 * Math.sin(glass.t * .0046 + 1) + FEEL.swing * Math.sin(glass.spin));f('crisp', 1 + FEEL.crisp * mood.treble);f('lit', 1 + FEEL.lit * mood.bass);f('quick', .12 + FEEL.quick * mood.on);
+    i('HN', hits.length);if (u.HIT && hits.length) gl.uniform4fv(u.HIT, hits.flat());
+    if (u.KN) colours(u);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
+  // the first pictures after it is switched on in a paused world are made at once, or there would be nothing to see
+  glass.owed = glass.t || !paused ? Math.min(4, glass.owed + (paused && dt ? 4 : dt * PASSES)) : 150;      // a single step is shown in full
+  for (; glass.owed >= 1; glass.owed--) {
+    glass.spin += mood.turn / PASSES;
+    go(q[0], glass.b[1].f, N, N);glass.b.reverse();hits = [];
+    go(q[1], glass.p[1].f, PN, PN);glass.p.reverse();
+    gl.activeTexture(gl.TEXTURE8);gl.bindTexture(gl.TEXTURE_2D, glass.p[0].xs[0]);gl.generateMipmap(gl.TEXTURE_2D);gl.activeTexture(gl.TEXTURE0);
+    glass.t++;
+  }
+  go(q[2], null, W, H);
+}
+function setMirrors(v) {
+  if (v && !MIRRORS) {say('This device cannot draw the mirrors');v = false}
+  if (v && !mirrors && glass) glass.t = glass.owed = 0;           // from the cells as they are now
+  mirrors = v;$('mir').setAttribute('aria-pressed', v);hits = [];
+  try {history.replaceState(null, '', '#' + address() + (v ? '&mirrors=1' : ''))} catch {}
+}
+// What the music does to the drawing alone, eased: 0 is no music. bass, treble: -1 to 1, around what is usual in this music; hue: turns; turn: radians a second.
+const mood = {on: 0, bass: 0, treble: 0, hue: 0, turn: 0};
+const FEEL = {hue: .14, breath: .2, swing: .5, crisp: 1, lit: .8, quick: .2};      // how much of it: hue in turns; zoom, turn and sharpness of the mirrors, light of their borders, how fast the picture follows
+let sound = null;
+// feel: {bass, mid, treble}, -1 to 1, as mapper() in evo/music.js gives them, or null; sown: [x, y, radius] of the blooms of this frame
+function hearing(feel, sown = []) {
+  sound = feel && {on: feel.on, bass: feel.bass, treble: feel.treble, hue: FEEL.hue * feel.mid, turn: 1.2 * feel.on * (1 + feel.mid)};
+  if (mirrors) for (const [x, y, w] of sown) if (hits.length < 8) hits.push([x, y, 1.3 * w, 1 + (gen * 31 + hits.length * 7919) % 1e6]);
+}
+
 // The light of the areas (LIGHT above), two small textures in turn.
 const CALM = .35;                // seconds in which the drawn light goes two thirds of the way
 const lamps = [0, 1].map(() => {
@@ -1105,18 +1311,21 @@ const lamps = [0, 1].map(() => {
 });
 let lampGen = -1e9, soften = CALM;
 // dt: seconds since the last frame. After a jump (a new world, many generations at once) the light starts from what there is.
+const tone = u => {gl.uniform1f(u.hue, mood.hue);gl.uniform1f(u.spark, mood.treble)};
 function draw(dt = 1 / 60) {
+  for (const k in mood) mood[k] += ((sound?.[k] ?? 0) - mood[k]) * (1 - Math.exp(-dt / (k === 'hue' ? .18 : .06)));
+  if (mirrors) return mirrored(dt);
   const {show, light} = programs(), jump = gen < lampGen || gen - lampGen > 96;
   bindState();
   const use = k => {gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D, lamps[k].t);gl.activeTexture(gl.TEXTURE0)};
   use(0);gl.bindFramebuffer(gl.FRAMEBUFFER, lamps[1].fbo);gl.viewport(0, 0, TILES, TILES);gl.useProgram(light.p);
-  gl.uniform1i(light.u.two, two);colours(light.u);gl.uniform1f(light.u.follow, jump || !soften ? 1 : 1 - Math.exp(-dt / soften));
+  gl.uniform1i(light.u.two, two);tone(light.u);colours(light.u);gl.uniform1f(light.u.follow, jump || !soften ? 1 : 1 - Math.exp(-dt / soften));
   gl.drawArrays(gl.TRIANGLES, 0, 3);lamps.reverse();lampGen = gen;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.viewport(0, 0, W, H);
   gl.useProgram(show.p);
   use(0);
-  gl.uniform2f(show.u.res, W, H);gl.uniform2f(show.u.ctr, cx, cy);gl.uniform1f(show.u.zoom, zoom);gl.uniform1i(show.u.two, two);colours(show.u);
+  gl.uniform2f(show.u.res, W, H);gl.uniform2f(show.u.ctr, cx, cy);gl.uniform1f(show.u.zoom, zoom);gl.uniform1i(show.u.two, two);tone(show.u);colours(show.u);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 
@@ -1168,8 +1377,8 @@ let snapGen = null;
 function snap() {count();snapPx.set(px);snapGen = gen}
 const firstSeen = new Map(), leadHist = [];        // genome key -> generation first seen; leading kind per census
 function censusReset(start) {chist.length = 0;if (typeof sparks === 'function' && $('cens')) sparks();firstSeen.clear();for (const p of start) firstSeen.set(gkey(p), -Infinity);leadHist.length = 0;snapGen = null}
-const gkey = p => ((p[0] * 4096 + p[1]) * 512 + p[2]) * 512 + p[3];
-const keyPack = k => [Math.floor(k / 2 ** 30), Math.floor(k / 2 ** 18) % 4096, Math.floor(k / 512) % 512, k % 512];
+const gkey = p => ((p[0] * 4096 + p[1]) * 65536 + p[2]) * 512 + p[3];
+const keyPack = k => [Math.floor(k / 2 ** 37), Math.floor(k / 2 ** 25) % 4096, Math.floor(k / 512) % 65536, k % 512];
 const kdist = (g, h) => {
   const st = Math.max(1, Math.floor(size(g.r) / 32)), c = a => Math.floor((Math.abs(a) + st - 1) / st);
   if (meta.fair & 4) {                                      // phase 2m, as steps() in the shader
@@ -1177,7 +1386,8 @@ const kdist = (g, h) => {
     const k = q => c(Math.max(0, Math.abs((same ? h[q] : Math.floor((2 * h[q] * m + n) / (2 * n))) - g[q]) - e));
     return Math.abs(g.r - h.r) + Math.abs(g.w - h.w) + k('b0') + (meta.bw ? 0 : k('b1')) + k('s0') + (meta.sw ? 0 : k('s1'));
   }
-  return Math.abs(g.r - h.r) + Math.abs(g.w - h.w) + c(g.b0 - h.b0) + c(g.b1 - h.b1) + c(g.s0 - h.s0) + c(g.s1 - h.s1);
+  const d = Math.abs(g.h - h.h), t = !d ? 0 : !g.h || !h.h ? 1 : Math.min(d, 8 - d);
+  return t + Math.abs(g.r - h.r) + Math.abs(g.w - h.w) + c(g.b0 - h.b0) + c(g.b1 - h.b1) + c(g.s0 - h.s0) + c(g.s1 - h.s1);
 };
 const deflated = b => new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer().then(a => a.byteLength);
 const KCAP = 1500;   // kinds are formed over the most common KCAP genomes; rarer ones count as kinds of their own
@@ -1277,12 +1487,14 @@ function muText(m) {
 // The panel shows shares of 256 in per cent, and w, which counts halves, as what a stranger counts.
 // Everything else (area, strangers, family, breathing room, update chance, survival range, the climate's year, layout and density) is the same
 // in every good world, so it has no control; an address can still set it.
-const pct = v => +(v / 2.56).toFixed(v < 13 ? 1 : 0), PANEL = ['rlo', 'rhi', 'prof', 'clim', 'bw', 'K', 'L', 'seed'], SHOWN = {K: pct, clim: pct, bw: pct}, READ = {}, YEAR = 50000;
+const share = v => v ? Math.round(v) + '%' : 'none';
+const pct = v => +(v / 2.56).toFixed(v < 13 ? 1 : 0), PANEL = ['rlo', 'rhi', 'prof', 'clim', 'head', 'bw', 'K', 'L', 'seed'], SHOWN = {K: pct, clim: pct, bw: pct, head: v => 6.25 * v}, READ = {head: v => Math.round(v / 6.25)}, YEAR = 50000;
 for (const k of ['K', 'bw', 'clim']) READ[k] = v => Math.round(2.56 * v);
 // The worlds to start from, as addresses. Found and compared with tools/evo-try.py ("Presets" in PLAN.md).
 // The two ring worlds have the old weights, whose stripes run along the diagonals.
 const WORLDS = [
   ['islands', 'sp=R5,B25..38,S24..46,W-1;R3,B8..13,S6..14,W-1&mu32=558860&r=3..6&w=-1..-1&kin=3&L=250&D=0&P=225&bw=36&sw=0&K=4&shape=1&prof=3&clim=128&year=50000&start=patches,0.5'],
+  ['whirls', 'sp=R5,B25..42,S24..46,W-1,H1;R3,B8..14,S6..14,W-1,H3&mu32=279430&r=3..6&w=-1..-1&kin=3&L=250&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=3&clim=128&year=50000&head=5&start=patches,0.5'],
   ['labyrinth', 'sp=R5,B25..42,S24..46,W-1;R3,B8..14,S6..14,W-1&mu32=558860&r=3..6&w=-1..-1&kin=3&L=250&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=3&start=patches,0.5'],
   ['worms', 'sp=R5,B25..34,S24..46,W-1;R3,B8..11,S6..14,W-1&mu32=558860&r=3..8&w=-1..-1&kin=3&L=250&D=0&P=225&bw=24&sw=0&K=8&shape=1&prof=3&clim=128&year=50000&start=patches,0.5'],
   ['slow stripes', 'sp=R5,B25..42,S24..46,W-1;R3,B8..14,S6..14,W-1&mu32=139715&r=1..6&w=-1..-1&kin=3&L=250&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=3&clim=64&year=50000&start=patches,0.5'],
@@ -1298,13 +1510,14 @@ const sameWorld = h => bare(h) === bare(address());
 const nameOf = q => meta.shape && q.r > 1 ? undefined : (PRESETS.find(p => p[1] === ruleText(q)) || [])[0];
 // a rule with another reach: every limit keeps its share of the neighbourhood
 const sized = (q, r) => {const f = v => Math.round(v * size(r) / size(q.r));return {...q, r, b0: f(q.b0), b1: f(q.b1), s0: f(q.s0), s1: f(q.s1)}};
+const heading = i => 1 + 2 * i % 8;       // for the i-th starting kind: toward the rich spot, around it, away from it, around it the other way
 // A rule for one more kind: of those that live in such a world, the one least like the kinds there are, in a colour unlike theirs.
 function another() {
   const list = [];
   for (let r = meta.rlo; r <= meta.rhi; r++) for (const b of BORN) for (const [s, t] of LIVES) if (b >= .2 && r > 1) list.push(fit({r, b0: b * size(r), b1: (b + .18) * size(r), s0: s * size(r), s1: t * size(r), w: species[0]?.w ?? -1}, meta));
   if (!list.length) list.push(fit({...sized(species[0], meta.rlo), b0: species[0].b0 + 1}, meta));
   const far = q => Math.min(...species.map(k => Math.hypot(...place(k).at.map((v, i) => (v - place(q).at[i]) * [1, 1, .5, .6][i]))));
-  return distinct(list.reduce((a, b) => far(b) > far(a) ? b : a), species);
+  return distinct({...list.reduce((a, b) => far(b) > far(a) ? b : a), h: meta.head ? heading(species.length) : 0}, species);
 }
 const FIELDS = ['r', 'w', 'b0', 'b1', 's0', 's1'];
 function speciesRows() {
@@ -1330,14 +1543,14 @@ function speciesRows() {
   $('add').disabled = species.length >= 6;
 }
 function address() {
-  return `sp=${species.map(gText).join(';')}&mu32=${meta.mu32}&r=${meta.rlo}..${meta.rhi}&w=${meta.wlo}..${meta.whi}&kin=${meta.kin}&L=${meta.L}&D=${meta.D}&P=${meta.P}&bw=${meta.bw}&sw=${meta.sw}&K=${meta.K}&shape=${meta.shape}&prof=${meta.prof}${['fair', 'clim', 'year'].map(k => meta[k] ? `&${k}=${meta[k]}` : '').join('')}${species.some(q => q.c) ? '&col=' + species.map(q => q.c ? q.c.slice(1) : '').join(',') : ''}&start=${start.layout},${start.density}&seed=${meta.seed}`;
+  return `sp=${species.map(gText).join(';')}&mu32=${meta.mu32}&r=${meta.rlo}..${meta.rhi}&w=${meta.wlo}..${meta.whi}&kin=${meta.kin}&L=${meta.L}&D=${meta.D}&P=${meta.P}&bw=${meta.bw}&sw=${meta.sw}&K=${meta.K}&shape=${meta.shape}&prof=${meta.prof}${['fair', 'clim', 'year', 'head'].map(k => meta[k] ? `&${k}=${meta[k]}` : '').join('')}${species.some(q => q.c) ? '&col=' + species.map(q => q.c ? q.c.slice(1) : '').join(',') : ''}&start=${start.layout},${start.density}&seed=${meta.seed}`;
 }
 function readAddress(h) {
   h = decodeURIComponent(h.replace(/^#/, ''));
   if (!h.includes('=')) {const q = parseRule(h);if (q) species = [q];return}     // a phase 1 address: one rule
   const a = Object.fromEntries(h.split('&').map(kv => {const i = kv.indexOf('=');return [kv.slice(0, i), kv.slice(i + 1)]}));
   const pair = (t, lo, hi) => {const m = /(-?\d+)\.\.(-?\d+)/.exec(t || '');return m ? {[lo]: +m[1], [hi]: +m[2]} : {}};
-  setMeta({...pair(a.r, 'rlo', 'rhi'), ...pair(a.w, 'wlo', 'whi'), ...(a.mu32 ? {mu32: +a.mu32} : {}), kin: +a.kin || 0, L: +a.L || 0, D: +a.D || 0, P: +a.P || 256, bw: +a.bw || 0, sw: +a.sw || 0, K: +a.K || 0, shape: +a.shape || 0, prof: +a.prof || 0, fair: +a.fair || 0, clim: +a.clim || 0, year: +a.year || 0, ...(a.seed ? {seed: +a.seed} : {})});
+  setMeta({...pair(a.r, 'rlo', 'rhi'), ...pair(a.w, 'wlo', 'whi'), ...(a.mu32 ? {mu32: +a.mu32} : {}), kin: +a.kin || 0, L: +a.L || 0, D: +a.D || 0, P: +a.P || 256, bw: +a.bw || 0, sw: +a.sw || 0, K: +a.K || 0, shape: +a.shape || 0, prof: +a.prof || 0, fair: +a.fair || 0, clim: +a.clim || 0, year: +a.year || 0, head: +a.head || 0, ...(a.seed ? {seed: +a.seed} : {})});
   const sp = (a.sp || '').split(';').map(parseRule).filter(Boolean);
   const col = (a.col || '').split(',');
   if (sp.length) species = sp.map((q, i) => /^[0-9a-f]{6}$/i.test(col[i] || '') ? {...q, c: '#' + col[i].toLowerCase()} : q);
@@ -1363,18 +1576,20 @@ function showWorld() {
     for (const o of [...$('prof').options]) if (o.dataset.old) o.remove();
     if (meta.prof === 0 || meta.prof === 2) {const o = new Option(meta.prof ? 'bold, old weights' : 'all alike', meta.prof);o.dataset.old = 1;$('prof').add(o)}
     for (const k of PANEL) $(k).value = SHOWN[k] ? SHOWN[k](meta[k]) : meta[k];
-    $('climv').textContent = meta.clim ? pct(meta.clim) + '%' : 'none';
+    for (const k of ['clim', 'head']) $(k + 'v').textContent = share(SHOWN[k](meta[k]));
     const w = WORLDS.findIndex(w => sameWorld(w[1]));
     for (const o of [...$('preset').options]) if (!o.value) o.remove();
     if (w < 0) $('preset').add(new Option('a world of your own', ''), 0);
     $('preset').value = w < 0 ? '' : w;
-    try {history.replaceState(null, '', '#' + address())} catch {}
+    try {history.replaceState(null, '', '#' + address() + (mirrors ? '&mirrors=1' : ''))} catch {}
   }
 }
 
 // ---- controls ----
-function setPaused(v) {paused = v;$('pause').setAttribute('aria-pressed', v);$('pause').textContent = v ? 'play' : 'pause'}
+let onpause = null;
+function setPaused(v) {paused = v;onpause?.(v);$('pause').setAttribute('aria-pressed', v);$('pause').textContent = v ? 'play' : 'pause'}
 $('pause').onclick = () => setPaused(!paused);
+$('mir').onclick = () => setMirrors(!mirrors);
 const one = () => {setPaused(true);step(1)};
 $('one').onclick = one;
 const SPEEDS = [1, 2, 4, 8, 15, 30, 60, 120, 240, 480];       // generations per second
@@ -1388,8 +1603,12 @@ const clear = () => {reset(null);say('cleared')};
 $('add').onclick = () => {if (species.length < 6) {species.push(another());seedWorld();say('added a kind')}};
 $('mu').oninput = e => {$('muv').textContent = muText(muAt(+e.target.value))};
 $('mu').onchange = e => {setMeta({mu: muAt(+e.target.value)});seedWorld()};
-for (const k of PANEL) if (k !== 'seed') $(k).onchange = e => {const v = +e.target.value;setMeta({[k]: READ[k] ? READ[k](v) : v, ...(k === 'clim' && v && !meta.year && {year: YEAR})});e.target.value = SHOWN[k] ? SHOWN[k](meta[k]) : meta[k];seedWorld()};   // shows the clamped value even when nothing changed
-$('clim').oninput = e => {$('climv').textContent = +e.target.value ? e.target.value + '%' : 'none'};
+for (const k of PANEL) if (k !== 'seed') $(k).onchange = e => {
+  const v = +e.target.value;setMeta({[k]: READ[k] ? READ[k](v) : v, ...((k === 'clim' || k === 'head') && v && !meta.year && {year: YEAR})});
+  if (k === 'head' && v && !species.some(q => q.h)) species = species.map((q, i) => ({...q, h: heading(i)}));         // so that it shows from the start
+  e.target.value = SHOWN[k] ? SHOWN[k](meta[k]) : meta[k];seedWorld();              // shows the clamped value even when nothing changed
+};
+for (const k of ['clim', 'head']) $(k).oninput = e => {$(k + 'v').textContent = share(+e.target.value)};
 WORLDS.forEach((w, i) => $('preset').add(new Option(w[0], i)));
 $('preset').onchange = e => {const w = WORLDS[e.target.value];if (w) {readAddress(w[1]);seedWorld();say(w[0])}};
 $('seed').onchange = e => seedWorld({seed: +e.target.value});
@@ -1429,7 +1648,7 @@ addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (k === ' ') {if (e.target.tagName === 'BUTTON' || e.target.tagName === 'SUMMARY') return;setPaused(!paused);e.preventDefault()}
   else if (k === 'p') setPaused(!paused); else if (k === '.') one();
-  else if (k === 'n') reseed(); else if (k === 'b') restart(); else if (k === 'c') clear();
+  else if (k === 'n') reseed(); else if (k === 'b') restart(); else if (k === 'c') clear(); else if (k === 'v') setMirrors(!mirrors);
   else if (k === 'r') {cx = cy = N / 2;zoom = home();hold()}
 });
 
@@ -1444,7 +1663,7 @@ function play(n, set, touch) {const own = {...meta};Object.assign(meta, set);ste
 function prepare(set, touched) {play(1, set, touched && {set: touched, all: 1});[src, dst] = [dst, src];gen--;bindState();sow(field({}, 0, N, true))}
 
 // ---- loop ----
-let last = performance.now(), slow = 0, tick = 0, cap = 32, owed = 0;
+let drawn = [], last = performance.now(), slow = 0, tick = 0, cap = 32, owed = 0;
 function loop(now) {
   resize();
   const dt = Math.min(100, now - last);last = now;
@@ -1457,11 +1676,12 @@ function loop(now) {
     if (n && !cbusy && now - clast > 3000) {step(n - 1);snap();step(1);pageCensus()} else step(n);
   }
   if (tick++ % 12 === 0) {count();hud()}
-  draw(dt / 1000);
+  const still = paused && gen === drawn[0] && stirs === drawn[1];      // paused: the light, the mirrors and the colours stand still too, only the view can move
+  drawn = [gen, stirs];draw(still ? 0 : dt / 1000);
   requestAnimationFrame(loop);
 }
 resize();
-const seeded = readAddress(location.hash.length > 1 ? location.hash : START.address || WORLDS[0][1]);
+const opened = location.hash, seeded = readAddress(location.hash.length > 1 ? location.hash : START.address || WORLDS[0][1]);
 programs();                                            // a shader that does not compile fails here, before the page reports itself ready
 seedWorld(seeded ? {} : {seed: (Math.random() * 2 ** 32) >>> 0});
 setTimeout(hideHint, 16000);
@@ -1470,14 +1690,15 @@ window.__evo = {N, flat: v => {two = !!v}, calm: v => {soften = v}, step, count,
   grid: () => {count();return Array.from(px, v => v & 1)},        // alive cells, row by row from the bottom
   stats: () => ({gen, pop, alive: pop / (N * N), act, phase: phase()[0]}), pause: setPaused,
   cam: (x, y, z) => {cx = x;cy = y;zoom = zclamp(z * dpr);hold()}, camera: () => ({cx, cy, zoom, zmin: zmin(), W, H, dpr}),
-  music: {drive: f => {drive = f}, play, prepare, open: h => {readAddress(h);seedWorld()}, now: () => ({gen, rate, cap, stirs, seeded: fromSeed, address: '#' + address(), view: {x: cx, y: cy, w: Math.min(N, W / zoom), h: Math.min(N, H / zoom)}})}};
+  mirrors: v => {if (v !== undefined) setMirrors(!!v);return mirrors}, music: {drive: f => {drive = f;if (!f) sound = null}, hearing, onpause: f => {onpause = f}, play, prepare, open: h => {readAddress(h);seedWorld()}, now: () => ({gen, rate, cap, stirs, seeded: fromSeed, address: '#' + address(), view: {x: cx, y: cy, w: Math.min(N, W / zoom), h: Math.min(N, H / zoom)}})}};
+if (/[#&]mirrors=1\b/.test(opened)) setMirrors(true);
 requestAnimationFrame(loop);
 </script>
 <script type="module">
 // Evo plays along with whatever this computer plays: tools/evo-music.py, which also serves the page, passes on the sound of the current
 // output device. It is analysed here and goes nowhere else.
 // Nothing is drawn over the world. The music moves its settings: generations per second, P and prof, none of which needs a restart,
-// and sows cells.
+// and sows cells. Bass, middle and treble also move the drawing alone: hearing() in evo.js.
 // What each of them does to a running world was measured first (tools/evo-music-probe.mjs, PLAN.md "Music"):
 //   prof near instead of ring, for a tenth of a second   the stripes break into foam within a frame and knit together again in about 100 generations
 //   P down                                               motion falls by three quarters in 50 ms, stripes come out clean
@@ -1653,6 +1874,7 @@ export const BLOOM = {
   opening: 5, rest: 8,        // so many at once, across the view, when a big part begins, and not again for so many seconds
   pan: [.08, .35],            // a sound this far to one side begins to be placed there, and is placed there
   pace: [160, 400],           // generations a second in the quietest and in the loudest music
+  push: .5,                   // the bass alone moves the pace by up to this share, both ways
   dip: .45,                   // share of the world's own P in the quietest music
   top: {area: 2, gap: .5, most: 40, hits: .9, faint: .05, many: 8},       // at amount 1: area and gap as factors, the others in place of those above
 };
@@ -1682,11 +1904,14 @@ const SLOW = [4, 6, 8, 11, 16, 22, 32, 45, 64, 90, 128];
 // Generations to make this frame out of what is owed: always an even number. Parts of a world can flip every generation; with an odd
 // number a frame, the screen would show that as flicker, up to 30 flashes a second in large patches. now: a bloom waits, so at least two.
 export const due = (owed, cap = 32, now = false) => 2 * Math.floor(Math.max(now ? 2 : 0, Math.min(owed, Math.max(2, cap))) / 2);
+// where the blooms sown in the frame that starts at gen lie: [x, y, radius]
+export const sownIn = (m, gen) => m.now ? m.touch.drops.filter(d => d.sow && d.born === gen).map(d => [d.x, d.y, d.width]) : [];
 const step8 = v => 8 * Math.round(v / 8);
 // over: changes to BLOOM
 export function mapper(over = {}) {
   const base = {...BLOOM, ...over}, two = (v, t) => Array.isArray(v) ? v[0] + (v[1] - v[0]) * t : v, r3 = v => Math.round(v * 1000) / 1000;
   let burst = 0, held = 0, broken = 0, since = 9, tone = 2, strong = 0, usual = 0, was = 1e9;  // usual: the pace of the last second or so; was: that of the last frame
+  const mean = {bass: .5, mid: .5, treble: .5};                     // of the last seconds: music without a bass is not music whose bass is low
   let wait = 0, waitStrong = 0, waitOpen = 0, clock = 0, count = 0, blooms = [], sown = [];     // a bloom: {born, life in generations, drops}; sown: [when, share of the view]
   // Where a drop lands: evenly spread over the view, each far from the one before (the R2 sequence), begun at a place given by the seed.
   // A sound on one side pulls it there.
@@ -1698,12 +1923,13 @@ export function mapper(over = {}) {
   };
   // f: what the analyser returned; own: the world's own meta-rules; rate: its own generations a second; where: the generation this frame
   // starts from, the part of the grid in view (its middle and size, in cells) and how far to the right the sound is (-1 to 1).
-  // Gives {rate, set}, while there are blooms touch = {set, drops, all} for play(), and now: true when a new one waits to be sown.
+  // Gives {rate, set, feel: how far bass, mid and treble are from their usual, -1 to 1, for the drawing}, while there are blooms touch = {set, drops, all} for play(), and now: true when a new one waits to be sown.
   // amount: the strength of the blooms now.
   return (f, own, rate, mode, dt, {gen = 0, view = {x: 128, y: 128, w: 256, h: 256}, pan = 0, amount = base.amount} = {}) => {
     const R = strength(base, amount), V = view.w * view.h, hold = Math.max(2, Math.round(R.hold * (usual ||= rate)));
     since += dt;held -= dt;if (held <= 0) burst *= Math.exp(-dt / .12);broken -= dt;wait -= dt;waitStrong -= dt;waitOpen -= dt;clock += dt;
     strong *= Math.exp(-dt / 5);
+    const feel = {on: f.on};for (const k in mean) {feel[k] = f.on * clamp(2 * (f[k] - mean[k]), -1);if (f.on > .5) mean[k] += (f[k] - mean[k]) * ease(dt, 4)}
     blooms = mode === 'blooms' ? blooms.filter(b => gen - b.born < b.life) : [];
     while (sown.length && clock - sown[0][0] >= 1) sown.shift();
     let now = false;
@@ -1743,8 +1969,8 @@ export function mapper(over = {}) {
       }
     }
     const on = f.on, lo = Math.min(rate, REST), hi = Math.max(rate, FAST), pace = clamp(.15 * f.section + .95 * f.loud - .05);
-    const lively = mode === 'blooms' ? R.pace[0] * (R.pace[1] / R.pace[0]) ** pace * clamp(rate / 60, 1 / 8, 1.2) : lo * (hi / lo) ** (mode === 'gentle' ? pace : Math.max(pace * .6, burst));
-    const out = {rate: rate * (lively / rate) ** on, set: {}, now}, set = out.set;
+    const lively = mode === 'blooms' ? Math.min(FAST, R.pace[0] * (R.pace[1] / R.pace[0]) ** pace * (1 + R.push * feel.bass)) * clamp(rate / 60, 1 / 8, 1.2) : lo * (hi / lo) ** (mode === 'gentle' ? pace : Math.max(pace * .6, burst));
+    const out = {rate: rate * (lively / rate) ** on, set: {}, now, feel}, set = out.set;
     if (mode === 'blooms') out.rate = Math.min(out.rate, 1.45 * was);      // out of a silence too it gathers pace over a few frames
     was = out.rate;usual += (was - usual) * ease(dt, .8);
     // blooms run on to their end, into a silence too
@@ -1821,6 +2047,8 @@ function page() {
     feed = analyser(RATE);map = mapper(over);owed = 0;kind = 'sound';playing = null;last = {};
     $('mus-on').setAttribute('aria-pressed', true);document.body.classList.add('playing');$('mus').open = true;
     evo.pause(false);sync();world.drive(drive);
+    let byPause = false;                 // a song this page plays stops and goes on with the world
+    world.onpause(v => {if (!hear?.hold || v === hear.held || !v && !byPause) return;byPause = v;if (!v) audio();hear.hold(v)});
   }
   function drive(ms) {
     sync();
@@ -1828,6 +2056,7 @@ function page() {
     const w = world.now(), growing = w.gen < young, f = feed(buf, dt), m = map(f, evo.meta(), w.rate, $('mus-moves').value, dt, {gen: w.gen, view: w.view, pan: f.beat || f.swell ? hear.pan() : 0, amount: growing ? 0 : amount.value / 100});
     owed = Math.min(owed + dt * m.rate, Math.max(2, w.cap));
     if (growing) {m.set = {};delete m.touch;m.now = false;owed = w.cap}
+    world.hearing(m.feel, sownIn(m, w.gen));
     const n = due(owed, w.cap, m.now);owed = growing ? 0 : owed - n;
     world.play(n, m.set, m.touch);rec.add(ms, n, m.set, m.touch);          // the record after the play: that is where a bloom gets its genome
     if (f.on > .05) heard = performance.now();
@@ -1844,7 +2073,7 @@ function page() {
     $('mus-now').textContent = grown !== false ? `growing the world: ${grown}%` : `${Math.round(m.rate)} gen/s · ${['flat', 'near', 'ring', 'round'][m.set.prof ?? evo.meta().prof]}${k ? ` · ${k} bloom${k > 1 ? 's' : ''}` : ''}`;
   }
   function stop() {
-    world.drive(null);document.body.classList.remove('playing');playing = null;hear?.end();hear = null;kind = '';if (bar) {bar.hidden = true;$('mus-on').textContent = 'play music'}
+    world.onpause(null);world.drive(null);document.body.classList.remove('playing');playing = null;hear?.end();hear = null;kind = '';if (bar) {bar.hidden = true;$('mus-on').textContent = 'play music'}
     $('mus-on').setAttribute('aria-pressed', false);$('mus-name').textContent = 'off';$('mus-now').textContent = '';
     for (const k of bars) $('mus-' + k).style.transform = 'scaleX(0)';
     say();

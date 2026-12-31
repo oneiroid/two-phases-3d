@@ -1,6 +1,6 @@
 // Self-test of the Evo CPU reference (tools/evo-ref.mjs) against evo/PLAN.md, "Phase 2 rule, exact". Node only.
 // Usage: node tools/evo-ref-test.mjs   (npm run evo-ref). Prints pass/fail per test; exits non-zero on any failure.
-import {pcg, rnd, M, pack, unpack, fmt, step, stepPlain, dist, mutate, fit, Wb, inside, offsets, weight, S, holds, climate} from './evo-ref.mjs';
+import {pcg, rnd, M, pack, unpack, fmt, step, stepPlain, dist, mutate, fit, Wb, inside, offsets, weight, S, holds, climate, slope, behind} from './evo-ref.mjs';
 import {execSync, spawn} from 'node:child_process';
 import {writeFileSync, mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 
 let fails = 0;
 // The groups of tests do not depend on each other: they run in several processes side by side (JOBS, default 8), every process takes each JOBSth one.
-const JOBS = +process.env.JOBS || 8, PART = process.env.PART, GROUPS = 49;
+const JOBS = +process.env.JOBS || 8, PART = process.env.PART, GROUPS = 52;
 let group = 0;const mine = () => group++ % JOBS === +PART;
 if (PART === undefined) {
   const codes = await Promise.all(Array.from({length: JOBS}, (_, i) => new Promise(done => spawn(process.execPath, [fileURLToPath(import.meta.url)], {env: {...process.env, JOBS, PART: i}, stdio: 'inherit'}).on('exit', done))));
@@ -744,21 +744,54 @@ if (mine()) {
 }
 
 // ---- Phase 2n: climate ----
-// (n) peak and trough stand where the text puts them, and wander: a quarter of a year on, the peak along x has moved a quarter of the grid to the left.
+// (n) one rich and one poor spot, half the grid apart both ways, and they wander: a quarter of a year on, the peak along x has moved a quarter of the grid to the left. (p) Where they start depends on the seed.
 if (mine()) {
-  const f = (x, y, gen = 0, year = 0) => climate(x, y, gen, 64, 128, year), at = [f(16, 16), f(48, 48), f(0, 0), f(16, 48)];
-  report('(n) the climate at its peak, trough and between', at.join() === '6144,2048,4096,4096' && climate(16, 16, 0, 64, 0, 0) === 4096, at.join());
-  const moved = [f(0, 16, 1000, 4000), f(0, 16, 5000, 4000)], t2 = Math.floor(1000 * 65536 / 6468);     // 4000 * 207 / 128 = 6468.75
-  report('(n) it wanders', moved[0] > 5000 && Math.abs(f(0, 16 + Math.round(t2 / 1024), 1000, 4000) - 6144) < 20 && f(3, 9, 12, 4000) !== f(3, 9, 12, 0), moved.join());
+  const N = 64, all = (gen, year, seed, clim = 128) => Array.from({length: N * N}, (_, i) => climate(i % N, i / N | 0, gen, N, clim, year, seed)), top = f => f.indexOf(Math.max(...f)), low = f => f.indexOf(Math.min(...f)), far = (a, b) => {const d = Math.abs(a - b);return Math.min(d, N - d)};
+  const f = all(0, 0, 5), p = top(f), q = low(f);
+  report('(n) one rich and one poor spot, half the grid apart', f[p] > 6130 && f[p] <= 6144 && f[q] < 2062 && f[q] >= 2048 && far(p % N, q % N) >= 31 && far(p >> 6, q >> 6) >= 31 && all(0, 0, 5, 0).every(v => v === 4096), `${f[p]} at ${p % N},${p >> 6}; ${f[q]} at ${q % N},${q >> 6}`);
+  const m = top(all(1000, 4000, 5));
+  report('(n) it wanders', far(m % N, (p % N + 48) % N) <= 1 && far(m >> 6, ((p >> 6) + 10) % N) <= 1, `${m % N},${m >> 6}`);
+  const spots = new Set(Array.from({length: 40}, (_, s) => {const c = top(all(0, 0, s + 1));return (c % N >> 5) + 2 * (c >> 11)}));
+  report('(p) the seed says where the climate starts', spots.size === 4, [...spots].join());
 }
 // (n) an empty cell with ten live neighbours and a kind born from 13 up: born where ten count for fifteen, not where they count for ten or five; survival does not ask the climate.
 if (mine()) {
-  const N = 64, g = {r: 3, b0: 13, b1: 36, s0: 1, s1: 36, w: 2}, go = (cx, cy, clim) => {
-    const a = world(N, {seed: 5, mu32: 0, rlo: 1, rhi: 3, wlo: -2, whi: 2, shape: 1, clim});
-    for (let k = 0; k < 10; k++) {const p = (cy + 1 + (k / 5 | 0)) * N + cx - 2 + k % 5;a.alive[p] = 1;a.genome.set(pack(g), 4 * p)}
-    const o = step(a);return [o.alive[cy * N + cx], a.alive.reduce((n, v, i) => n + (v && o.alive[i]), 0)].join('/');
-  }, got = [go(16, 16, 128), go(2, 2, 128), go(48, 48, 128), go(16, 16, 0)];
+  const N = 64, g = {r: 3, b0: 13, b1: 36, s0: 1, s1: 36, w: 2}, F = Array.from({length: N * N}, (_, i) => climate(i % N, i / N | 0, 0, N, 128, 0, 5)), near = v => F.reduce((a, f, i) => Math.abs(f - v) < Math.abs(F[a] - v) ? i : a, 0);
+  const go = (c, clim) => {
+    const a = world(N, {seed: 5, mu32: 0, rlo: 1, rhi: 3, wlo: -2, whi: 2, shape: 1, clim}), cx = c % N, cy = c >> 6;
+    for (let k = 0; k < 10; k++) {const p = (cy + 1 + (k / 5 | 0)) % N * N + (cx - 2 + k % 5 + N) % N;a.alive[p] = 1;a.genome.set(pack(g), 4 * p)}
+    const o = step(a);return [o.alive[c], a.alive.reduce((n, v, i) => n + (v && o.alive[i]), 0)].join('/');
+  }, got = [go(near(6144), 128), go(near(4096), 128), go(near(2048), 128), go(near(6144), 0)];
   report('(n) births ask the climate, survival does not', got.join() === '1/10,0/10,0/10,0/10', got.join());
+}
+
+// ---- Phase 2p: headings ----
+// (p) the slope points to the rich spot: east of it the climate gets richer toward the west (16), west of it toward the east (0), and so on.
+if (mine()) {
+  const N = 64, F = Array.from({length: N * N}, (_, i) => climate(i % N, i / N | 0, 0, N, 128, 0, 5)), top = F.indexOf(Math.max(...F)), at = (i, j) => slope((top % N + i + N) % N, ((top >> 6) + j + N) % N, 0, N, 0, 5), got = [at(-10, 0), at(0, -10), at(10, 0), at(0, 10), at(-10, -10)];
+  report('(p) the slope points to the rich spot', got.every((e, i) => Math.min(Math.abs(e - [0, 8, 16, 24, 4][i]), 32 - Math.abs(e - [0, 8, 16, 24, 4][i])) <= 1), got.join());
+  const g = {r: 5, h: 1}, b = [behind(g, 0, 8), behind(g, 8, 8), behind({r: 5, h: 5}, 0, 8), behind({r: 5, h: 0}, 0, 8), behind(g, 0, 0), behind({r: 6, h: 2}, 0, 16)].map(String).join(' ');
+  report('(p) the place behind, halves away from 0', b.replace(/-0/g, '0') === '-3,0 0,-3 3,0 0,0 0,0 -4,-4', b);
+}
+// (p) a kind with heading 1 is born on its side toward the rich spot only. A bar of life, survival for ever, no mutation: new cells may only come ahead of it.
+if (mine()) {
+  const N = 64, F = Array.from({length: N * N}, (_, i) => climate(i % N, i / N | 0, 0, N, 128, 0, 5)), top = F.indexOf(Math.max(...F)), ty = top >> 6, tx = top % N;
+  const go = h => {
+    const g = {r: 4, b0: 14, b1: 68, s0: 0, s1: 68, w: 2, h}, a = world(N, {seed: 5, mu32: 0, rlo: 1, rhi: 4, wlo: -2, whi: 2, shape: 1, head: 16});
+    for (let j = -2; j <= 2; j++) for (let i = 0; i < 4; i++) {const p = (ty + j + N) % N * N + (tx - 20 + i + N) % N;a.alive[p] = 1;a.genome.set(pack(g), 4 * p)}
+    const o = step(a);let ahead = 0, back = 0;for (let i = 1; i < 8; i++) for (let j = -2; j <= 2; j++) {ahead += o.alive[(ty + j + N) % N * N + (tx - 17 + i + N) % N];back += o.alive[(ty + j + N) % N * N + (tx - 20 - i + 2 * N) % N]}
+    return [ahead, back];
+  }, [a1, b1] = go(1), [a5, b5] = go(5);
+  report('(p) life grows the way it is heading', a1 > 0 && b1 === 0 && b5 > 0 && a5 === 0, `heading 1: ${a1} ahead, ${b1} behind; heading 5: ${a5}, ${b5}`);
+}
+// (p) the mutation draw, and how far apart headings are
+if (mine()) {
+  const g = {r: 5, b0: 10, b1: 20, s0: 5, s1: 15, w: 0, h: 0}, meta = {rlo: 1, rhi: 10, wlo: -2, whi: 2, shape: 1, head: 5}, seen = new Set(), at = new Map(), off = new Set();
+  for (let q = 6; q < 2 ** 27; q += 7 * 1001) {const n = mutate(g, q, meta);seen.add(n.h);for (const h of [1, 8]) {const m = mutate({...g, h}, q, meta);at.set(h + '>' + m.h, 1)}off.add(mutate(g, q, {...meta, head: 0}).h)}
+  report('(p) a heading appears in any direction, turns by one step or is lost', [...seen].sort().join('') === '12345678' && [...at.keys()].sort().join(' ') === '1>0 1>2 1>8 8>0 8>1 8>7' && off.size === 1, [...at.keys()].sort().join(' '));
+  const d = (a, b) => dist({...g, h: a}, {...g, h: b}, 1);
+  report('(p) distance between headings', [d(0, 0), d(0, 5), d(3, 0), d(1, 8), d(1, 5), d(2, 7)].join() === '0,1,1,1,4,3', '');
+  report('(p) a heading survives packing', fmt(unpack(...pack({...g, h: 7}))) === 'R5,B10..20,S5..15,W0,H7' && fmt(unpack(...pack(g))) === 'R5,B10..20,S5..15,W0', fmt(unpack(...pack({...g, h: 7}))));
 }
 
 if (group !== GROUPS) report('every group of tests was reached', false, `${group} of ${GROUPS}`);

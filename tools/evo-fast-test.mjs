@@ -19,7 +19,7 @@ if (process.argv.length < 5) {                                         // everyt
 const [bin, gensS, profS, fairS] = process.argv.slice(2), gens = +(gensS || 12), only = profS ? [+profS] : [0, 1, 2], dir = mkdtempSync(join(tmpdir(), 'evo-fast-'));
 const base = {mu32: 0, rlo: 1, rhi: 10, wlo: -2, whi: 2, kin: 0, L: 0, D: 0, P: 256, bw: 0, sw: 0, K: 0};
 // share of the neighbourhood -> limits, so one list serves both shapes
-const sp = (shape, ...a) => a.map(([r, b0, b1, s0, s1, w]) => {const m = M(r, shape), q = v => Math.round(v * m);return {r, b0: Math.max(1, q(b0)), b1: q(b1), s0: q(s0), s1: q(s1), w}});
+const sp = (shape, ...a) => a.map(([r, b0, b1, s0, s1, w, h = 0]) => {const m = M(r, shape), q = v => Math.round(v * m);return {r, b0: Math.max(1, q(b0)), b1: q(b1), s0: q(s0), s1: q(s1), w, h}});
 const five = [5, .26, .375, .25, .475], three = [3, .23, .36, .17, .375];
 const all = {mu32: 2 ** 28, kin: 3, L: 40, D: 4, P: 200, K: 128};
 const worlds = [
@@ -32,6 +32,9 @@ const worlds = [
   ['takeover without kin', 64, {K: 256, mu32: 2 ** 27}, [[...five, 0], [...three, 0]]],
   ['a climate that stands still', 90, {clim: 128, mu32: 2 ** 27, kin: 3, K: 64}, [[...five, -1], [...three, -1]]],
   ['every meta-rule and a climate', 100, {...all, bw: 40, clim: 77, year: 13}, [[...five, -1], [...three, 1], [10, .2, .4, .2, .5, 0]]],
+  ['headings', 128, {mu32: 2 ** 27, rlo: 3, rhi: 6, kin: 3, K: 32, P: 225, L: 250, bw: 47, clim: 128, year: 5000, head: 5}, [[...five, -1, 1], [...three, -1, 3]]],
+  ['headings, one kind, no climate', 96, {head: 16, rhi: 8}, [[...five, 0, 5]]],
+  ['headings and every meta-rule', 100, {...all, bw: 40, clim: 77, year: 13, head: 11}, [[...five, -1, 2], [...three, 1, 8], [10, .2, .4, .2, .5, 0, 0]]],
   ['the base world of PLAN.md', 128, {mu32: 279429 * 64, rhi: 6, wlo: -1, whi: -1, kin: 3, L: 160, P: 225, bw: 47, K: 32}, [[...five, -1], [...three, -1]]],
 ];
 let bad = 0;

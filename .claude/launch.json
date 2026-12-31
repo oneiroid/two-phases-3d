@@ -2,6 +2,7 @@
   "version": "0.0.1",
   "configurations": [
     {"name": "repo", "runtimeExecutable": "python3", "runtimeArgs": ["-m", "http.server", "8091", "--bind", "127.0.0.1"], "port": 8091},
-    {"name": "evo-music", "runtimeExecutable": "python3", "runtimeArgs": ["tools/evo-music.py", "8092"], "port": 8092}
+    {"name": "evo-music", "runtimeExecutable": "python3", "runtimeArgs": ["tools/evo-music.py", "8092"], "port": 8092},
+    {"name": "evo-mirrors", "runtimeExecutable": "python3", "runtimeArgs": ["tools/evo-music.py", "8093"], "port": 8093}
   ]
 }

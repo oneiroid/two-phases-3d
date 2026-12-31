@@ -1,26 +1,27 @@
 // Steps an Evo world on the CPU, for machines without a real GPU. Same cells, genomes and ages as evo/evo.js and tools/evo-ref.mjs
-// (evo/PLAN.md, phases 2 to 2n); tools/evo-cpufilm.mjs drives it and checks it against both.
-// Build: gcc -O3 -march=native -fopenmp -o <bin> tools/evo-fast.c        needs AVX2
+// (evo/PLAN.md, phases 2 to 2p); tools/evo-cpufilm.mjs drives it and checks it against both.
+// Build: gcc -O3 -march=native -fopenmp -o <bin> tools/evo-fast.c -lm    needs AVX2
 // Usage: evo-fast <state file> <from>:<to>:<step> [...] > states          writes the state at each generation named, in order
-// A state: 16 little-endian uint32 (N, gen, seed, mu32, rlo, rhi, wlo + 2, whi + 2, kin, L, D, P, bw, sw, K, shape + 2 prof + 8 fair + 64 clim; rlo + 256 year), the genomes
+// A state: 16 little-endian uint32 (N, gen, seed, mu32, rlo, rhi, wlo + 2, whi + 2, kin, L, D, P, bw, sw, K, shape + 2 prof + 8 fair + 64 clim + 65536 head; rlo + 256 year), the genomes
 // (N*N*4 uint16, as in the RGBA16UI texture) and the ages (N*N uint8), rows from the bottom.
 //
 // Shortcuts, none of which changes a result: every genome alive has a small id, and what a cell of id b counts for id a is looked up in W;
 // the reservoir's parent is the last candidate k with rnd mod k = 0, so the candidates are counted first and the draws go down from the last.
 #include <immintrin.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <omp.h>
-#define PAD 16
+#define PAD 24                                                       // a birth counts as far as 10 + 10 cells away (phase 2p)
 #ifndef MAXID
 #define MAXID 2048
 #endif
 #define RM 10
-typedef struct {int r, b0, b1, s0, s1, w;} Gen;
+typedef struct {int r, b0, b1, s0, s1, w, h;} Gen;
 static uint32_t H[16], N, gen, seed, mu32;
-static int rhi, rlo, wlo, whi, kin, L, D, P, bw, sw, K, shape, prof, fair, clim;static uint32_t year;
+static int rhi, rlo, wlo, whi, kin, L, D, P, bw, sw, K, shape, prof, fair, clim, head;static uint32_t year;
 static int Sr[RM + 1];static int8_t wt[RM + 1][2 * RM + 1][2 * RM + 1];      // phase 2i: total weight; weight of offset (i - RM, j - RM)
 static int Mr[RM + 1], half[RM + 1][2 * RM + 1];                    // cells inside radius r; half-width of row j - RM inside radius r (-1 none)
 static uint8_t need[2 * RM + 1][32];                                 // smallest radius that holds offset (i - rhi, j - rhi)
@@ -34,8 +35,14 @@ static uint16_t *id, *nid;static uint8_t *rad, *age, *nage;static int S;
 static inline uint32_t pcg(uint32_t v) {uint32_t s = v * 747796405u + 2891336453u, t = ((s >> ((s >> 28) + 4)) ^ s) * 277803737u;return (t >> 22) ^ t;}
 static inline int in(int i, int j, int r) {return (i || j) && (shape ? i * i + j * j <= r * r + r : abs(i) <= r && abs(j) <= r);}
 static inline int cl(int v, int a, int b) {v = v > a ? v : a;return v < b ? v : b;}
-static uint64_t packg(Gen g) {return (uint64_t)(g.b0 + 512 * g.r) | (uint64_t)(g.b1 + 512 * (g.w + 2)) << 16 | (uint64_t)g.s0 << 32 | (uint64_t)g.s1 << 48;}
-static Gen unpackg(uint64_t t) {int X = t & 65535, Y = t >> 16 & 65535;return (Gen){X >> 9, X & 511, Y & 511, t >> 32 & 65535, t >> 48, (Y >> 9) - 2};}
+static uint64_t packg(Gen g) {return (uint64_t)(g.b0 + 512 * g.r) | (uint64_t)(g.b1 + 512 * (g.w + 2)) << 16 | (uint64_t)(g.s0 + 4096 * g.h) << 32 | (uint64_t)g.s1 << 48;}
+static Gen unpackg(uint64_t t) {int X = t & 65535, Y = t >> 16 & 65535;return (Gen){X >> 9, X & 511, Y & 511, t >> 32 & 511, t >> 48, (Y >> 9) - 2, t >> 44 & 15};}
+// phase 2p: turn between two headings; offset from a cell to the place a birth of each genome is counted around, for the 32 directions of the slope
+static int turned(int a, int b) {int d = (a - b + 8) % 8;return a == b ? 0 : !a || !b ? 1 : d > 4 ? 8 - d : d;}
+static int behind[MAXID][32];static uint8_t *slope;
+static void place(int k) {
+  for (int e = 0; e < 32; e++) {double f = 2 * M_PI * (e + 4 * (G[k].h - 1)) / 32, u = head * G[k].r / 16.;behind[k][e] = head && G[k].h ? -(int)lround(cos(f) * u) - S * (int)lround(sin(f) * u) : 0;}
+}
 static int notch(int a, int b, int st) {return (abs(a - b) + st - 1) / st;}
 static int resize(int x, int from, int to) {return (2 * x * to + from) / (2 * from);}          // phase 2m: the same share of another size
 static int dist(Gen a, Gen b) {
@@ -43,14 +50,14 @@ static int dist(Gen a, Gen b) {
   if (fair & 4) {
     int g = Mr[a.r], h = Mr[b.r], e = a.r == b.r ? 0 : (g + h) / (2 * h);
 #define N4(k) (e || a.r != b.r ? notch(abs(resize(b.k, h, g) - a.k) > e ? abs(resize(b.k, h, g) - a.k) - e : 0, 0, st) : notch(a.k, b.k, st))
-    return abs(a.r - b.r) + abs(a.w - b.w) + N4(b0) + (bw ? 0 : N4(b1)) + N4(s0) + (sw ? 0 : N4(s1));
+    return turned(a.h, b.h) + abs(a.r - b.r) + abs(a.w - b.w) + N4(b0) + (bw ? 0 : N4(b1)) + N4(s0) + (sw ? 0 : N4(s1));
   }
-  return abs(a.r - b.r) + abs(a.w - b.w) + notch(a.b0, b.b0, st) + notch(a.b1, b.b1, st) + notch(a.s0, b.s0, st) + notch(a.s1, b.s1, st);
+  return turned(a.h, b.h) + abs(a.r - b.r) + abs(a.w - b.w) + notch(a.b0, b.b0, st) + notch(a.b1, b.b1, st) + notch(a.s0, b.s0, st) + notch(a.s1, b.s1, st);
 }
 static int intern(uint64_t t) {
   for (int k = 1; k < ids; k++) if (T[k] == t) return k;
   if (ids == MAXID) {fprintf(stderr, "more than %d genomes\n", MAXID);exit(1);}
-  int k = ids++;T[k] = t;G[k] = unpackg(t);W[k][0] = 0;
+  int k = ids++;T[k] = t;G[k] = unpackg(t);W[k][0] = 0;place(k);
   for (int h = 1; h < ids; h++) {W[k][h] = dist(G[k], G[h]) <= kin ? 2 : G[k].w;W[h][k] = dist(G[h], G[k]) <= kin ? 2 : G[h].w;}
   return k;
 }
@@ -89,10 +96,10 @@ static void squares(void) {
   }
 }
 static Gen mutate(Gen g, uint32_t h) {
-  int e = h % 6, was = g.r, d = h >> 8 & 1 ? 1 : -1, st = Mr[g.r] / 32;if (st < 1) st = 1;
+  int e = h % (head ? 7 : 6), was = g.r, d = h >> 8 & 1 ? 1 : -1, st = Mr[g.r] / 32;if (st < 1) st = 1;
   if (bw && e == 2) e = 1;
   if (sw && e == 4) e = 3;
-  switch (e) {case 0: g.r += d;break;case 1: g.b0 += d * st;break;case 2: g.b1 += d * st;break;case 3: g.s0 += d * st;break;case 4: g.s1 += d * st;break;default: g.w += d;}
+  switch (e) {case 0: g.r += d;break;case 1: g.b0 += d * st;break;case 2: g.b1 += d * st;break;case 3: g.s0 += d * st;break;case 4: g.s1 += d * st;break;case 5: g.w += d;break;default: g.h = !g.h ? 1 + (h >> 17) % 8 : (h >> 20) % 16 == 0 ? 0 : (g.h - 1 + d + 8) % 8 + 1;}
   g.r = cl(g.r, rlo, rhi);int m = Mr[g.r];
   if (fair & 1 && g.r != was) {int f = Mr[was];g.b0 = resize(g.b0, f, m);g.b1 = resize(g.b1, f, m);g.s0 = resize(g.s0, f, m);g.s1 = resize(g.s1, f, m);}
   g.b0 = cl(g.b0, 0, m);g.b1 = cl(g.b1, 0, m);g.s0 = cl(g.s0, 0, m);g.s1 = cl(g.s1, 0, m);if (g.b0 < 1) g.b0 = 1;g.w = cl(g.w, wlo, whi);
@@ -160,7 +167,14 @@ typedef struct {int p;uint64_t t;} New;
 #include "evo-round.h"      // phase 2o: ROUND, the weights of the round ring (tools/evo-round.py)
 // phase 2n: the climate
 static int arch(uint32_t u) {int q = u & 32767, v = q * (32768 - q) >> 13;return u & 32768 ? -v : v;}
-static uint32_t turn(uint32_t Y) {return Y ? (uint32_t)((uint64_t)(gen % Y) * 65536 / Y) : 0;}
+static uint32_t turn(uint32_t Y, uint32_t g) {return Y ? (uint32_t)((uint64_t)(g % Y) * 65536 / Y) : 0;}
+static double rise(uint32_t u) {return u & 32768 ? (int)(u & 32767) - 16384 : 16384 - (int)u;}
+static void slopes(uint32_t t1, uint32_t t2) {                       // phase 2p: which way the climate gets richer, in 32nds of a turn
+  if (!slope) slope = malloc(N * N);
+  for (uint32_t y = 0; y < N; y++) for (uint32_t x = 0; x < N; x++) {
+    double a = rise((65536 * x / N + t1) & 65535), b = rise((65536 * y / N - t2) & 65535);slope[y * N + x] = a == 0 && b == 0 ? 0 : (int)floor(atan2(b, a) * 16 / M_PI + 32.5) & 31;
+  }
+}
 static void step(void) {
   if (ids > MAXID / 2) {unmap();compact();}
   border();
@@ -168,7 +182,9 @@ static void step(void) {
   for (int k = 1; k <= KM; k++) Tk[k] = pcg(gen ^ pcg(seed ^ pcg(k * 8)));
 #define T0(k, salt) pcg(gen ^ pcg(seed ^ pcg((k) * 8 + (salt))))
   const uint32_t tm = T0(0, 1), th = T0(0, 2), tp = T0(1, 3), tc = T0(2, 3);
-  const uint32_t t1 = turn(year), t2 = turn((uint64_t)year * 207 / 128);
+  const uint32_t from0 = pcg(pcg(pcg(pcg(seed ^ pcg(9))))), y2 = (uint64_t)year * 207 / 128;       // rnd(0, 0, 0, 1, 1): where the climate starts
+  const uint32_t t1 = turn(year, gen) + (from0 & 65535), t2 = turn(y2, gen) + (from0 >> 16), g32 = gen - gen % 32;
+  if (head && (gen == g32 || !slope)) slopes(turn(year, g32) + (from0 & 65535), turn(y2, g32) + (from0 >> 16));
   const int sq = S % 8 == 0 && rhi <= 8;if (sq) squares();
   static New *born[64];static int nb[64];static int *was[64], nw[64];     // cells whose genome changes
 #pragma omp parallel
@@ -195,9 +211,10 @@ static void step(void) {
         if (!from) continue;
         if (from == 65535) {int q = pick(p, x, row);if (q < 0) continue;from = id[q];}
         if (a && (from == a || dist(G[from], G[a]) <= kin)) continue;
-        int c = c2(p, from);
+        int c = c2(p + (head ? behind[from][slope[y * N + x]] : 0), from);
         if (clim) c = (c * (4096 + (clim * (arch((65536 * x / N + t1) & 65535) + arch((65536 * y / N - t2) & 65535)) >> 12)) + 2048) >> 12;
         if (!holds(c, G[from].b0, G[from].b1, G[from].r)) continue;
+        if (head && sq && !a && only[(y + PAD) / 8 * (S / 8) + (x + PAD) / 8] != 65535 && pick(p, x, row) < 0) continue;   // counted elsewhere, but no parent reaches it
         nid[p] = from;nage[p] = a ? 1 : 0;was[me][nw[me]++] = p;
         if (pcg(x ^ rm) < mu32) born[me][nb[me]++] = (New){p, packg(mutate(G[from], pcg(x ^ rh)))};
       }
@@ -213,7 +230,7 @@ static void step(void) {
 }
 int main(int c, char **v) {
   FILE *f = c > 2 ? fopen(v[1], "rb") : 0;if (!f || fread(H, 4, 16, f) != 16) {fprintf(stderr, "usage: evo-fast <state file> <from>:<to>:<step> ...\n");return 2;}
-  N = H[0];gen = H[1];seed = H[2];mu32 = H[3];rlo = H[4] & 255;year = H[4] >> 8;rhi = H[5];wlo = (int)H[6] - 2;whi = (int)H[7] - 2;kin = H[8];L = H[9];D = H[10];P = H[11];bw = H[12];sw = H[13];K = H[14];shape = H[15] & 1;prof = H[15] >> 1 & 3;fair = H[15] >> 3 & 7;clim = H[15] >> 6;
+  N = H[0];gen = H[1];seed = H[2];mu32 = H[3];rlo = H[4] & 255;year = H[4] >> 8;rhi = H[5];wlo = (int)H[6] - 2;whi = (int)H[7] - 2;kin = H[8];L = H[9];D = H[10];P = H[11];bw = H[12];sw = H[13];K = H[14];shape = H[15] & 1;prof = H[15] >> 1 & 3;fair = H[15] >> 3 & 7;clim = H[15] >> 6 & 255;head = H[15] >> 16;
   S = N + 2 * PAD;if (D > PAD || N < 32 || N > 4096) {fprintf(stderr, "D above %d or a grid under 32 or over 4096 is not supported\n", PAD);return 2;}
   // 32 spare cells before and after: a scan loads 32 cells of a row whatever its radius
   size_t A = (size_t)S * S + 64;id = (uint16_t *)calloc(A, 2) + 32;nid = (uint16_t *)calloc(A, 2) + 32;rad = (uint8_t *)calloc(A, 1) + 32;age = (uint8_t *)calloc(A, 1) + 32;nage = (uint8_t *)calloc(A, 1) + 32;

@@ -1,7 +1,7 @@
 // Evo plays along with whatever this computer plays: tools/evo-music.py, which also serves the page, passes on the sound of the current
 // output device. It is analysed here and goes nowhere else.
 // Nothing is drawn over the world. The music moves its settings: generations per second, P and prof, none of which needs a restart,
-// and sows cells.
+// and sows cells. Bass, middle and treble also move the drawing alone: hearing() in evo.js.
 // What each of them does to a running world was measured first (tools/evo-music-probe.mjs, PLAN.md "Music"):
 //   prof near instead of ring, for a tenth of a second   the stripes break into foam within a frame and knit together again in about 100 generations
 //   P down                                               motion falls by three quarters in 50 ms, stripes come out clean
@@ -177,6 +177,7 @@ export const BLOOM = {
   opening: 5, rest: 8,        // so many at once, across the view, when a big part begins, and not again for so many seconds
   pan: [.08, .35],            // a sound this far to one side begins to be placed there, and is placed there
   pace: [160, 400],           // generations a second in the quietest and in the loudest music
+  push: .5,                   // the bass alone moves the pace by up to this share, both ways
   dip: .45,                   // share of the world's own P in the quietest music
   top: {area: 2, gap: .5, most: 40, hits: .9, faint: .05, many: 8},       // at amount 1: area and gap as factors, the others in place of those above
 };
@@ -206,11 +207,14 @@ const SLOW = [4, 6, 8, 11, 16, 22, 32, 45, 64, 90, 128];
 // Generations to make this frame out of what is owed: always an even number. Parts of a world can flip every generation; with an odd
 // number a frame, the screen would show that as flicker, up to 30 flashes a second in large patches. now: a bloom waits, so at least two.
 export const due = (owed, cap = 32, now = false) => 2 * Math.floor(Math.max(now ? 2 : 0, Math.min(owed, Math.max(2, cap))) / 2);
+// where the blooms sown in the frame that starts at gen lie: [x, y, radius]
+export const sownIn = (m, gen) => m.now ? m.touch.drops.filter(d => d.sow && d.born === gen).map(d => [d.x, d.y, d.width]) : [];
 const step8 = v => 8 * Math.round(v / 8);
 // over: changes to BLOOM
 export function mapper(over = {}) {
   const base = {...BLOOM, ...over}, two = (v, t) => Array.isArray(v) ? v[0] + (v[1] - v[0]) * t : v, r3 = v => Math.round(v * 1000) / 1000;
   let burst = 0, held = 0, broken = 0, since = 9, tone = 2, strong = 0, usual = 0, was = 1e9;  // usual: the pace of the last second or so; was: that of the last frame
+  const mean = {bass: .5, mid: .5, treble: .5};                     // of the last seconds: music without a bass is not music whose bass is low
   let wait = 0, waitStrong = 0, waitOpen = 0, clock = 0, count = 0, blooms = [], sown = [];     // a bloom: {born, life in generations, drops}; sown: [when, share of the view]
   // Where a drop lands: evenly spread over the view, each far from the one before (the R2 sequence), begun at a place given by the seed.
   // A sound on one side pulls it there.
@@ -222,12 +226,13 @@ export function mapper(over = {}) {
   };
   // f: what the analyser returned; own: the world's own meta-rules; rate: its own generations a second; where: the generation this frame
   // starts from, the part of the grid in view (its middle and size, in cells) and how far to the right the sound is (-1 to 1).
-  // Gives {rate, set}, while there are blooms touch = {set, drops, all} for play(), and now: true when a new one waits to be sown.
+  // Gives {rate, set, feel: how far bass, mid and treble are from their usual, -1 to 1, for the drawing}, while there are blooms touch = {set, drops, all} for play(), and now: true when a new one waits to be sown.
   // amount: the strength of the blooms now.
   return (f, own, rate, mode, dt, {gen = 0, view = {x: 128, y: 128, w: 256, h: 256}, pan = 0, amount = base.amount} = {}) => {
     const R = strength(base, amount), V = view.w * view.h, hold = Math.max(2, Math.round(R.hold * (usual ||= rate)));
     since += dt;held -= dt;if (held <= 0) burst *= Math.exp(-dt / .12);broken -= dt;wait -= dt;waitStrong -= dt;waitOpen -= dt;clock += dt;
     strong *= Math.exp(-dt / 5);
+    const feel = {on: f.on};for (const k in mean) {feel[k] = f.on * clamp(2 * (f[k] - mean[k]), -1);if (f.on > .5) mean[k] += (f[k] - mean[k]) * ease(dt, 4)}
     blooms = mode === 'blooms' ? blooms.filter(b => gen - b.born < b.life) : [];
     while (sown.length && clock - sown[0][0] >= 1) sown.shift();
     let now = false;
@@ -267,8 +272,8 @@ export function mapper(over = {}) {
       }
     }
     const on = f.on, lo = Math.min(rate, REST), hi = Math.max(rate, FAST), pace = clamp(.15 * f.section + .95 * f.loud - .05);
-    const lively = mode === 'blooms' ? R.pace[0] * (R.pace[1] / R.pace[0]) ** pace * clamp(rate / 60, 1 / 8, 1.2) : lo * (hi / lo) ** (mode === 'gentle' ? pace : Math.max(pace * .6, burst));
-    const out = {rate: rate * (lively / rate) ** on, set: {}, now}, set = out.set;
+    const lively = mode === 'blooms' ? Math.min(FAST, R.pace[0] * (R.pace[1] / R.pace[0]) ** pace * (1 + R.push * feel.bass)) * clamp(rate / 60, 1 / 8, 1.2) : lo * (hi / lo) ** (mode === 'gentle' ? pace : Math.max(pace * .6, burst));
+    const out = {rate: rate * (lively / rate) ** on, set: {}, now, feel}, set = out.set;
     if (mode === 'blooms') out.rate = Math.min(out.rate, 1.45 * was);      // out of a silence too it gathers pace over a few frames
     was = out.rate;usual += (was - usual) * ease(dt, .8);
     // blooms run on to their end, into a silence too
@@ -345,6 +350,8 @@ function page() {
     feed = analyser(RATE);map = mapper(over);owed = 0;kind = 'sound';playing = null;last = {};
     $('mus-on').setAttribute('aria-pressed', true);document.body.classList.add('playing');$('mus').open = true;
     evo.pause(false);sync();world.drive(drive);
+    let byPause = false;                 // a song this page plays stops and goes on with the world
+    world.onpause(v => {if (!hear?.hold || v === hear.held || !v && !byPause) return;byPause = v;if (!v) audio();hear.hold(v)});
   }
   function drive(ms) {
     sync();
@@ -352,6 +359,7 @@ function page() {
     const w = world.now(), growing = w.gen < young, f = feed(buf, dt), m = map(f, evo.meta(), w.rate, $('mus-moves').value, dt, {gen: w.gen, view: w.view, pan: f.beat || f.swell ? hear.pan() : 0, amount: growing ? 0 : amount.value / 100});
     owed = Math.min(owed + dt * m.rate, Math.max(2, w.cap));
     if (growing) {m.set = {};delete m.touch;m.now = false;owed = w.cap}
+    world.hearing(m.feel, sownIn(m, w.gen));
     const n = due(owed, w.cap, m.now);owed = growing ? 0 : owed - n;
     world.play(n, m.set, m.touch);rec.add(ms, n, m.set, m.touch);          // the record after the play: that is where a bloom gets its genome
     if (f.on > .05) heard = performance.now();
@@ -368,7 +376,7 @@ function page() {
     $('mus-now').textContent = grown !== false ? `growing the world: ${grown}%` : `${Math.round(m.rate)} gen/s · ${['flat', 'near', 'ring', 'round'][m.set.prof ?? evo.meta().prof]}${k ? ` · ${k} bloom${k > 1 ? 's' : ''}` : ''}`;
   }
   function stop() {
-    world.drive(null);document.body.classList.remove('playing');playing = null;hear?.end();hear = null;kind = '';if (bar) {bar.hidden = true;$('mus-on').textContent = 'play music'}
+    world.onpause(null);world.drive(null);document.body.classList.remove('playing');playing = null;hear?.end();hear = null;kind = '';if (bar) {bar.hidden = true;$('mus-on').textContent = 'play music'}
     $('mus-on').setAttribute('aria-pressed', false);$('mus-name').textContent = 'off';$('mus-now').textContent = '';
     for (const k of bars) $('mus-' + k).style.transform = 'scaleX(0)';
     say();

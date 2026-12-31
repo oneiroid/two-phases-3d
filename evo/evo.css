@@ -54,7 +54,7 @@ summary::-webkit-details-marker{display:none}
 input[type=number]{font:500 11px/1 var(--mono);width:48px;flex:none;box-sizing:border-box;color:var(--ink);background:rgba(5,7,10,.55);border:1px solid var(--line);border-radius:3px;padding:6px 5px;font-variant-numeric:tabular-nums;-moz-appearance:textfield;appearance:textfield}
 input::-webkit-inner-spin-button{display:none}
 #tr .wide{width:112px}
-#muv,#climv{color:var(--ink);white-space:nowrap}
+#muv,#climv,#headv{color:var(--ink);white-space:nowrap}
 #tr .sp{padding:2px 0 10px;border-bottom:1px solid var(--line)}
 #tr .sp .lab{width:48px}
 #tr .sp .lab.w{width:auto;margin-left:4px}

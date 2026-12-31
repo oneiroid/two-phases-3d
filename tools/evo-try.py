@@ -19,9 +19,10 @@ from scipy.ndimage import uniform_filter
 from PIL import Image, ImageDraw
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); BIN = f'{ROOT}/live/bin/evo-fast'; EVERY, SKIP, SPAN = 500, 3000, 10000
 RING = 'sp=R5,B25..42,S24..46,W-1;R3,B8..14,S6..14,W-1&mu32=279429&r=1..6&w=-1..-1&kin=3&L=160&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=2&start=patches,0.5'
-WORLDS = {'ring': RING, 'new': RING.replace('279429', '139715') + '&clim=64&year=50000',
+WORLDS = {'ring': RING, 'whirls': 'sp=R5,B25..42,S24..46,W-1,H1;R3,B8..14,S6..14,W-1,H3&mu32=279430&r=3..6&w=-1..-1&kin=3&L=250&D=0&P=225&bw=47&sw=0&K=32&shape=1&prof=3&clim=128&year=50000&head=5&start=patches,0.5',
+          'new': RING.replace('279429', '139715') + '&clim=64&year=50000',
           'w22': 'sp=R5,B25..36,S24..46,W0;R3,B8..13,S6..14,W0&mu32=465163&r=1..7&w=-1..0&kin=4&L=82&D=0&P=147&bw=28&sw=0&K=128&shape=1&prof=0&start=patches,0.5'}
-KEYS = ['mu32', 'kin', 'L', 'D', 'P', 'bw', 'sw', 'K', 'shape', 'prof', 'fair', 'clim', 'year']
+KEYS = ['mu32', 'kin', 'L', 'D', 'P', 'bw', 'sw', 'K', 'shape', 'prof', 'fair', 'clim', 'year', 'head']
 
 # ---- worlds: the same start as seedWorld() in evo/evo.js ----
 U = np.uint64; LOW = U(0xffffffff)
@@ -36,7 +37,7 @@ def fit(t, m):
     p = dict((k[0], k[1:]) for k in t.split(',')); r = min(max(int(p['R']), m['rlo']), m['rhi']); k = M(r, m['shape']); (b0, b1), (s0, s1) = (map(int, p[c].split('..')) for c in 'BS'); c = lambda v, lo=0: max(lo, min(k, v)); b0, b1, s0, s1 = c(b0, 1), c(b1), c(s0), c(s1)
     if m['bw']: w = m['bw'] * k // 256; b0 = min(b0, k - w); b1 = b0 + w
     if m['sw']: w = m['sw'] * k // 256; s0 = min(s0, k - w); s1 = s0 + w
-    return [b0 + 512 * r, b1 + 512 * (max(m['wlo'], min(m['whi'], int(p.get('W', 2)))) + 2), s0, s1]
+    return [b0 + 512 * r, b1 + 512 * (max(m['wlo'], min(m['whi'], int(p.get('W', 2)))) + 2), s0 + 4096 * (int(p.get('H', 0)) if m['head'] else 0), s1]
 def start(a, seed, N):
     m, sp, lay, dens = parse(a); packs = np.array([fit(t, m) for t in sp.split(';')], np.uint16); S = len(packs); P = 3 * S; y, x = np.mgrid[:N, :N]
     live = rnd(seed, x, y, 3) < U(round(dens * 2 ** 32)); k = np.arange(P); px, py = (rnd(seed, k, 0, 5) % U(N)).astype(int), (rnd(seed, k, 0, 6) % U(N)).astype(int)
@@ -44,7 +45,7 @@ def start(a, seed, N):
     else:
         e = lambda u, c: np.minimum(abs(u[..., None] - c), N - abs(u[..., None] - c)); kind = (e(x, px) ** 2 + e(y, py) ** 2).argmin(-1) % S
     g = packs[kind] * live[..., None].astype(np.uint16); age = np.where(live & (m['L'] > 0), rnd(seed, x, y, 7) % U(max(1, m['L'])), 255).astype(np.uint8)
-    head = [N, 0, seed, m['mu32'], m['rlo'] + 256 * m['year'], m['rhi'], m['wlo'] + 2, m['whi'] + 2, m['kin'], m['L'], m['D'], m['P'], m['bw'], m['sw'], m['K'], m['shape'] + 2 * m['prof'] + 8 * m['fair'] + 64 * m['clim']]
+    head = [N, 0, seed, m['mu32'], m['rlo'] + 256 * m['year'], m['rhi'], m['wlo'] + 2, m['whi'] + 2, m['kin'], m['L'], m['D'], m['P'], m['bw'], m['sw'], m['K'], m['shape'] + 2 * m['prof'] + 8 * m['fair'] + 64 * m['clim'] + 65536 * m['head']]
     return np.array(head, np.uint32).tobytes() + g.tobytes() + age.tobytes()
 
 # ---- the judge ----
@@ -62,7 +63,7 @@ def patterns(a, d):                                                  # the 3 x 3
     for i in range(9): c |= np.roll(a, (-(i // 3 - 1) * d, -(i % 3 - 1) * d), (0, 1)).astype(int) << i
     return MAP[c]
 def hue(g, shape):
-    X, Y, Z, W = (g[..., k].astype(int) for k in range(4)); r = X >> 9; m = SIZE[shape][r]; return 2 * ((X & 511) + (Y & 511)) / m + (Z + W) / m + .06 * r + .16 * ((Y >> 9) - 2)
+    X, Y, Z, W = (g[..., k].astype(int) for k in range(4)); Z &= 511; r = X >> 9; m = SIZE[shape][r]; return 2 * ((X & 511) + (Y & 511)) / m + (Z + W) / m + .06 * r + .16 * ((Y >> 9) - 2)
 def measure(g, later, shape, T=32):
     n = g.shape[0]; a = g[..., 0] > 0; p = float(a.mean()); f = dict(alive=p, clump=0., speed=1., flips=0., places=0., colours=0., lean=0., order=0.)
     if p < .005: return f, np.zeros(2 * NP)
@@ -87,7 +88,7 @@ def summary(F, q, gen, upto):
 
 # ---- pictures ----
 def picture(g, shape):
-    X, Y, Z, W = (g[..., k].astype(int) for k in range(4)); r = X >> 9; m = SIZE[shape][r]; h = hue(g, shape)[..., None]; s = np.clip(((W - Z) / m - .04) / .26, 0, 1); s = (s * s * (3 - 2 * s))[..., None]; l = np.clip(((Z + W) / 2 / m - .1) / .6, 0, 1); l = (l * l * (3 - 2 * l))[..., None]
+    X, Y, Z, W = (g[..., k].astype(int) for k in range(4)); Z &= 511; r = X >> 9; m = SIZE[shape][r]; h = hue(g, shape)[..., None]; s = np.clip(((W - Z) / m - .04) / .26, 0, 1); s = (s * s * (3 - 2 * s))[..., None]; l = np.clip(((Z + W) / 2 / m - .1) / .6, 0, 1); l = (l * l * (3 - 2 * l))[..., None]
     c = .5 + .5 * np.cos(2 * np.pi * (h + np.array([0, -1 / 3, 1 / 3]))); grey = (c * [.3, .55, .15]).sum(-1, keepdims=True); return Image.fromarray((255 * np.clip((grey + (c - grey) * (.55 + .45 * s)) * (.7 + .4 * l), 0, 1) * (X > 0)[..., None]).astype(np.uint8)[::-1])
 
 def run(job):
@@ -119,7 +120,7 @@ def main(name, args):
             q = '&'.join(f'{a}={b}' for a, b in d.items())
         worlds.append((base + (' ' + ch if ch else ''), q))
     out = f'{ROOT}/live/try/{name}'; os.makedirs(out, exist_ok=True); src = [f'{ROOT}/tools/evo-fast.c', f'{ROOT}/tools/evo-round.h']; os.makedirs(os.path.dirname(BIN), exist_ok=True)
-    if not os.path.exists(BIN) or max(map(os.path.getmtime, src)) > os.path.getmtime(BIN): subprocess.run(['gcc', '-O3', '-march=native', '-fopenmp', '-o', BIN, src[0]], check=True)
+    if not os.path.exists(BIN) or max(map(os.path.getmtime, src)) > os.path.getmtime(BIN): subprocess.run(['gcc', '-O3', '-march=native', '-fopenmp', '-o', BIN, src[0], '-lm'], check=True)
     t0 = time.time(); jobs = [(f'{i}-{s}', q, int(s), opt['n'], opt['gens'], t0 + opt['secs'], out) for i, (_, q) in enumerate(worlds) for s in opt['seeds'].split(',')]; label = {f'{i}-{s}': f'{w}  seed {s}' for i, (w, _) in enumerate(worlds) for s in opt['seeds'].split(',')}
     open(f'{out}/index.html', 'w').write(f'<meta charset=utf-8><title>{name}</title><meta http-equiv=refresh content=5><style>body{{background:#111;color:#ccc;font:13px sans-serif}}img{{width:9.4vw;image-rendering:pixelated;margin:1px}}</style>' + ''.join(f'<div>{label[j[0]]}</div><div>' + ''.join(f'<img src="{j[0]}-{k}.png?{int(t0)}" onerror="this.style.visibility=\'hidden\'">' for k in range(1, 11)) + '</div>' for j in jobs))
     print(f'{len(jobs)} worlds; watch live/try/{name}/index.html', flush=True)

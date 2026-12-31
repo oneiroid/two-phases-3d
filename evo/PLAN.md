@@ -71,6 +71,7 @@ The tools that read `live/sweep4` start it as `4:10:shape=1:L=160:prof=2:K=32`. 
 5. **Hardly varied so far:** air that looks in all directions instead of along rows and columns (never), the founding kinds and the grid size (one seed each).
 6. **World 2:45 without takeover:** a film, for its rimmed islands.
 7. **A nudge when a world wears out** (the user's idea, for later): dying out, going dull or filling with grain is acceptable if the world is more interesting before that, because the page can notice it and restart, reseed or stir the world by itself. So a world need not last 500 000 generations to be worth having, and settings dropped only because they end badly may deserve a second look for how they look before the end (mutation in seasons had the highest novelty late, but one seed died out at 166 000).
+8. **Mirrors**: in the page, with music (end of the log). Waits for the user's eye with real music; strengths are in `FEEL` in `evo/evo.js`.
 
 Done: the round neighbourhood (phase 2h), the base world filmed on two seeds (https://claude.ai/artifact/My9RzMiMGXkpXquZpwV5jy, private to the user), distance weights for the whole world (phase 2i). The evidence for all three is in the progress log.
 
@@ -457,6 +458,24 @@ Everything in phases 2 to 2m holds, with two new meta-rules: a climate. In one p
 
 **Unchanged:** survival, air, age, the parent pick, every draw, sowing.
 
+## Phase 2p amendment, exact
+
+Everything in phases 2 to 2o holds, with one change to the climate and one new gene with its meta-rule. What headings do to a world: "Headings and a seeded climate" in the progress log.
+
+**The climate starts from the seed.** Until now its rich spot began at the same place in every world. Now `o = rnd(0, 0, 0, 1, 1)`, and in the text of 2n `t1` becomes `(t1 + o mod 65536) mod 65536` and `t2` becomes `(t2 + floor(o / 65536)) mod 65536`. A world with a climate therefore no longer replays the cells it gave before this phase; one without is the same.
+
+**Heading.** The genome gets a seventh gene `h`: 0 (none) or 1 to 8, an angle of `h - 1` eighths of a turn to the slope of the climate. It is written `,H3` after `W` and left out when 0, and is packed into bits 12 to 15 of `Z`: `Z = s0 + 4096·h`. **Meta-rule** `head`, an integer in `[0, 16]`, default 0: how far a heading reaches, in 16ths of the radius. With `head` 0 every `h` that comes from an address or a page call is set to 0, and all is as in 2o.
+
+With `head > 0`:
+
+- **The slope at a cell.** With `a` and `b` of 2n for that cell, but `t1` and `t2` taken at generation `gen - gen mod 32`, whatever `clim` is: `rise(u) = 16384 - (u mod 32768)` for `u < 32768`, else `(u mod 32768) - 16384`. `e = floor(atan2(rise(b), rise(a))·16/π + 32.5) mod 32`, and `e = 0` where both are 0 (`atan2` in double precision, no minus zero). So `e` counts 32nds of a turn from the direction of growing `x` toward growing `y`, and points to where the climate gets richer.
+- **The place behind.** For a cell `p` and a genome `G` with `h > 0`: `φ = 2π·(e + 4·(h - 1)) / 32`, `u = head·r / 16`, and `behind(p, G) = p + (-near(cos φ·u), -near(sin φ·u))` on the torus, `near` rounding to the nearest whole number and halves away from 0. With `h = 0` it is `p`.
+- **A birth**, and the birth test of a challenger, count around `behind(p, G)` instead of `p`: the cell in the middle there is left out, and `p` is a cell like any other. The climate's factor stays that of `p`. The parent pick is unchanged and still looks around `p`: without a candidate nothing is born.
+- **Distance** `d(G, H)` (2b, 2m) gains the turn between the headings: 0 if they are equal, 1 if just one of them is 0, else the smaller way around the circle of eight.
+- **Mutation:** the gene is `q mod 7`, `q` being the draw (called `h` in phase 2), in the order `(r, b0, b1, s0, s1, w, h)`. For the heading: from 0 it becomes `1 + (floor(q / 2^17) mod 8)`; otherwise it becomes 0 if `floor(q / 2^20) mod 16 = 0`, else it moves by the direction of phase 2 around the circle 1 to 8.
+
+**Unchanged:** survival, air, age, the parent pick, every draw, sowing.
+
 ## Progress log
 
 Each phase or session appends what it did, what it measured and what it decided, with the commit.
@@ -796,6 +815,47 @@ From left to right one picture every 2500 generations, as far as each got in 150
 **The panel** now shows what to start from, texture, reach, mutation and climate; the starting kinds; and under "advanced" birth range, takeover, longest life and seed. The page opens in `islands`; the published version still opens in the ring world.
 
 **Adding kinds.** Colours came from the rule alone, so different kinds could get the same one and none could be changed, and the added presets were rules for the square cut down to a reach of 6, which broke them. Now a kind can have a colour of its own (`col=` in the address), a new kind is the one least like those present with limits that work in this world, and another reach keeps the limits' shares.
+
+### Headings and a seeded climate (2026-12-31)
+
+Phase 2p. The idea and the first tests are from the grounded side session (branch `claude/evo-grounded-9487e0`, `evo/ideas/grounded.md` there).
+
+- **The climate's rich spot started at the same place whatever the seed**, so every world with a climate grew the same bodies in the same corners. It now starts from the seed. The old addresses with a climate still work but give other cells.
+- **Headings** are in the page as **direction** (0 to 100% of the reach) and as the preset `whirls` (31%, climate 50%, half the mutation of `islands`): rimmed bodies with a sunburst, rings or a spiral inside. Four seeds at 192 x 192 to generation 8 000 (`notes/whirls.jpg`): bodies in other places on every seed, no locked stripes; `whole` 0.41, 0.47, 0.75, 0.17 (the first 5 000 judged generations only; the side session had 0.69 on four seeds to 20 000). The judge does not see directions. It fills with grain like the others, by 10 000 generations on some seeds.
+- The three implementations agree on every cell: with headings at 5, 11 and 16, with a climate and without, all weights, both shapes, `fair` 7, reach to 10. Without climate and heading the CPU stepper writes the same bytes as before.
+- For a birth the CPU stepper's shortcut for places with one genome near is not enough once a birth is counted elsewhere: it must still ask whether a parent reaches the cell.
+
+![Whirls on seeds 3, 7, 11 and 21](notes/whirls.jpg)
+
+### Mirrors on Evo's life (2026-12-31)
+
+The fringe side session (branch `claude/evo-fringe-eddd9c`) made pictures in which every lineage is a camera pointed at the screen it is drawn on. The user likes them best and asked how they go together with Evo. Two ways were tried on copies of the page.
+
+- **As a look: works**, and is in the page now (next section). The rule is untouched. Related cells that touch form a *body*; every body is a mirror with a centre (where it was founded), a turn, a zoom, a number of arms and a tint. A body founded on the ground of another inherits its mirror, a little changed. The living cells and the borders of the bodies give the light, and the mirrors show it to each other without end. On `whirls` and `islands`, 28 seconds and 4 200 generations each, the pictures stay rich and keep changing (`notes/mirrors.jpg`).
+  - It is Evo that moves it: with Evo's cells frozen the brightness pattern changes by 0.19 of its mean in a second against 0.45 and 0.50, and the bodies stay where they are.
+  - Two faults on the way: the picture bleached after some thousand generations (cured by holding its mean light and lifting local contrast), and one body could cover the grid and show a straight seam (a body now reaches 0.22 of the grid and lives 1 400 to 3 400 drawn passes).
+  - Large flashes, sixteen areas, films of 30 pictures a second: none. 3.5 ms a picture on the Quadro at a grid of 256.
+  - The light must come mostly from the borders. With much light from the cells it is a coloured fog.
+- **As a rule: does not work.** The cells counted their neighbours through a mirror, for births only and for births and survival, all the time and for 40 or 90 generations out of 480. The first hundred generations from the start are a fine folded ornament; after that evolution drops the mirror, and where it cannot, the pattern is noise.
+
+![Islands through mirrors](notes/mirrors.jpg)
+
+### Mirrors in the page, all bands of the music, a complete pause (2026-12-31)
+
+- **mirrors** is a button beside **music** (V). It changes only the drawing, restarts nothing, and goes into the address as `&mirrors=1`. A saved performance leaves it out.
+- **The middle notes were not shown and not used.** The bar stood still because its id was given twice in the page. Apart from that, bass, middle and treble drove nothing: only loudness and beats did. Now each has something to do:
+
+  | | plain picture | mirrors |
+  |---|---|---|
+  | bass | pace, up to half more or less (`push`) | zooms the mirrors, lights their borders |
+  | middle | turns the hues, up to 0.14 of a circle | turns the mirrors |
+  | treble | newborn cells flash more or less white | sharpness |
+  | a beat | a bloom | a bloom, and a new mirror founded there |
+
+  Each band is taken against its own mean of the last seconds, so music without a bass does not run slow.
+- What it does (`evo-music-follow.mjs`, 14 s of each track, ring world, blooms): in the plain picture motion rises at a beat by 63% of its mean instead of 42% on `floor`, by 20% instead of 16% on `song`. The hues do not show in that number. In the mirrors, with first strengths that were too weak, 0.0012 on `floor`; with a picture that follows faster (`quick`), about five times that. Tiles over three flashes a second: none, in both, on `song`, `floor` and `broken`; the worst had 2.5.
+- **Pause left things moving:** the mirrors went on reflecting each other, the calm light of the plain picture went on settling for about a second, and a song played by the page itself went on. All of it stands still now; the view can still be moved. The sound of another program goes on, the page cannot stop it.
+- Not known: how it looks on real music, and the frame rate on a full screen.
 
 ## Prior work
 

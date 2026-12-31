@@ -1,5 +1,5 @@
 // Films worlds on the CPU, for a machine without a real GPU (software WebGL makes about 10 generations a second at 256²).
-// Usage: gcc -O3 -march=native -fopenmp -o <bin> tools/evo-fast.c
+// Usage: gcc -O3 -march=native -fopenmp -o <bin> tools/evo-fast.c -lm
 //        NODE_PATH=$(npm root -g) EVO_FAST=<bin> node tools/evo-cpufilm.mjs <out> <gens> '<name>#<page address>' [...]
 // The page (evo/index.html) makes the start from the address, tools/evo-fast.c steps it, and every CENSUS (default 5000) generations the page
 // loads the state one generation earlier, steps it itself and must get the same cells, genomes and ages (`page` in the output: checks passed);
@@ -48,6 +48,7 @@ page.on('pageerror', e => {console.log('page error: ' + e.message);process.exit(
 // gcol() of the display shader, on a genome's texel
 const ss = (a, b, x) => {const t = Math.max(0, Math.min(1, (x - a) / (b - a)));return t * t * (3 - 2 * t)};
 function gcol(X, Y, Z, W, M) {
+  Z &= 511;                                                  // the bits above hold the heading (phase 2p)
   const r = X >> 9, w = (Y >> 9) - 2, bc = ((X & 511) + (Y & 511)) / 2 / M[r], sc = (Z + W) / 2 / M[r], sw = (W - Z) / M[r];
   const c = [0, -1 / 3, 1 / 3].map(o => .5 + .5 * Math.cos(2 * Math.PI * (4 * bc + 2 * sc + .06 * r + .16 * w + o)));
   const grey = .3 * c[0] + .55 * c[1] + .15 * c[2], k = .55 + .45 * ss(.04, .3, sw), v = .7 + .4 * ss(.1, .7, sc);

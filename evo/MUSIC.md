@@ -24,6 +24,12 @@ Keep Evo in front: a page behind another tab or fully covered draws about once a
 | follows the tone | pace, `P` | a burst | dark ring, middle flat, bright near |
 | does nothing | pace, `P` | | |
 
+With blooms, the bass also pushes the pace, the middle notes turn the colours and the treble lights newborn cells.
+
+**mirrors** (V) draws the same world as mirrors of itself. There the bass zooms them and lights their borders, the middle notes turn them, the treble sharpens them, and a beat that sows a bloom also founds a new mirror.
+
+**pause** stops the world, the picture and a song the page plays itself. It cannot stop another program's sound.
+
 Stronger beats make larger blooms. When the bass and the kick come in, or come back after some seconds without them, five bloom at once across the view, at most once in 8 seconds; the loudness does not matter. The same happens when everything had stopped, and in music without bass when it is loud again after a long quiet stretch. Music without drums sows a bloom on each note it can tell apart, and small, soft ones where the sound swells slowly. A sound on the left or right lands on that side; others are spread over the part of the grid in view.
 
 **bloom** sets how much of this there is: none at the left, more and larger blooms toward the right, with more of them from hats and notes. It acts at once, and this browser remembers it. Whatever it is set to, the blooms of any one second cover at most a fifth of the view, so that they cannot make the whole picture flash.
